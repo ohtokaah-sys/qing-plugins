@@ -2,7 +2,7 @@
 import importlib.util, re as _re
 import os as _os
 _HERE = _os.path.dirname(_os.path.abspath(__file__))
-_PLUGIN = _os.path.join(_os.path.dirname(_HERE), '__init__.py')
+_PLUGIN = _os.path.join(_os.path.dirname(_os.path.dirname(_HERE)), 'packages', 'destructive-gate', '__init__.py')
 spec = importlib.util.spec_from_file_location('dg_v7', _PLUGIN)
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 # 测试隔离（2026-09-22 加）：C2/C3 用例会**真的把确认码用掉**，从而触发 _log_override ⇒

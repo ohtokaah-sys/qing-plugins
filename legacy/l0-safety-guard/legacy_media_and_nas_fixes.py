@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PLUGIN = os.path.join(os.path.dirname(HERE), "__init__.py")
+PLUGIN = os.path.join(os.path.dirname(os.path.dirname(HERE)), "packages", "l0-safety-guard", "__init__.py")
 NAS = "/mnt" + "/nas"          # 拼接构造，文件正文不含完整 NAS 字面量
 
 spec = importlib.util.spec_from_file_location("l0sg_fixture", PLUGIN)

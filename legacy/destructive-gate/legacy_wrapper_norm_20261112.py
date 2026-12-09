@@ -16,7 +16,9 @@ import shutil
 import sys
 import tempfile
 
-GATE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "__init__.py")
+GATE = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    "packages", "destructive-gate", "__init__.py")
 SCRATCH = os.path.expanduser("~/.hermes/cache/scratch")
 
 
