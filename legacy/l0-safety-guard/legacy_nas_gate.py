@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PLUGIN = os.path.join(os.path.dirname(HERE), "__init__.py")
+PLUGIN = os.path.join(os.path.dirname(os.path.dirname(HERE)), "packages", "l0-safety-guard", "__init__.py")
 
 TMP = tempfile.mkdtemp(prefix="nasgate-test-")
 GATE = os.path.join(TMP, ".skip_nas_copy")

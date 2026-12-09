@@ -7,6 +7,12 @@
 > **路径均为示例值**：`NAS_ROOT`、`DG_AUTO_ROOT`、`SEND_GUARD_SCRIPT` 等指向本机路径的变量
 > 一律从环境变量读取（见 `config.env.example`），仓库内出现的 `/mnt/data`、`/home/user` 是占位，按自己机器改。
 
+## 测试分层
+
+- `make ci`（= `tools/ci_checks.py`，零第三方依赖）：语法、包结构、hook 声明、隐私扫描、声明完整性。**CI 只跑这一层**。
+- `make test`（= `tools/run_tests.py`）：`legacy/` 下的回归脚本，需要真实部署环境（第三方依赖、本机路径、真实网关），
+  公开版不保证在干净环境跑通；改动门禁逻辑前应先在本机跑通。
+
 ## 一句话
 
 **文本存在 ≠ 被遵守。能机械化的规则，一律下沉到网关代码里执行。**

@@ -9,7 +9,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def main():
-    files = sorted(glob.glob(os.path.join(ROOT, "packages", "*", "tests", "*.py")))
+    files = sorted(glob.glob(os.path.join(ROOT, "legacy", "*", "*.py")))
     print(f"tests: {len(files)}")
     passed = failed = 0
     for f in files:

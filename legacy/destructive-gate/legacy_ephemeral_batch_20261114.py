@@ -20,7 +20,9 @@ import os
 import subprocess
 import sys
 
-GATE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "__init__.py")
+GATE = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    "packages", "destructive-gate", "__init__.py")
 
 
 def load():

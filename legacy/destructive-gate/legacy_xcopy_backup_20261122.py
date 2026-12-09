@@ -45,7 +45,9 @@ import shutil
 import sys
 import time
 
-GATE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "__init__.py")
+GATE = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    "packages", "destructive-gate", "__init__.py")
 TAG = f"{os.getpid()}-{int(time.time())}"
 # 目标侧放 §2D 豁免区（cache）：否则 S2D-WRITE-001 先于 RM-001 命中，测不到本判据。
 TGT_ROOT = os.path.expanduser(f"~/.hermes/cache/scratch/dgxcopy-tgt-{TAG}")

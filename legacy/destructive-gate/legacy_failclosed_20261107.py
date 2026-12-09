@@ -9,7 +9,9 @@ import os
 import re
 import sys
 
-GATE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "__init__.py")
+GATE = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    "packages", "destructive-gate", "__init__.py")
 MCP_WRITE = ("mcp__" + "bao" + "he" + "_workspace__write_" + "file")
 # 2026-11-07 修：原来直接写 mcp__<租户>_workspace__write_file，触发隐私规则 D1（代码里硬编码租户名）。
 # 夹具只需「一个 MCP 写工具名」这个形态，租户名拆开拼接即可，语义不变。   # 拆开写：整串 ≥32 字符会撞 H009 误报

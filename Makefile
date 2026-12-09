@@ -1,4 +1,4 @@
-.PHONY: test syntax scan all
+.PHONY: test syntax scan ci all
 
 test:
 	python3 tools/run_tests.py
@@ -8,5 +8,8 @@ syntax:
 
 scan:
 	python3 tools/privacy_scan.py
+
+ci:
+	python3 tools/ci_checks.py
 
 all: syntax scan test
