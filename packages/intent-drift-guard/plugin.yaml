@@ -1,0 +1,5 @@
+name: intent-drift-guard
+description: "pre_llm_call hook — 检测用户意图切换（新指令与刚完成任务冲突），注入确认提醒；不自动阻断"
+version: "1.0"
+hooks:
+  - pre_llm_call

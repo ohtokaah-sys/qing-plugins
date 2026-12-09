@@ -1,0 +1,5 @@
+name: system_prompt_stability
+description: "pre_llm_call hook — 检测系统提示字节稳定性，防缓存破坏（MEMORY 摘要再生→跨天会话缓存失效）。只记录不阻断。"
+version: "1.0"
+hooks:
+  - pre_llm_call

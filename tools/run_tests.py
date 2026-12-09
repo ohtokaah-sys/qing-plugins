@@ -1,0 +1,36 @@
+"""Run every package regression script; any non-zero exit fails the build."""
+import glob
+import os
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def main():
+    files = sorted(glob.glob(os.path.join(ROOT, "packages", "*", "tests", "*.py")))
+    print(f"tests: {len(files)}")
+    passed = failed = 0
+    for f in files:
+        pkg = os.path.dirname(os.path.dirname(f))
+        t0 = time.time()
+        try:
+            r = subprocess.run([sys.executable, f], capture_output=True, text=True,
+                               timeout=180, cwd=pkg,
+                               env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+            rc = r.returncode
+            tail = (r.stdout or r.stderr or "").strip().splitlines()[-1:]
+        except subprocess.TimeoutExpired:
+            rc, tail = "TIMEOUT", []
+        ok = rc == 0
+        passed += ok
+        failed += not ok
+        print(f"{'PASS' if ok else 'FAIL'} {os.path.basename(f)} rc={rc} "
+              f"{time.time() - t0:.1f}s {' | '.join(tail)[:120]}")
+    print(f"SUMMARY pass={passed} fail={failed}")
+    return 0 if failed == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

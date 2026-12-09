@@ -1,0 +1,113 @@
+"""
+destructive-gate — 破坏性操作事前门禁
+
+设计原则：
+- 正则扫工具调用参数，命中即拦→给备份命令→放行
+- 不依赖 Agent 判断、不受 YOLO 影响
+- 正则表外置 YAML：掉一次坑加一行，不改代码
+
+触发时机：pre_tool_call hook（在所有工具执行前拦截）
+覆盖工具：terminal, execute_code, write_file, patch, MCP write 类工具
+覆盖操作：SQL DELETE/DROP、FAISS write_index、生产文件覆盖
+"""
+import logging
+import re
+from pathlib import Path
+from datetime import datetime
+from typing import Any, Optional
+
+logger = logging.getLogger(__name__)
+
+# ── 配置 ──
+PATTERNS_FILE = Path(__file__).parent / "patterns.yaml"
+
+
+def _load_patterns() -> list[dict]:
+    """加载正则表。文件不存在或损坏 → 返回空列表，不阻断正常操作。"""
+    if not PATTERNS_FILE.exists():
+        logger.warning("destructive-gate: patterns.yaml not found, gate disabled")
+        return []
+    try:
+        text = PATTERNS_FILE.read_text(encoding='utf-8')
+        block_match = re.search(r'^patterns:\s*\n((?:\s+-.+\n?)+)', text, re.MULTILINE)
+        if not block_match:
+            return []
+        raw_entries = re.split(r'\n\s+- id:', block_match.group(1))
+        patterns = []
+        for entry in raw_entries:
+            if not entry.strip():
+                continue
+            def _f(name: str) -> str:
+                m = re.search(rf'{name}:\s*[\'"]([^\'"]+)[\'"]', entry)
+                if m:
+                    return m.group(1)
+                m = re.search(rf'{name}:\s*(.+)', entry)
+                return m.group(1).strip() if m else ''
+            
+            block_val = re.search(r'block:\s*(true|false)', entry)
+            tools_val = _f('tools')
+            tools = [t.strip() for t in tools_val.strip('[]').split(',')] if tools_val else []
+            
+            patterns.append({
+                'id': _f('id'),
+                'desc': _f('desc'),
+                'tools': tools,
+                'regex': _f('regex'),
+                'block': block_val.group(1) == 'true' if block_val else True,
+                'guide': _f('guide'),
+                'compiled': re.compile(_f('regex'), re.IGNORECASE | re.DOTALL),
+            })
+        logger.info("destructive-gate: loaded %d patterns", len(patterns))
+        return patterns
+    except Exception as e:
+        logger.error("destructive-gate: failed to load patterns.yaml: %s", e)
+        return []
+
+
+_patterns = _load_patterns()
+
+
+def _scan_tool_call(tool_name: str, args: Any) -> tuple[bool, str]:
+    if not _patterns:
+        return False, ''
+    texts_to_scan: list[str] = []
+    if isinstance(args, dict):
+        for key in ('command', 'code', 'content', 'new_string', 'path', 'patch'):
+            val = args.get(key, '')
+            if isinstance(val, str) and val:
+                texts_to_scan.append(val)
+    elif isinstance(args, str):
+        texts_to_scan = [args]
+    combined = '\n'.join(texts_to_scan)
+    for p in _patterns:
+        if tool_name not in p['tools']:
+            continue
+        match = p['compiled'].search(combined)
+        if match:
+            guide = p['guide']
+            now = datetime.now().strftime('%Y%m%d_%H%M')
+            guide = guide.replace('{date}', now)
+            guide = guide.replace('{vectordb_dir}', str(Path.home() / '.hermes' / 'vectordb'))
+            if isinstance(args, dict):
+                guide = guide.replace('{path}', str(args.get('path', '<?>')))
+                guide = guide.replace('{db_path}', str(args.get('path', '<?>')))
+            logger.warning(
+                "destructive-gate BLOCKED: tool=%s pattern=%s match=%s",
+                tool_name, p['id'], match.group()[:100]
+            )
+            return p['block'], f"🚫 破坏性操作门禁 · {p['desc']}\n\n{guide}"
+    return False, ''
+
+
+def _on_pre_tool_call(tool_name: str = '', args: Any = None, **kwargs: Any) -> Optional[dict]:
+    if not tool_name or args is None:
+        return None
+    should_block, message = _scan_tool_call(tool_name, args)
+    if should_block:
+        return {"action": "block", "message": message}
+    return None
+
+
+def register(ctx: Any) -> None:
+    ctx.register_hook("pre_tool_call", _on_pre_tool_call)
+    logger.info("destructive-gate: registered pre_tool_call hook")

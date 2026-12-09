@@ -1,0 +1,5 @@
+name: cron-create-gate
+description: "LLM Cron 创建门禁——创建/更新 LLM cron 时若缺 post_hook 则阻断，向{user}提问三个问题。pre_tool_call 机械阻断，不依赖 Agent 自觉。"
+version: "1.0"
+hooks:
+  - pre_tool_call
