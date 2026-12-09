@@ -1,0 +1,6 @@
+name: destructive-gate
+version: "0.1.1"
+description: "Hard-gate destructive operations before they execute. Scans terminal/execute_code/MCP tool call arguments for unsafe patterns (DELETE FROM, DROP TABLE, FAISS index overwrite, production file overwrite). YOLO-proof — uses pre_tool_call blocking, not terminal-approval flow. Patterns in YAML — add a line per pitfall, no code changes. Phase 1 of two-phase plan (Phase 2: filesystem-aware backup detection)."
+author: "常青 (based on Hermes batch-gate audit 2026-07-30)"
+hooks:
+  - pre_tool_call

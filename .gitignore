@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+config.env
+*.log
+.llm_key
+.llm_audit_key
+.llm_alt_key
+.DS_Store

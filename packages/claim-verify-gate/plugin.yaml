@@ -1,0 +1,5 @@
+name: claim-verify-gate
+version: "1.0.0"
+description: "Rule 12a 机械门禁——post_llm_call 扫描回复中的代码状态声称，无对应 grep/ls 验证块时注入警告。不依赖 Agent 自觉。"
+hooks:
+  - transform_llm_output

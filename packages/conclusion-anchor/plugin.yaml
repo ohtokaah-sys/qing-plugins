@@ -1,0 +1,6 @@
+name: conclusion-anchor
+description: "结论锚点——异步输出侧事实验证。每轮Pro回复后Flash直读MEMORY.md全文做矛盾判断，发现矛盾时send_weixin_direct追加⚡消息。"
+version: "1.0"
+# 2026-10-11：hooks 声明已移除 —— 代码里的注册已注释退役（职责由 output-orchestrator p05 接管）。
+# 若重新启用本插件，须连同代码里的注册一起恢复，否则就是「死插件」。
+# 判定归属：registry.yaml → plugin-hook-uniqueness-guard
