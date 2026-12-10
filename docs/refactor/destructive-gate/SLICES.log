@@ -16,6 +16,7 @@
 | S10 | state/dirwide.py（380） | 4 常量 + 4 函数 | 584836c | lossless 148/148 缺失 0；golden 35/0 diff；quality RC=0 DEBT 223=223 |
 | S11 | state/atq.py（211） | 7 常量 + 7 函数 | 本 commit | lossless 141/141 缺失 0；golden 35/0 diff 0；quality RC=0 DEBT 223=223 |
 | S12 | state/xcopy.py（300） | 9 常量 + 8 函数 | 本 commit | lossless 287/287 缺失 0；golden 35/0 diff 0；quality RC=0 DEBT 223=223 |
+| S13 | state/xcopy_verify.py（207） | 4 函数（_xcopy_sha / _xcopy_deep_judge / _xcopy_verify / _xcopy_backup_verdict） | 本 commit | lossless 192/192 缺失 0；golden 35/0 diff 0；quality RC=0 DEBT 223=223 |
 
 > S12 符号（蓝图 §4.1 无 xcopy 清单，按 __init__.py grep `_xcopy*` 提取，杨旸 2026-12-10 授权）：
 > 常量 `_XCOPY_SHALLOW_DEPTH` `_XCOPY_MAX_DEPTH` `_XCOPY_FIND_TIMEOUT` `_XCOPY_SEARCH_BUDGET`
@@ -48,7 +49,7 @@
 | S13 | state/handoff.py | **未搬** |
 | S14 | evaluators/scan.py | **未搬** |
 | S15 | state/xcopy.py | **台账 S12（本轮）** |
-| S16 | state/xcopy_verify.py | 台账 S13（下一片）|
+| S16 | state/xcopy_verify.py | 台账 S13（本 commit，2026-12-10）|
 | S17 | evaluators/messages.py | 台账 S14 |
 | S18 | rules/cost_table.py | 台账 S15 |
 | S19 | evaluators/cost.py | 台账 S16 |
