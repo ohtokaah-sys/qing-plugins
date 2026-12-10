@@ -57,3 +57,7 @@
 - 账本顶层 `debt_totals.violations` 记录全仓债总量；`--assert-debt` 断言只降不升，升即红。
 - C05（pkg_modules≥3）只约束 `packages/<pkg>/` 一级插件包，内部子包（rules/shell/state）不套用。
 - 自测：`tools/test_debt_monotonic.py`（总量调大必须红）。
+
+### debt_totals.violations=223 的口径
+
+`sum(len(violations) for 账本内文件)`（当前 16 个 grandfathered 文件合计 223 条）。2026-12-10 seed；此后 `--assert-debt` 只允许 ≤223，任何上升即红。
