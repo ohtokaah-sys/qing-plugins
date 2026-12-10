@@ -100,7 +100,9 @@ def measure(path, root):
     mods = len([f for f in os.listdir(os.path.dirname(path))
                 if f.endswith(".py") and f != "__init__.py"
                 and os.path.isfile(os.path.join(os.path.dirname(path), f))])
-    if os.path.basename(path) == "__init__.py" and mods < MIN_PKG_MODULES:
+    _is_top_pkg = (os.path.basename(path) == "__init__.py"
+                   and os.path.dirname(os.path.dirname(path)) == os.path.join(root, "packages"))
+    if _is_top_pkg and mods < MIN_PKG_MODULES:  # C05：只约束插件顶层包，不管内部子包
         out["violations"].append(f"pkg_modules={mods}<{MIN_PKG_MODULES}")
     for n in ast.walk(tree):
         if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -207,9 +209,14 @@ def run(root, baseline_path, honor_baseline=True):
     shape = check_pkg_shape(root)
     missing, unlisted = check_fixtures(root, bl)
     debt = {k: v for k, v in known.items() if k in [r["path"] for r in results]}
+    debt_now = sum(len(r["violations"]) for r in results if r["path"] in known)
+    debt_prev = (bl.get("debt_totals") or {}).get("violations")
+    if debt_prev is not None and debt_now > debt_prev:
+        red.append(f"debt-increased: {debt_now} > {debt_prev}（全仓债总量只降不升）")
     return {"red": red, "shape": shape, "fixtures_missing": missing,
             "fixtures_unlisted": unlisted, "grandfathered": debt,
-            "improved": improved, "measured": results}
+            "improved": improved, "measured": results,
+            "debt_now": debt_now, "debt_prev": debt_prev}
 
 
 def main(argv=None):
@@ -219,6 +226,8 @@ def main(argv=None):
     ap.add_argument("--no-baseline", action="store_true")
     ap.add_argument("--write-baseline", default=None)
     ap.add_argument("--debt-id", default="P1-REFACTOR")
+    ap.add_argument("--assert-debt", action="store_true",
+                    help="要求 baseline 里记录了 debt_totals，且全仓债总量不得上升")
     ap.add_argument("--thresholds", default=None)
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
@@ -260,6 +269,9 @@ def main(argv=None):
             print(f"FAIL fixtures_unlisted {x}")
         for x in res["improved"]:
             print(f"INFO debt-reduced {x}")
+    if args.assert_debt and res.get("debt_prev") is None:
+        res["red"].append("debt-increased: baseline 缺 debt_totals，无法证明总量未升")
+    print(f"DEBT now={res.get('debt_now')} baseline={res.get('debt_prev')}")
     hard = len(res["red"]) + len(res["shape"]) + len(res["fixtures_unlisted"])
     print(f"SUMMARY files={len(res['measured'])} grandfathered={len(res['grandfathered'])} "
           f"hard_fail={hard}")

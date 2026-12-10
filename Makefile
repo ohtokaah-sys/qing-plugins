@@ -13,7 +13,7 @@ ci:
 	python3 tools/ci_checks.py
 
 quality:
-	python3 tools/quality_checks.py --root . --baseline tools/quality_baseline.json --thresholds tools/quality_thresholds.json
+	python3 tools/quality_checks.py --root . --baseline tools/quality_baseline.json --thresholds tools/quality_thresholds.json --assert-debt
 	python3 tools/threshold_audit.py --file tools/quality_thresholds.json --root .
 
 all: syntax scan test
