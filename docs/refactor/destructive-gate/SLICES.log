@@ -86,3 +86,18 @@ DEBT 223 不变。行为探针 21 项 JSON 前后一致。
 留 S19：`_cost_hit` / `_cost_readonly` / `_COST_PROBE_RE` / `_cost_probe` / `_cost_occurred` / `_cost_ts_epoch` /
 `_cost_authz` / `_COST_WHY_ZH` / `_cost_unit_price` / `_cost_reason_zh` / `_cost_render` / `_cost_gate_check_inner` /
 `_COST_LAST_POL`（及 `_cost_scale` 家族 L755-782）——按语义属 evaluators/cost.py 与 cost_verify。
+
+## S19 完成：evaluators/cost.py（支出闸运行时：命中/探测/规模/已发生/授权读取）
+搬移 10 符号 / 255 行（原 __init__.py L453-707，5157 行版本 L4600-4856）：`_cost_hit`、`_cost_readonly`、
+`_COST_PROBE_RE`、`_cost_probe`、`_COST_SCALE_PATTERNS`、`_COST_SCALE_N_RE`、`_cost_scale`、`_cost_occurred`、
+`_cost_ts_epoch`、`_cost_authz`。整块逐字节相等（块 sha256 30dc4d79…，255 行），符号级 AST 源段 10/10 逐字节相等，
+包根内旧定义 10/10 已移除。搬移块内无可变模块级全局（`_COST_LAST_POL` 仍在包根，与 S20 的 `_cost_render` /
+`_cost_gate_check_inner` 同文件，避免 `from m import 可变名` 分裂状态）。依赖只走 stdlib + `rules.cost_table`，
+不反向 import 包根 ⇒ 无循环；`_COST_CACHE` / `_cost_ledger_mod` 对象身份不变。
+baseline：新增 cost.py 条目（file_lines 290 / func_max 109 / wide_except 4，moved_from=__init__.py）+ `__init__.py`
+棘轮 file_lines 1010→767、wide_except 13→9（func_max 仍 147，`_cost_gate_check_inner` 未搬）；DEBT 223 不变。
+verify_slice：24 模块、golden 35/0 diff、质量 1/6 超限、新增违规 0。差分探针：10 符号 × 20 组入参，HEAD 快照包
+与工作树包输出全同。
+留 S20（evaluators/cost_verify.py，BLUEPRINT L4857-5104）：`_cost_unit_price`、`_COST_WHY_ZH`、`_COST_RULE`、
+`_COST_EXEC_TOOLS`、`_cost_reason_zh`、`_cost_render`、`_cost_gate_check_inner`、`_COST_LAST_POL`、`_cost_sha`、
+`_cost_record`、`cost_gate_check`。
