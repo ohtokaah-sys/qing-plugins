@@ -2,10 +2,10 @@
  "destructive-gate": {
   "files": {
    "packages/destructive-gate/__init__.py": 400,
-   "packages/destructive-gate/evaluators/messages.py": 167,
-   "packages/destructive-gate/evaluators/scan.py": 408,
    "packages/destructive-gate/evaluators/cost.py": 290,
-   "packages/destructive-gate/evaluators/cost_verify.py": 340
+   "packages/destructive-gate/evaluators/cost_verify.py": 340,
+   "packages/destructive-gate/evaluators/messages.py": 167,
+   "packages/destructive-gate/evaluators/scan.py": 408
   },
   "funcs": [
    [
@@ -49,7 +49,7 @@
    [
     "packages/l0-safety-guard/__init__.py",
     "_pre_tool_call_inner",
-    205
+    206
    ],
    [
     "packages/l0-safety-guard/__init__.py",
