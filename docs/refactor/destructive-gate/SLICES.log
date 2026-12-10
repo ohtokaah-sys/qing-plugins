@@ -74,3 +74,15 @@
 
 移动代码带来的既有债（ccn/nesting/wide_except）随符号走：新模块登记 `moved_from=__init__.py`，
 总量 DEBT 223 保持不变；每片同步棘轮 __init__.py 的 file_lines 基线，只降不升。
+
+## S18 完成：rules/cost_table.py（价目表/标记词/策略读取）
+搬移 17 符号 / 249 行（原 __init__.py L410、L414-433、L452-453、L457-682）：`_COST_GATE`、`_COST_DEFAULTS`、
+`_COST_CACHE`、`_cost_scripts_dir`、`_cost_lib`、`_cost_ledger_mod`、`_cost_say`、`_cost_home`、`_cost_policy`、
+`_cost_mode`、`_cost_profile_mode`、`_cost_cmd_text`、`_cost_price_table`、`_cost_pricer`、`_COST_INTERNAL_SIGNAL_RE`、
+`_cost_markers`、`_cost_marker_in_call`。AST 逐节点比对：16/17 完全相等，`_cost_scripts_dir` 仅 `parents[2]→parents[3]`
+（rules/ 深一层，解析目标仍是 <repo>/scripts，已在源码就地注明）。包根 `from .rules.cost_table import (...)` 回填，
+`_COST_CACHE` 对象身份不变。baseline：新增 moved_from 条目 + `__init__.py` 棘轮 file_lines 1242→1010、wide_except 20→13；
+DEBT 223 不变。行为探针 21 项 JSON 前后一致。
+留 S19：`_cost_hit` / `_cost_readonly` / `_COST_PROBE_RE` / `_cost_probe` / `_cost_occurred` / `_cost_ts_epoch` /
+`_cost_authz` / `_COST_WHY_ZH` / `_cost_unit_price` / `_cost_reason_zh` / `_cost_render` / `_cost_gate_check_inner` /
+`_COST_LAST_POL`（及 `_cost_scale` 家族 L755-782）——按语义属 evaluators/cost.py 与 cost_verify。
