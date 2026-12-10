@@ -20,8 +20,15 @@
     },
     "packages/destructive-gate/__init__.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 477,
+      "file_lines": 400,
+      "func_max": 0,
+      "wide_except": 0
+    },
+    "packages/destructive-gate/hooks/__init__.py": {
+      "debt": "P1-REFACTOR",
+      "file_lines": 104,
       "func_max": 43,
+      "moved_from": "packages/destructive-gate/__init__.py",
       "wide_except": 2
     },
     "packages/destructive-gate/evaluators/cost.py": {
