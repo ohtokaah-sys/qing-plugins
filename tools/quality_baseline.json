@@ -20,7 +20,7 @@
     },
     "packages/destructive-gate/__init__.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 2473,
+      "file_lines": 2153,
       "func_max": 369,
       "wide_except": 21
     },
