@@ -73,10 +73,10 @@ def gate(pkg, strict):
         for k, v in cur["files"].items():
             if k not in debt["files"] or v > debt["files"][k]:
                 new.append("文件行数新增/恶化 %s: %d（账本 %s）" % (k, v, debt["files"].get(k)))
-        dmap = {(f[0], f[1]): f[2] for f in debt["funcs"]}
+        dmap = {f[1]: f[2] for f in debt["funcs"]}  # 按函数名记账：搬文件不算新增
         for rel, name, ln in cur["funcs"]:
-            if dmap.get((rel, name), 0) < ln:
-                new.append("函数行数新增/恶化 %s:%s %d（账本 %s）" % (rel, name, ln, dmap.get((rel, name))))
+            if dmap.get(name, 0) < ln:
+                new.append("函数行数新增/恶化 %s:%s %d（账本 %s）" % (rel, name, ln, dmap.get(name)))
         if debt["modules"] >= MIN_MODULES and cur["modules"] < MIN_MODULES:
             new.append("模块数下降 %d < %d" % (cur["modules"], MIN_MODULES))
         if strict and (cur["files"] or cur["funcs"] or cur["modules"] < MIN_MODULES):

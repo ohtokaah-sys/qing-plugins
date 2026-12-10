@@ -87,6 +87,15 @@ golden 基线：`tools/golden/destructive-gate/`（manifest.json 每例 sha）�
 
 每片一 commit；compile / golden diff=0 / 隔离 import 全过才提交；任何一片不过就停在该片。
 
+## 4.1 切片符号清单（行号仅参考，按符号名搬移）
+
+| 切片 | 符号名 | 产出模块 | 状态 |
+|---|---|---|---|
+| S1 | `_hermes_root` `_load_patterns` `_is_enabled` `get_patterns` `ROOT_PATTERNS` `LOCAL_PATTERNS` 等 24 个顶层名 | `rules/patterns.py` | ✅ 2a2325e + f5cbb8f |
+| S2 | `_net_positionals` `_net_jump_hosts` `_net_hosts` `_PROXY_CMD_NAMES` `_PROXY_NON_HOST_SUFFIX` `_net_proxy_hosts` `_net_offenders` `_net_exempt` + 先行迁出 `_shlex_tokens` | `rules/net.py`、`shell/tokens.py` | ✅ 本片 |
+
+> S3 起逐片追加本表；行号会随切片漂移，以符号名为准。
+
 ## 5 批准
 
 - 批准人: 小D（代杨旸）
