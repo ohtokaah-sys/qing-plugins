@@ -1,5 +1,8 @@
 {
   "_note": "旧代码豁免账本：只许降不许升；新增文件不得入账",
+  "debt_totals": {
+    "violations": 223
+  },
   "files": {
     "packages/claim-verify-gate/__init__.py": {
       "debt": "P1-REFACTOR",
@@ -17,9 +20,29 @@
     },
     "packages/destructive-gate/__init__.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 4443,
+      "file_lines": 4148,
       "func_max": 369,
-      "wide_except": 35
+      "wide_except": 32
+    },
+    "packages/destructive-gate/rules/net.py": {
+      "debt": "P1-REFACTOR",
+      "func_max": 101,
+      "moved_from": "packages/destructive-gate/__init__.py"
+    },
+    "packages/destructive-gate/rules/patterns.py": {
+      "debt": "P1-REFACTOR",
+      "moved_from": "packages/destructive-gate/__init__.py",
+      "wide_except": 2
+    },
+    "packages/destructive-gate/shell/bodies.py": {
+      "debt": "P1-REFACTOR",
+      "func_max": 57,
+      "moved_from": "packages/destructive-gate/__init__.py",
+      "wide_except": 1
+    },
+    "packages/destructive-gate/shell/tokens.py": {
+      "debt": "P1-REFACTOR",
+      "moved_from": "packages/destructive-gate/__init__.py"
     },
     "packages/injection-guard/__init__.py": {
       "debt": "P1-REFACTOR",
@@ -45,20 +68,6 @@
     "packages/system_prompt_stability/__init__.py": {
       "debt": "P1-REFACTOR",
       "wide_except": 4
-    },
-    "packages/destructive-gate/rules/net.py": {
-      "debt": "P1-REFACTOR",
-      "func_max": 101,
-      "moved_from": "packages/destructive-gate/__init__.py"
-    },
-    "packages/destructive-gate/rules/patterns.py": {
-      "debt": "P1-REFACTOR",
-      "wide_except": 2,
-      "moved_from": "packages/destructive-gate/__init__.py"
-    },
-    "packages/destructive-gate/shell/tokens.py": {
-      "debt": "P1-REFACTOR",
-      "moved_from": "packages/destructive-gate/__init__.py"
     }
   },
   "fixtures_exempt": {
@@ -71,8 +80,5 @@
     "l0-safety-guard": "P1-REFACTOR",
     "memory_summary_hook": "P1-REFACTOR",
     "system_prompt_stability": "P1-REFACTOR"
-  },
-  "debt_totals": {
-    "violations": 223
   }
 }
