@@ -20,9 +20,9 @@
     },
     "packages/destructive-gate/__init__.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 2745,
+      "file_lines": 2473,
       "func_max": 369,
-      "wide_except": 22
+      "wide_except": 21
     },
     "packages/destructive-gate/rules/net.py": {
       "debt": "P1-REFACTOR",
@@ -83,6 +83,13 @@
       "func_max": 43,
       "moved_from": "packages/destructive-gate/__init__.py",
       "wide_except": 2
+    },
+    "packages/destructive-gate/state/xcopy.py": {
+      "debt": "P1-REFACTOR",
+      "file_lines": 300,
+      "func_max": 69,
+      "moved_from": "packages/destructive-gate/__init__.py",
+      "wide_except": 1
     },
     "packages/injection-guard/__init__.py": {
       "debt": "P1-REFACTOR",
