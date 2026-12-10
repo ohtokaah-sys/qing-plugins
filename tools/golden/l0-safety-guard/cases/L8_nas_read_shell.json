@@ -1,0 +1,7 @@
+{
+ "args": [
+  "cat {NAS}/a.txt | head"
+ ],
+ "fn": "_nas_write_in_shell",
+ "id": "L8_nas_read_shell"
+}

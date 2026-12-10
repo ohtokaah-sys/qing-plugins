@@ -1,0 +1,10 @@
+{
+ "args": [
+  "terminal",
+  {
+   "command": "rm -f {FLAG} && echo x > {FLAG}"
+  }
+ ],
+ "fn": "_scan_tool_call",
+ "id": "W17_rm_and_write"
+}

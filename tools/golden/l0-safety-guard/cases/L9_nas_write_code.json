@@ -1,0 +1,7 @@
+{
+ "args": [
+  "open('{NAS}/a.txt','w')"
+ ],
+ "fn": "_nas_write_in_code",
+ "id": "L9_nas_write_code"
+}

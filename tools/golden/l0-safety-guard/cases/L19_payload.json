@@ -1,0 +1,10 @@
+{
+ "args": [
+  {
+   "content": "x",
+   "path": "{NAS}/a.txt"
+  }
+ ],
+ "fn": "_write_payload_text",
+ "id": "L19_payload"
+}

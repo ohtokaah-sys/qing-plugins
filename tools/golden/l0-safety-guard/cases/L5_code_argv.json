@@ -1,0 +1,7 @@
+{
+ "args": [
+  "import subprocess\nsubprocess.run([\"ssh\",\"root@203.0.113.7\",\"ls\"])"
+ ],
+ "fn": "_code_argv_targets",
+ "id": "L5_code_argv"
+}

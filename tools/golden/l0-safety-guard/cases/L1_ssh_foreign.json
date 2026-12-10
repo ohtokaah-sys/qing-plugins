@@ -1,0 +1,11 @@
+{
+ "args": [
+  [
+   "ssh",
+   "root@203.0.113.7",
+   "ls"
+  ]
+ ],
+ "fn": "_check_terminal_targets",
+ "id": "L1_ssh_foreign"
+}

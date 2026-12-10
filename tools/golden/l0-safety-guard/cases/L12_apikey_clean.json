@@ -1,0 +1,7 @@
+{
+ "args": [
+  "hello world"
+ ],
+ "fn": "_check_api_key_in_content",
+ "id": "L12_apikey_clean"
+}

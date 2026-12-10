@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""golden 矩阵跑批器（只读夹具，仓库外运行）。
+
+用法：
+  python3 run_matrix.py destructive-gate --record
+  python3 run_matrix.py destructive-gate
+
+每条 case 只调一个模块级函数（名字重构前后不变，靠 __init__.py re-export）；
+记录 action + 归一化后的完整对象，逐条 diff。归一化只做三类：临时目录、时间戳、
+确认码，其余任何差异都算红。
+"""
+import importlib.util
+import json
+import os
+import re
+import sys
+import tempfile
+import hashlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+
+S2D_STUB = '''#!/usr/bin/env python3
+"""golden 夹具 s2d_gate.py 桩：只回答 is-ephemeral / is-valid-backup。"""
+import sys
+cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+paths = sys.argv[2:]
+EXEMPT = ("/tmp/golden-exempt/", "/home/user/.hermes/state/guard_failures/")
+if cmd == "is-ephemeral":
+    sys.exit(0 if paths and paths[0].startswith(EXEMPT) else 1)
+if cmd == "is-ephemeral-many":
+    for p in paths:
+        print("1" if p.startswith(EXEMPT) else "0")
+    sys.exit(0)
+sys.exit(1)
+'''
+
+
+def _load_loader():
+    spec = importlib.util.spec_from_file_location("golden_loader", os.path.join(HERE, "loader.py"))
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["golden_loader"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def prepare_sandbox():
+    tmp = tempfile.mkdtemp(prefix="golden-")
+    home = os.path.join(tmp, "hermes_home")
+    os.makedirs(os.path.join(home, "state"), exist_ok=True)
+    os.makedirs(os.path.join(home, "scripts"), exist_ok=True)
+    with open(os.path.join(home, "scripts", "s2d_gate.py"), "w", encoding="utf-8") as f:
+        f.write(S2D_STUB)
+    os.environ["HERMES_HOME"] = home
+    os.environ["HERMES_RISK_OVERRIDE_LOG"] = os.path.join(tmp, "risk_overrides.log")
+    for rel in ("docs/existing.md", "docs/second.md"):
+        p = os.path.join(tmp, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write("fixture\n")
+    return tmp
+
+
+def normalize(text, tmp):
+    text = text.replace(tmp, "<TMP>")
+    text = re.sub(r"/home/[^/\"]+", "<HOME>", text)
+    text = re.sub(r"@confirm:[0-9A-Fa-f]{6}", "@confirm:<CODE>", text)
+    text = re.sub(r"\b[0-9A-Fa-f]{6}\b", "<CODE>", text)
+    text = re.sub(r"\d{8}_\d{4}", "<TS>", text)
+    return text
+
+
+def load_cases(package, tmp):
+    subs = {
+        "{FLAG}": "/home/user/.hermes/state/restart-flag",
+        "{ST}": "/home/user/.hermes/state/",
+        "{TMP}": tmp,
+        "{NAS}": "/mnt/" + "nas",
+        "{APIKEY}": "s" + "k-" + hashlib.sha256(b"golden-fixture").hexdigest()[:32],
+    }
+    gd = os.path.join(REPO, "tools", "golden", package)
+    with open(os.path.join(gd, "manifest.json"), encoding="utf-8") as f:
+        manifest = json.load(f)
+    cases = []
+    for entry in manifest["cases"]:
+        with open(os.path.join(REPO, entry["file"]), encoding="utf-8") as f:
+            raw = f.read()
+        for k, v in subs.items():
+            raw = raw.replace(k, v)
+        cases.append(json.loads(raw))
+    return cases, os.path.join(gd, "baseline.json")
+
+
+def apply_sets(mods, sets):
+    saved = []
+    for key, value in (sets or {}).items():
+        hit = 0
+        for m in mods:
+            if hasattr(m, key):
+                saved.append((m, key, getattr(m, key)))
+                setattr(m, key, value)
+                hit += 1
+        if not hit:
+            raise RuntimeError("set 目标不存在: " + key)
+    return saved
+
+
+def main():
+    if len(sys.argv) < 2:
+        print("usage: run_matrix.py <package> [--record]")
+        return 2
+    package = sys.argv[1]
+    record = "--record" in sys.argv
+    tmp = prepare_sandbox()
+    loader = _load_loader()
+
+    module_name = "golden_" + package.replace("-", "_")
+    mod = loader.load_plugin(os.path.join(REPO, "packages", package), module_name)
+    mods = loader.plugin_modules(module_name)
+
+    results = []
+    cases, baseline_path = load_cases(package, tmp)
+    for case in cases:
+        fn = getattr(mod, case["fn"], None)
+        if fn is None:
+            results.append({"id": case["id"], "error": "missing fn " + case["fn"]})
+            continue
+        saved = apply_sets(mods, case.get("set"))
+        try:
+            out = fn(*case.get("args", []))
+        except Exception as exc:  # 夹具必须看见崩溃，不能吞
+            out = {"__exception__": type(exc).__name__ + ": " + str(exc)}
+        finally:
+            for m, key, value in saved:
+                setattr(m, key, value)
+        results.append({"id": case["id"], "fn": case["fn"],
+                        "out": json.loads(json.dumps(out, ensure_ascii=False, default=str))})
+
+    text = normalize(json.dumps(results, ensure_ascii=False, indent=1, sort_keys=True), tmp)
+    results = json.loads(text)
+    if record:
+        with open(baseline_path, "w", encoding="utf-8") as f:
+            f.write(text)
+        print("recorded %d cases -> %s" % (len(results), baseline_path))
+        return 0
+
+    if not os.path.exists(baseline_path):
+        print("缺少基线: " + baseline_path)
+        return 2
+    with open(baseline_path, encoding="utf-8") as f:
+        baseline = json.load(f)
+    base_map = {r["id"]: r for r in baseline}
+    diffs = []
+    for r in results:
+        b = base_map.get(r["id"])
+        if b != r:
+            diffs.append((r["id"], json.dumps(b, ensure_ascii=False)[:500] if b else "<无基线>",
+                          json.dumps(r, ensure_ascii=False)[:500]))
+    for e in sorted(set(base_map) - {r["id"] for r in results}):
+        diffs.append((e, "基线有、本轮没有", ""))
+    if diffs:
+        print("DIFF %d/%d" % (len(diffs), len(results)))
+        for d in diffs:
+            print(" -", d[0])
+            print("   base:", d[1])
+            print("   now :", d[2])
+        return 1
+    print("OK %d cases, 0 diff" % len(results))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+# 基线文件由 tools/golden/<pkg>/manifest.json 指向，sha 记录在 manifest 里。

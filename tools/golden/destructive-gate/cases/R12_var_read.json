@@ -1,0 +1,10 @@
+{
+ "args": [
+  "execute_code",
+  {
+   "code": "P=\"{FLAG}\"\nprint(open(P).read())"
+  }
+ ],
+ "fn": "_scan_tool_call",
+ "id": "R12_var_read"
+}

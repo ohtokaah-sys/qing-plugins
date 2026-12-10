@@ -1,0 +1,10 @@
+{
+ "args": [
+  "terminal",
+  {
+   "command": "echo hi > /tmp/out_20261210.json"
+  }
+ ],
+ "fn": "_output_redirect",
+ "id": "O1_redirect_fn"
+}

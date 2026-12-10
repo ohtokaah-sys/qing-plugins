@@ -1,0 +1,9 @@
+{
+ "args": [
+  {
+   "command": "cat {NAS}/a"
+  }
+ ],
+ "fn": "_gate_payload_strings",
+ "id": "L20_gate_payload"
+}

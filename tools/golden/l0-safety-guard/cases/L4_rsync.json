@@ -1,0 +1,12 @@
+{
+ "args": [
+  [
+   "rsync",
+   "-az",
+   "/tmp/a",
+   "root@203.0.113.7:/tmp/"
+  ]
+ ],
+ "fn": "_check_terminal_targets",
+ "id": "L4_rsync"
+}

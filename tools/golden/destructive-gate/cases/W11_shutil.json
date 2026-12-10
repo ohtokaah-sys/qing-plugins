@@ -1,0 +1,10 @@
+{
+ "args": [
+  "execute_code",
+  {
+   "code": "import shutil\nshutil.copyfile(\"/tmp/a\",\"{FLAG}\")"
+  }
+ ],
+ "fn": "_scan_tool_call",
+ "id": "W11_shutil"
+}

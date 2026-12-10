@@ -1,0 +1,1405 @@
+{
+ "destructive-gate": {
+  "functions": [
+   {
+    "lines": 21,
+    "name": "_all_path_tokens",
+    "sig": "seg: str"
+   },
+   {
+    "lines": 13,
+    "name": "_at_job_alive",
+    "sig": "at_id"
+   },
+   {
+    "lines": 28,
+    "name": "_at_queue_recheck",
+    "sig": "job_id: str, dump: Any=None"
+   },
+   {
+    "lines": 19,
+    "name": "_at_script_bodies",
+    "sig": "text: str"
+   },
+   {
+    "lines": 14,
+    "name": "_atrm_job",
+    "sig": "job_id: str"
+   },
+   {
+    "lines": 17,
+    "name": "_atrm_job_ids",
+    "sig": "text: str"
+   },
+   {
+    "lines": 43,
+    "name": "_atrm_s2d_block",
+    "sig": "scan_text: str"
+   },
+   {
+    "lines": 17,
+    "name": "_auto_reprepare",
+    "sig": "path: str"
+   },
+   {
+    "lines": 24,
+    "name": "_backup_attributable",
+    "sig": "target: str, bak: Path"
+   },
+   {
+    "lines": 16,
+    "name": "_batch_has_write_marker",
+    "sig": "text: str, *, is_body: bool=False"
+   },
+   {
+    "lines": 39,
+    "name": "_batch_is_readonly",
+    "sig": "cmd: str, body: str | None=None"
+   },
+   {
+    "lines": 45,
+    "name": "_build_block_message",
+    "sig": "p: dict, match: re.Match, args: Any, now_str: str, xcopy_info: Optional[dict]=None"
+   },
+   {
+    "lines": 29,
+    "name": "_c2_confirm_gate",
+    "sig": "desc: str, cmd_text: str, confirm_match: Optional[re.Match]"
+   },
+   {
+    "lines": 10,
+    "name": "_c2_confirm_scope",
+    "sig": "scope: str"
+   },
+   {
+    "lines": 11,
+    "name": "_c2_detect_text",
+    "sig": "raw: str"
+   },
+   {
+    "lines": 16,
+    "name": "_can_auto_reprepare",
+    "sig": "path: str"
+   },
+   {
+    "lines": 25,
+    "name": "_cmd_hash",
+    "sig": "command: str"
+   },
+   {
+    "lines": 2,
+    "name": "_code_key",
+    "sig": "code: str"
+   },
+   {
+    "lines": 109,
+    "name": "_cost_authz",
+    "sig": "pol: dict, session_id: str, profile: str"
+   },
+   {
+    "lines": 8,
+    "name": "_cost_cmd_text",
+    "sig": "tool_name: str, args: Any"
+   },
+   {
+    "lines": 147,
+    "name": "_cost_gate_check_inner",
+    "sig": "tool_name: str, args: Any, session_id: str, turn_id: str"
+   },
+   {
+    "lines": 32,
+    "name": "_cost_hit",
+    "sig": "text: str, pol: dict"
+   },
+   {
+    "lines": 6,
+    "name": "_cost_home",
+    "sig": ""
+   },
+   {
+    "lines": 18,
+    "name": "_cost_ledger_mod",
+    "sig": ""
+   },
+   {
+    "lines": 18,
+    "name": "_cost_lib",
+    "sig": "loud: bool=True"
+   },
+   {
+    "lines": 15,
+    "name": "_cost_marker_in_call",
+    "sig": "text: str, marker: str, kind: str"
+   },
+   {
+    "lines": 41,
+    "name": "_cost_markers",
+    "sig": "pol: dict"
+   },
+   {
+    "lines": 7,
+    "name": "_cost_mode",
+    "sig": "pol: dict"
+   },
+   {
+    "lines": 29,
+    "name": "_cost_occurred",
+    "sig": "session_id: str, pol: dict"
+   },
+   {
+    "lines": 25,
+    "name": "_cost_policy",
+    "sig": ""
+   },
+   {
+    "lines": 32,
+    "name": "_cost_price_table",
+    "sig": "pol: dict"
+   },
+   {
+    "lines": 10,
+    "name": "_cost_pricer",
+    "sig": "pol: dict"
+   },
+   {
+    "lines": 7,
+    "name": "_cost_probe",
+    "sig": "text: str"
+   },
+   {
+    "lines": 4,
+    "name": "_cost_profile_mode",
+    "sig": "pol: dict, profile: str"
+   },
+   {
+    "lines": 20,
+    "name": "_cost_readonly",
+    "sig": "text: str, pol: dict"
+   },
+   {
+    "lines": 5,
+    "name": "_cost_reason_zh",
+    "sig": "auth: dict"
+   },
+   {
+    "lines": 8,
+    "name": "_cost_record",
+    "sig": "lib, mode: str, verdict: str, reason: str, marker: str, cls: str, target: str, session_id: str, turn_id: str, profile: str"
+   },
+   {
+    "lines": 35,
+    "name": "_cost_render",
+    "sig": "kind: str, model: str, cls_label: str, marker: str, scale: int, scale_how: str, unit, est, occurred, occurred_note, total, threshold, entry, auth, cap_line: str=''"
+   },
+   {
+    "lines": 11,
+    "name": "_cost_say",
+    "sig": "msg: str"
+   },
+   {
+    "lines": 17,
+    "name": "_cost_scale",
+    "sig": "text: str, pol: dict"
+   },
+   {
+    "lines": 2,
+    "name": "_cost_scripts_dir",
+    "sig": ""
+   },
+   {
+    "lines": 5,
+    "name": "_cost_sha",
+    "sig": "text: str"
+   },
+   {
+    "lines": 13,
+    "name": "_cost_ts_epoch",
+    "sig": "val"
+   },
+   {
+    "lines": 21,
+    "name": "_cost_unit_price",
+    "sig": "pol: dict, model_hint: str, cls: str"
+   },
+   {
+    "lines": 27,
+    "name": "_current_branch",
+    "sig": "text: str, cwd: Optional[str]=None"
+   },
+   {
+    "lines": 177,
+    "name": "_dirwide_s2d_block",
+    "sig": "scan_text: str, exec_text: str='', _info: Optional[dict]=None"
+   },
+   {
+    "lines": 33,
+    "name": "_dirwide_targets",
+    "sig": "text: str"
+   },
+   {
+    "lines": 4,
+    "name": "_drop_memory_mirror",
+    "sig": "cmd_hash: str"
+   },
+   {
+    "lines": 4,
+    "name": "_eph_cache_fresh",
+    "sig": "entry: Any, now: float"
+   },
+   {
+    "lines": 13,
+    "name": "_exec_only_text",
+    "sig": "text: str"
+   },
+   {
+    "lines": 23,
+    "name": "_extra_script_bodies",
+    "sig": "text: str"
+   },
+   {
+    "lines": 26,
+    "name": "_extract_target_path",
+    "sig": "pattern: dict, match: re.Match, args: Any"
+   },
+   {
+    "lines": 15,
+    "name": "_extract_v4a_files",
+    "sig": "args: Any"
+   },
+   {
+    "lines": 57,
+    "name": "_extract_write_targets",
+    "sig": "args: Any"
+   },
+   {
+    "lines": 15,
+    "name": "_final_operand_if_path",
+    "sig": "seg: str"
+   },
+   {
+    "lines": 3,
+    "name": "_flag_removal",
+    "sig": "scan_text: str"
+   },
+   {
+    "lines": 22,
+    "name": "_gen_override_code",
+    "sig": "command: str"
+   },
+   {
+    "lines": 16,
+    "name": "_get_pending",
+    "sig": "path: str"
+   },
+   {
+    "lines": 18,
+    "name": "_glob_children",
+    "sig": "pat: str"
+   },
+   {
+    "lines": 48,
+    "name": "_handoff_full_authority",
+    "sig": ""
+   },
+   {
+    "lines": 23,
+    "name": "_has_live_s2d_backup",
+    "sig": ""
+   },
+   {
+    "lines": 74,
+    "name": "_has_recent_backup",
+    "sig": "path: str, max_age_minutes: int=10"
+   },
+   {
+    "lines": 8,
+    "name": "_hermes_root",
+    "sig": ""
+   },
+   {
+    "lines": 6,
+    "name": "_host_of",
+    "sig": "tok: str"
+   },
+   {
+    "lines": 25,
+    "name": "_indirect_write_targets",
+    "sig": "text: str"
+   },
+   {
+    "lines": 13,
+    "name": "_is_backup_artifact",
+    "sig": "path: str"
+   },
+   {
+    "lines": 21,
+    "name": "_is_enabled",
+    "sig": ""
+   },
+   {
+    "lines": 15,
+    "name": "_is_live_s2d_bak",
+    "sig": "full: str"
+   },
+   {
+    "lines": 3,
+    "name": "_is_option_like",
+    "sig": "tok: str"
+   },
+   {
+    "lines": 16,
+    "name": "_is_s2d_store_related",
+    "sig": "scope: str"
+   },
+   {
+    "lines": 2,
+    "name": "_is_write_tool",
+    "sig": "name: str"
+   },
+   {
+    "lines": 4,
+    "name": "_last_path_token",
+    "sig": "seg: str"
+   },
+   {
+    "lines": 9,
+    "name": "_ledger_closed",
+    "sig": "rec: dict"
+   },
+   {
+    "lines": 37,
+    "name": "_live_s2d_backs_under",
+    "sig": "root: str, budget_sec: float=8.0, limit: int=4000"
+   },
+   {
+    "lines": 11,
+    "name": "_load_net_allow_hosts",
+    "sig": ""
+   },
+   {
+    "lines": 10,
+    "name": "_load_output_extensions",
+    "sig": ""
+   },
+   {
+    "lines": 47,
+    "name": "_load_patterns",
+    "sig": ""
+   },
+   {
+    "lines": 26,
+    "name": "_locate_in_script_bodies",
+    "sig": "text: str, needle: str"
+   },
+   {
+    "lines": 31,
+    "name": "_log_handoff_restart",
+    "sig": "desc: str, cmd_text: str, pid: str='GW-002'"
+   },
+   {
+    "lines": 24,
+    "name": "_log_override",
+    "sig": "code: str, command: str, session_id: str=''"
+   },
+   {
+    "lines": 3,
+    "name": "_looks_like_path",
+    "sig": "tok: str"
+   },
+   {
+    "lines": 15,
+    "name": "_net_exempt",
+    "sig": "text: str"
+   },
+   {
+    "lines": 101,
+    "name": "_net_hosts",
+    "sig": "text: str"
+   },
+   {
+    "lines": 20,
+    "name": "_net_jump_hosts",
+    "sig": "seg: list"
+   },
+   {
+    "lines": 3,
+    "name": "_net_offenders",
+    "sig": "text: str"
+   },
+   {
+    "lines": 39,
+    "name": "_net_positionals",
+    "sig": "seg: list, start: int, cmd: str=''"
+   },
+   {
+    "lines": 39,
+    "name": "_net_proxy_hosts",
+    "sig": "seg"
+   },
+   {
+    "lines": 24,
+    "name": "_on_post_tool_call",
+    "sig": "tool_name: str, args: Any=None, result: Any='', session_id: str='', **kwargs: Any"
+   },
+   {
+    "lines": 43,
+    "name": "_on_pre_tool_call",
+    "sig": "tool_name: str='', args: Any=None, **kwargs: Any"
+   },
+   {
+    "lines": 50,
+    "name": "_output_redirect",
+    "sig": "tool_name: str, args: Any"
+   },
+   {
+    "lines": 34,
+    "name": "_output_slug",
+    "sig": ""
+   },
+   {
+    "lines": 23,
+    "name": "_override_pepper",
+    "sig": ""
+   },
+   {
+    "lines": 15,
+    "name": "_override_read",
+    "sig": ""
+   },
+   {
+    "lines": 34,
+    "name": "_override_store_lock",
+    "sig": ""
+   },
+   {
+    "lines": 13,
+    "name": "_override_write",
+    "sig": "data: dict"
+   },
+   {
+    "lines": 16,
+    "name": "_proc_start_ts",
+    "sig": ""
+   },
+   {
+    "lines": 8,
+    "name": "_protected_master_msg",
+    "sig": "repo: str"
+   },
+   {
+    "lines": 18,
+    "name": "_protected_repo_hit",
+    "sig": "text: str"
+   },
+   {
+    "lines": 46,
+    "name": "_protected_repo_push_guard",
+    "sig": "args: Any"
+   },
+   {
+    "lines": 17,
+    "name": "_protected_repos",
+    "sig": ""
+   },
+   {
+    "lines": 49,
+    "name": "_push_targets_master",
+    "sig": "text: str, cwd: Optional[str]=None"
+   },
+   {
+    "lines": 62,
+    "name": "_recently_prepared",
+    "sig": "path: str"
+   },
+   {
+    "lines": 70,
+    "name": "_relocate_s2d_block",
+    "sig": "scan_text: str, exec_text: str='', _info: Optional[dict]=None"
+   },
+   {
+    "lines": 21,
+    "name": "_resolve_rel_body",
+    "sig": "cmd: str, rel: str"
+   },
+   {
+    "lines": 12,
+    "name": "_resolve_target",
+    "sig": "t: str, cwd: Optional[str]"
+   },
+   {
+    "lines": 41,
+    "name": "_restart_intent",
+    "sig": "tool_name: str, args: Any, scan_text: str"
+   },
+   {
+    "lines": 10,
+    "name": "_rm_recursive",
+    "sig": "toks: list[str]"
+   },
+   {
+    "lines": 16,
+    "name": "_s2d_batch_budget",
+    "sig": ""
+   },
+   {
+    "lines": 3,
+    "name": "_s2d_emergency_active",
+    "sig": ""
+   },
+   {
+    "lines": 56,
+    "name": "_s2d_ephemeral_check",
+    "sig": "path: str"
+   },
+   {
+    "lines": 44,
+    "name": "_s2d_exempt",
+    "sig": "path: str"
+   },
+   {
+    "lines": 21,
+    "name": "_s2d_ok",
+    "sig": "path: str"
+   },
+   {
+    "lines": 66,
+    "name": "_s2d_prefetch_exempt",
+    "sig": "paths: 'list[str]'"
+   },
+   {
+    "lines": 15,
+    "name": "_sanitize_log_field",
+    "sig": "text: str, limit: int=120"
+   },
+   {
+    "lines": 369,
+    "name": "_scan_tool_call",
+    "sig": "tool_name: str, args: Any"
+   },
+   {
+    "lines": 25,
+    "name": "_scan_write_targets",
+    "sig": "text: str"
+   },
+   {
+    "lines": 35,
+    "name": "_script_body_sources",
+    "sig": "text: str"
+   },
+   {
+    "lines": 38,
+    "name": "_script_body_text",
+    "sig": "text: str"
+   },
+   {
+    "lines": 36,
+    "name": "_script_body_write_targets",
+    "sig": "text: str"
+   },
+   {
+    "lines": 5,
+    "name": "_shell_tokens",
+    "sig": "seg: str"
+   },
+   {
+    "lines": 15,
+    "name": "_shlex_tokens",
+    "sig": "line: str"
+   },
+   {
+    "lines": 34,
+    "name": "_soft_confirm_gate",
+    "sig": "desc: str, cmd_text: str, confirm_match: Optional[re.Match], pid: str=''"
+   },
+   {
+    "lines": 12,
+    "name": "_strip_comment_lines",
+    "sig": "text: str"
+   },
+   {
+    "lines": 24,
+    "name": "_strip_doc_mentions",
+    "sig": "text: str"
+   },
+   {
+    "lines": 13,
+    "name": "_strip_heredoc_bodies",
+    "sig": "text: str"
+   },
+   {
+    "lines": 19,
+    "name": "_strip_prefix",
+    "sig": "seg: str"
+   },
+   {
+    "lines": 33,
+    "name": "_strip_shell_tail",
+    "sig": "raw: str"
+   },
+   {
+    "lines": 38,
+    "name": "_strip_sudo_like",
+    "sig": "seg: str"
+   },
+   {
+    "lines": 11,
+    "name": "_tool_name_candidates",
+    "sig": "name: str"
+   },
+   {
+    "lines": 46,
+    "name": "_unparsed_delete_prefix_segments",
+    "sig": "text: str"
+   },
+   {
+    "lines": 47,
+    "name": "_verify_override",
+    "sig": "code: str, command: str"
+   },
+   {
+    "lines": 92,
+    "name": "_xcopy_backup_verdict",
+    "sig": "target: str, scan_text: str=''"
+   },
+   {
+    "lines": 49,
+    "name": "_xcopy_declared_copies",
+    "sig": "target: str, scan_text: str"
+   },
+   {
+    "lines": 20,
+    "name": "_xcopy_deep_judge",
+    "sig": "target: str, cand: str"
+   },
+   {
+    "lines": 13,
+    "name": "_xcopy_find_pattern",
+    "sig": "name: str"
+   },
+   {
+    "lines": 6,
+    "name": "_xcopy_kind",
+    "sig": "p: str"
+   },
+   {
+    "lines": 21,
+    "name": "_xcopy_mount_of",
+    "sig": "path: str"
+   },
+   {
+    "lines": 44,
+    "name": "_xcopy_roots",
+    "sig": "target: str"
+   },
+   {
+    "lines": 69,
+    "name": "_xcopy_search",
+    "sig": "target: str, roots: list, is_ok=None"
+   },
+   {
+    "lines": 14,
+    "name": "_xcopy_sha",
+    "sig": "path: str, deadline: float"
+   },
+   {
+    "lines": 24,
+    "name": "_xcopy_shape",
+    "sig": "root: str, deadline: float"
+   },
+   {
+    "lines": 62,
+    "name": "_xcopy_verify",
+    "sig": "target: str, cand: str, deadline: float"
+   },
+   {
+    "lines": 7,
+    "name": "_xcopy_volatile_note",
+    "sig": "path: str"
+   },
+   {
+    "lines": 13,
+    "name": "cost_gate_check",
+    "sig": "tool_name: str='', args: Any=None, **kwargs: Any"
+   },
+   {
+    "lines": 8,
+    "name": "register",
+    "sig": "ctx: Any"
+   }
+  ],
+  "module_consts": [
+   "LOCAL_PATTERNS",
+   "NET_ALLOW_HOSTS",
+   "NET_RULE_IDS",
+   "OVERRIDE_CODE_LEN",
+   "OVERRIDE_LOG",
+   "OVERRIDE_MAX_ATTEMPTS",
+   "OVERRIDE_PEPPER",
+   "OVERRIDE_STORE",
+   "OVERRIDE_TTL_SECONDS",
+   "PROTECTED_REPOS_FILE",
+   "ROOT_DIR",
+   "ROOT_FLAG",
+   "ROOT_PATTERNS",
+   "_ASSIGN_LITERAL_PATH",
+   "_ATRM_SEG_RE",
+   "_AT_F_RE",
+   "_AT_JOB_ID_RE",
+   "_AT_R_SEG_RE",
+   "_AT_STDIN_RE",
+   "_AUTO_REPREPARE_ENABLED",
+   "_AUTO_REPREPARE_MAX_BYTES",
+   "_BACKUP_JUDGE_TIMEOUT",
+   "_BACKUP_TARGET_RE",
+   "_BAK_S2D_TOKEN_RE",
+   "_BATCH_OPEN_WRITE_RE",
+   "_BATCH_READONLY_HEADS",
+   "_BATCH_REDIR_RE",
+   "_BATCH_SQL_WRITE_RE",
+   "_BATCH_WRITE_MARKERS",
+   "_BODY_SCAN_RULE_IDS",
+   "_C2_COMMENT_RE",
+   "_C2_CONFIRM_PATHS",
+   "_CD_SEG_RE",
+   "_COST_CACHE",
+   "_COST_DEFAULTS",
+   "_COST_EXEC_TOOLS",
+   "_COST_GATE",
+   "_COST_INTERNAL_SIGNAL_RE",
+   "_COST_LAST_POL",
+   "_COST_PROBE_RE",
+   "_COST_RULE",
+   "_COST_SCALE_N_RE",
+   "_COST_SCALE_PATTERNS",
+   "_COST_WHY_ZH",
+   "_DOC_TICK_FLAG_RE",
+   "_DOC_TRIPLE_RE",
+   "_EPHEMERAL_PEPPER",
+   "_FLAG_REMOVE_RES",
+   "_FLAG_TEXT_RES",
+   "_FLAG_TOKEN",
+   "_FS_CHECK_OFF",
+   "_HANDOFF_EXC",
+   "_HANDOFF_PERMIT_FILE",
+   "_HANDOFF_STATE_DIR",
+   "_HISTORY_SCAN_BYTES",
+   "_KNOWN_CMD_HEADS",
+   "_MCP_WRITE_RE",
+   "_MV_RM_CMD_RE",
+   "_NET_ALLOW_FILE",
+   "_NET_CMDS",
+   "_NET_OPTS_WITH_VALUE",
+   "_NET_REMOTE_EXEC_CMDS",
+   "_NET_WRAPPERS",
+   "_NO_EXPIRY_LOGGED",
+   "_ORPHAN_REDIR_RE",
+   "_OVERRIDE_LOCK_TIMEOUT",
+   "_PROXY_CMD_NAMES",
+   "_PROXY_NON_HOST_SUFFIX",
+   "_RECURSIVE_FLAG_RE",
+   "_REDIR_RE",
+   "_REDIR_TOK_RE",
+   "_RESTART_WRITE_TOOLS",
+   "_RSYNC_DELETE_SEG_RE",
+   "_S2D_BAK_TS_RE",
+   "_S2D_EMERGENCY",
+   "_S2D_EPH_BATCH_MAX",
+   "_S2D_EPH_BATCH_TIMEOUT",
+   "_S2D_EPH_CACHE_TTL",
+   "_S2D_EXEMPT_PREFIXES",
+   "_S2D_FILE_RULES",
+   "_S2D_GATE_SCRIPT",
+   "_S2D_HISTORY",
+   "_S2D_PENDING",
+   "_S2D_STORE_ROOT",
+   "_S2D_WRITE_ENABLED",
+   "_S2D_WRITE_TOOLS",
+   "_SCRIPT_BODY_EXTS",
+   "_SCRIPT_BODY_MAX_BYTES",
+   "_SCRIPT_BODY_MAX_FILES",
+   "_SCRIPT_CALL_RE",
+   "_SEG_SPLIT_RE",
+   "_SHELL_TAIL_SEP_CHARS",
+   "_TMP_PREFIXES",
+   "_UNRESOLVABLE_RE",
+   "_WRAPPER_VALUE_OPTS",
+   "_WRITE_LASTARG_RE",
+   "_WRITE_SKIP_EXACT",
+   "_WRITE_SKIP_PREFIXES",
+   "_WRITE_TARGET_RES",
+   "_XCOPY_AUTO_FSTYPES",
+   "_XCOPY_AUTO_SKIP_PREFIX",
+   "_XCOPY_FIND_TIMEOUT",
+   "_XCOPY_MAX_DEPTH",
+   "_XCOPY_SEARCH_BUDGET",
+   "_XCOPY_SHALLOW_DEPTH",
+   "_XCOPY_SKIP_PREFIX_EXCEPTIONS",
+   "_XCOPY_VERIFY_BUDGET",
+   "_XCOPY_VOLATILE_FSTYPES",
+   "_patterns",
+   "logger"
+  ]
+ },
+ "l0-safety-guard": {
+  "functions": [
+   {
+    "lines": 35,
+    "name": "_append_rule19_events",
+    "sig": "violations, user_msg, session_id"
+   },
+   {
+    "lines": 11,
+    "name": "_argv_from_node",
+    "sig": "node"
+   },
+   {
+    "lines": 6,
+    "name": "_audit_key_path",
+    "sig": ""
+   },
+   {
+    "lines": 3,
+    "name": "_audit_url",
+    "sig": ""
+   },
+   {
+    "lines": 58,
+    "name": "_auto_connect_vpn",
+    "sig": ""
+   },
+   {
+    "lines": 25,
+    "name": "_build_rule7_message",
+    "sig": "domains, index=None"
+   },
+   {
+    "lines": 88,
+    "name": "_call_audit_model",
+    "sig": "user_msg, response_text"
+   },
+   {
+    "lines": 40,
+    "name": "_call_scan_model",
+    "sig": "user_msg, model, timeout, system_prompt=None, response_field='triggered'"
+   },
+   {
+    "lines": 6,
+    "name": "_call_scan_model_flash",
+    "sig": "user_msg, timeout, session_state=None"
+   },
+   {
+    "lines": 22,
+    "name": "_check_api_key_in_content",
+    "sig": "content: str"
+   },
+   {
+    "lines": 90,
+    "name": "_check_terminal_targets",
+    "sig": "tokens"
+   },
+   {
+    "lines": 11,
+    "name": "_cleanup_stale_flags",
+    "sig": ""
+   },
+   {
+    "lines": 8,
+    "name": "_cleanup_vpn",
+    "sig": ""
+   },
+   {
+    "lines": 20,
+    "name": "_cmd_index",
+    "sig": "seg"
+   },
+   {
+    "lines": 53,
+    "name": "_code_argv_targets",
+    "sig": "code: str"
+   },
+   {
+    "lines": 75,
+    "name": "_compliance_scan",
+    "sig": "user_msg, response_text, session_id=None"
+   },
+   {
+    "lines": 13,
+    "name": "_credential_mode_warning",
+    "sig": "path: str"
+   },
+   {
+    "lines": 21,
+    "name": "_decide_block",
+    "sig": "rule: str, tool: str=''"
+   },
+   {
+    "lines": 23,
+    "name": "_deleg_map_cleanup",
+    "sig": "max_hours=72"
+   },
+   {
+    "lines": 10,
+    "name": "_deleg_map_delete",
+    "sig": "deleg_id"
+   },
+   {
+    "lines": 20,
+    "name": "_deleg_map_read",
+    "sig": ""
+   },
+   {
+    "lines": 9,
+    "name": "_deleg_map_write",
+    "sig": "deleg_id, entry"
+   },
+   {
+    "lines": 6,
+    "name": "_env_flag",
+    "sig": "name: str, default: bool"
+   },
+   {
+    "lines": 2,
+    "name": "_env_str",
+    "sig": "name: str, default: str"
+   },
+   {
+    "lines": 14,
+    "name": "_gate_lib",
+    "sig": ""
+   },
+   {
+    "lines": 14,
+    "name": "_gate_payload_strings",
+    "sig": "args"
+   },
+   {
+    "lines": 25,
+    "name": "_get_latest_user_message",
+    "sig": "session_id"
+   },
+   {
+    "lines": 32,
+    "name": "_get_session_state",
+    "sig": "session_id"
+   },
+   {
+    "lines": 30,
+    "name": "_host_allowed",
+    "sig": "host: str"
+   },
+   {
+    "lines": 11,
+    "name": "_hostish",
+    "sig": "token: str"
+   },
+   {
+    "lines": 26,
+    "name": "_inject_quote_reminder",
+    "sig": "**kwargs"
+   },
+   {
+    "lines": 13,
+    "name": "_inject_session_context",
+    "sig": "prompt, state"
+   },
+   {
+    "lines": 4,
+    "name": "_is_argv_exec_call",
+    "sig": "func"
+   },
+   {
+    "lines": 10,
+    "name": "_is_backup_path",
+    "sig": "p, include_ancestor=False"
+   },
+   {
+    "lines": 39,
+    "name": "_is_high_risk_call",
+    "sig": "tool_name: str, args: dict"
+   },
+   {
+    "lines": 5,
+    "name": "_is_nas_path",
+    "sig": "p"
+   },
+   {
+    "lines": 22,
+    "name": "_iter_media_paths",
+    "sig": "text: str"
+   },
+   {
+    "lines": 35,
+    "name": "_kick_auto_connect_vpn",
+    "sig": ""
+   },
+   {
+    "lines": 18,
+    "name": "_load_extra_hosts",
+    "sig": ""
+   },
+   {
+    "lines": 26,
+    "name": "_load_l0_hosts",
+    "sig": ""
+   },
+   {
+    "lines": 31,
+    "name": "_load_nas_gate_rules",
+    "sig": ""
+   },
+   {
+    "lines": 18,
+    "name": "_load_subagent_output_dir",
+    "sig": ""
+   },
+   {
+    "lines": 8,
+    "name": "_load_trigger_index",
+    "sig": ""
+   },
+   {
+    "lines": 17,
+    "name": "_load_work_keywords",
+    "sig": ""
+   },
+   {
+    "lines": 15,
+    "name": "_log_scan",
+    "sig": "session_id, outcome, triggered, tags, scan_model='pro'"
+   },
+   {
+    "lines": 11,
+    "name": "_mark_memory_read",
+    "sig": "session_id: str"
+   },
+   {
+    "lines": 57,
+    "name": "_media_gate",
+    "sig": "response_text: str"
+   },
+   {
+    "lines": 20,
+    "name": "_media_path_allowed",
+    "sig": "raw_path"
+   },
+   {
+    "lines": 10,
+    "name": "_memory_flag_path",
+    "sig": "session_id"
+   },
+   {
+    "lines": 59,
+    "name": "_nas_gate_check",
+    "sig": "tool_name: str, args: dict"
+   },
+   {
+    "lines": 65,
+    "name": "_nas_read_only_source",
+    "sig": "seg"
+   },
+   {
+    "lines": 5,
+    "name": "_nas_write_in_code",
+    "sig": "code"
+   },
+   {
+    "lines": 20,
+    "name": "_nas_write_in_shell",
+    "sig": "text"
+   },
+   {
+    "lines": 8,
+    "name": "_norm_path",
+    "sig": "p"
+   },
+   {
+    "lines": 3,
+    "name": "_notebook_channel_open",
+    "sig": ""
+   },
+   {
+    "lines": 7,
+    "name": "_path_within",
+    "sig": "path, prefix"
+   },
+   {
+    "lines": 47,
+    "name": "_post_tool_call",
+    "sig": "tool_name: str, args: dict, result, **kwargs"
+   },
+   {
+    "lines": 10,
+    "name": "_pre_tool_call",
+    "sig": "tool_name: str, args: dict, **kwargs"
+   },
+   {
+    "lines": 205,
+    "name": "_pre_tool_call_inner",
+    "sig": "tool_name: str, args: dict, **kwargs"
+   },
+   {
+    "lines": 24,
+    "name": "_proxy_targets",
+    "sig": "value: str"
+   },
+   {
+    "lines": 13,
+    "name": "_read_audit_key",
+    "sig": ""
+   },
+   {
+    "lines": 11,
+    "name": "_read_topic_snapshot",
+    "sig": "session_id"
+   },
+   {
+    "lines": 23,
+    "name": "_record_memory_access",
+    "sig": "color: str, reason: str, session_id: str, extra: dict | None=None"
+   },
+   {
+    "lines": 33,
+    "name": "_remote_specs",
+    "sig": "cmd: str, args"
+   },
+   {
+    "lines": 9,
+    "name": "_resolve_media_candidate",
+    "sig": "cand: str"
+   },
+   {
+    "lines": 28,
+    "name": "_rsync_rsh_targets",
+    "sig": "args"
+   },
+   {
+    "lines": 12,
+    "name": "_safe_exc_label",
+    "sig": "exc: BaseException"
+   },
+   {
+    "lines": 8,
+    "name": "_safe_slug",
+    "sig": "text, max_chars=30"
+   },
+   {
+    "lines": 8,
+    "name": "_sanitize_topic",
+    "sig": "msg"
+   },
+   {
+    "lines": 26,
+    "name": "_save_subagent_result_if_match",
+    "sig": "user_msg, session_id"
+   },
+   {
+    "lines": 3,
+    "name": "_scan_url",
+    "sig": ""
+   },
+   {
+    "lines": 7,
+    "name": "_schedule_vpn_disconnect",
+    "sig": ""
+   },
+   {
+    "lines": 7,
+    "name": "_skill_routing_prompt",
+    "sig": "user_msg"
+   },
+   {
+    "lines": 27,
+    "name": "_spec_host",
+    "sig": "spec: str"
+   },
+   {
+    "lines": 13,
+    "name": "_split_segments",
+    "sig": "tokens"
+   },
+   {
+    "lines": 33,
+    "name": "_split_target_dir",
+    "sig": "args"
+   },
+   {
+    "lines": 3,
+    "name": "_squash_identifiers",
+    "sig": "text"
+   },
+   {
+    "lines": 44,
+    "name": "_ssh_option_targets",
+    "sig": "args"
+   },
+   {
+    "lines": 18,
+    "name": "_strip_non_nas_redirects",
+    "sig": "text"
+   },
+   {
+    "lines": 6,
+    "name": "_topic_path",
+    "sig": "session_id"
+   },
+   {
+    "lines": 102,
+    "name": "_transform_llm_output",
+    "sig": "response_text, session_id=None, platform=None, **kwargs"
+   },
+   {
+    "lines": 8,
+    "name": "_v4_prompt",
+    "sig": "triggered_rules, user_msg"
+   },
+   {
+    "lines": 11,
+    "name": "_was_memory_read",
+    "sig": "session_id: str"
+   },
+   {
+    "lines": 16,
+    "name": "_write_output",
+    "sig": "filename, content"
+   },
+   {
+    "lines": 13,
+    "name": "_write_payload_text",
+    "sig": "args: dict"
+   },
+   {
+    "lines": 14,
+    "name": "_write_topic_snapshot",
+    "sig": "msg, session_id"
+   },
+   {
+    "lines": 10,
+    "name": "register",
+    "sig": "ctx"
+   }
+  ],
+  "module_consts": [
+   "API_KEY_CONTENT_RE",
+   "API_KEY_FALSE_POSITIVE",
+   "AUDIT_KEY_PATH",
+   "AUDIT_KEY_PATH_DEFAULT",
+   "AUDIT_URL_DEFAULT",
+   "CODE_TOOLS",
+   "CONTROL_CHARS",
+   "CRED_BEARER_RE",
+   "CRED_NAME_RE",
+   "CRED_PLACEHOLDER_RE",
+   "CRED_VALUE_RE",
+   "DOMAIN_DESCRIPTIONS",
+   "EMOJI_RE",
+   "GATE_NAME",
+   "GEM12_HOST",
+   "GEM12_IP",
+   "LEADING_HYPHEN",
+   "LLM_CHAT_URL",
+   "LLM_KEY",
+   "LLM_SCAN_URL_DEFAULT",
+   "LOG_PATH",
+   "MAX_TOPIC_CHARS",
+   "MEMORY_LOG",
+   "MOVE_TOOLS",
+   "NAS_GATE_RULES_PATH",
+   "NAS_PREFIX",
+   "NETWORK_TOOLS",
+   "NOTEBOOK_ALLOWED",
+   "NOTEBOOK_ALLOW_SENTINEL",
+   "NOTEBOOK_HOST",
+   "NOTEBOOK_HOSTS",
+   "NOTEBOOK_IP",
+   "RULES_REFERENCE",
+   "SCAN_PROMPT",
+   "SCAN_TIMEOUT",
+   "SKILL_ROUTING_SP",
+   "SSH_ALLOW_HOSTS_BUILTIN",
+   "SSH_ALLOW_HOSTS_FILE",
+   "TAG_MAP",
+   "TERMINAL_TOOLS",
+   "TOPIC_END_SIGNALS",
+   "TOPIC_TREE_PATH",
+   "TRAILING_SPACE_DOT",
+   "TRIGGER_INDEX",
+   "TRIGGER_INDEX_PATH",
+   "V4_CONFIRM_PROMPT",
+   "VPN_FAIL_COOLDOWN",
+   "VPN_IDLE_TIMEOUT",
+   "VPN_LEAK_TIMEOUT",
+   "WIN_RESERVED",
+   "WRITE_TOOLS",
+   "_ANY_NAS_REDIRECT_RE",
+   "_ARGV_EXEC_CALLS",
+   "_AUDIT_UNAVAILABLE",
+   "_AUDIT_UNAVAILABLE_TAG",
+   "_BACKUP_PREFIXES",
+   "_CMD_PREFIXES",
+   "_CMD_PREFIX_VALUED",
+   "_COMP_CHINESE_NUM",
+   "_COMP_CLAIM_N",
+   "_COMP_DATE_BLOCK",
+   "_COMP_FILE_RECEIVED",
+   "_COMP_KAAH_PATH",
+   "_COMP_OPTION_ASK",
+   "_COMP_TIMESTAMP",
+   "_COMP_TIME_LABELS",
+   "_COMP_TIME_WORDS",
+   "_COMP_VERIFY_MARK",
+   "_COMP_WORK_KEYWORDS",
+   "_COMP_WORK_KEYWORDS",
+   "_CONFIRM_CODE_RE",
+   "_DATA_COMMANDS",
+   "_DEFAULT_OUTPUT_DIR",
+   "_DELEG_MAP",
+   "_DELEG_PREFIX",
+   "_DNS_COMMANDS",
+   "_GENERIC_WORK_KEYWORDS",
+   "_HIGH_RISK_CMD_RE",
+   "_HIGH_RISK_CODE_RE",
+   "_HIGH_RISK_TOOLS",
+   "_HOSTISH_RE",
+   "_IPV4_RE",
+   "_L0_HOSTS",
+   "_L0_HOSTS_FILE",
+   "_L0_HOST_KEYS",
+   "_L0_PATHS_FILE",
+   "_L0_WORK_KW_FILE",
+   "_MEDIA_ALLOW_ROOTS",
+   "_MEDIA_CHECK_TIMEOUT",
+   "_MEDIA_DENY_ROOTS",
+   "_MEDIA_SENSITIVE_NAME_RE",
+   "_MEDIA_TAG_RE",
+   "_MEDIA_TRAIL_STRIP",
+   "_NAS",
+   "_NAS_GATE_FALLBACK_RULES",
+   "_NAS_RE",
+   "_NAS_WRITE_SIGNAL_RE",
+   "_NET_COMMANDS",
+   "_OUTPUT_DIR",
+   "_PROXY_HOST_VALUED_OPTS",
+   "_PROXY_NOT_HOSTS",
+   "_PROXY_VALUED_OPTS",
+   "_PY_NAS_WRITE_RES",
+   "_REMOTE_LOGIN_COMMANDS",
+   "_SENTINEL_GUARD_MSG",
+   "_SHELL_SEPS",
+   "_SSH_HOST_VALUED_OPTS",
+   "_SSH_VALUED_OPTS",
+   "_TARGET_DIR_SHORT_RE",
+   "_TOPIC_REDACT_PATTERNS",
+   "_TOPIC_REDACT_WORDS",
+   "_WRITE_CONTENT_KEYS",
+   "_WRITE_LEAF_PATH_KEY",
+   "_nas_gate_cache",
+   "_vpn_connect_inflight",
+   "_vpn_connected",
+   "_vpn_disconnect_timer",
+   "_vpn_last_fail_time",
+   "_vpn_lock",
+   "_vpn_we_connected",
+   "logger"
+  ]
+ }
+}
