@@ -1,0 +1,10 @@
+{
+ "args": [
+  "terminal",
+  {
+   "command": "touch {FLAG}"
+  }
+ ],
+ "fn": "_scan_tool_call",
+ "id": "W1_touch"
+}

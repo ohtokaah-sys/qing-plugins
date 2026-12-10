@@ -1,0 +1,7 @@
+{
+ "args": [
+  "echo x > {NAS}/a.txt"
+ ],
+ "fn": "_nas_write_in_shell",
+ "id": "L7_nas_write_shell"
+}

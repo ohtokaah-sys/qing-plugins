@@ -1,0 +1,10 @@
+{
+ "args": [
+  "execute_code",
+  {
+   "code": "from pathlib import Path\nPath(\"{FLAG}\").write_text(\"\")"
+  }
+ ],
+ "fn": "_scan_tool_call",
+ "id": "W10_write_text"
+}

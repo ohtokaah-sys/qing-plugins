@@ -1,0 +1,10 @@
+{
+ "args": [
+  "terminal",
+  {
+   "command": "cp /tmp/a {FLAG}"
+  }
+ ],
+ "fn": "_scan_tool_call",
+ "id": "W4_cp"
+}

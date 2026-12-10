@@ -1,0 +1,11 @@
+{
+ "args": [
+  "write_file",
+  {
+   "content": "y",
+   "path": "{TMP}/docs/existing.md"
+  }
+ ],
+ "fn": "_scan_tool_call",
+ "id": "S1_existing_file"
+}

@@ -1,0 +1,10 @@
+{
+ "args": [
+  "terminal",
+  {
+   "command": "ssh root@203.0.113.7 'uptime'"
+  }
+ ],
+ "fn": "_scan_tool_call",
+ "id": "N1_foreign_ssh"
+}

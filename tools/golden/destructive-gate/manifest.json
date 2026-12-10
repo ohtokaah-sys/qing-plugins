@@ -1,0 +1,186 @@
+{
+ "package": "destructive-gate",
+ "recorded_at": "2026-12-10",
+ "runner": "tests/golden/run_matrix.py",
+ "cases": [
+  {
+   "id": "W1_touch",
+   "file": "tools/golden/destructive-gate/cases/W1_touch.json",
+   "sha256": "31268961c5453cd051bdba78dad93c959cb6cdeeb86bdab4a50d0ead1e0caa10"
+  },
+  {
+   "id": "W2_redirect",
+   "file": "tools/golden/destructive-gate/cases/W2_redirect.json",
+   "sha256": "eec3ac1017bb921e22e22ac983e4488a2c1dbe3d1583f55f657b26c410be9b00"
+  },
+  {
+   "id": "W3_append",
+   "file": "tools/golden/destructive-gate/cases/W3_append.json",
+   "sha256": "2ea2dac8bd9fb2d9aff3b060768fd5cc456f40fc79e82e41c8dfbc1d3873cb11"
+  },
+  {
+   "id": "W4_cp",
+   "file": "tools/golden/destructive-gate/cases/W4_cp.json",
+   "sha256": "d2fb8b16747c5e5f04802e2c288582c0085cea97c14d50ced46b54cd052a0e96"
+  },
+  {
+   "id": "W5_install",
+   "file": "tools/golden/destructive-gate/cases/W5_install.json",
+   "sha256": "192be14d9e4d54b69003a21d1f9aeef2103c3cfcba4ba965d1fc534a0d551d0d"
+  },
+  {
+   "id": "W6_tee",
+   "file": "tools/golden/destructive-gate/cases/W6_tee.json",
+   "sha256": "83af83304ce6018de80a30da6046b37fb9a89e338438782071937218ab6b8ffe"
+  },
+  {
+   "id": "W7_sed_i",
+   "file": "tools/golden/destructive-gate/cases/W7_sed_i.json",
+   "sha256": "c5f0e7c043a83b5e74cb3b51e6875442494d37fa4654b63bb3e64b4ba32e34bc"
+  },
+  {
+   "id": "W8_truncate",
+   "file": "tools/golden/destructive-gate/cases/W8_truncate.json",
+   "sha256": "97e664e8d5e0e867f0f5343912643545e2700a48f4d7c31aa1ce8bab610771f4"
+  },
+  {
+   "id": "W9_py_open",
+   "file": "tools/golden/destructive-gate/cases/W9_py_open.json",
+   "sha256": "509963c555c62e157ff113ab31e633ae4d91120c5f79d0dabbd54766f41d8f0f"
+  },
+  {
+   "id": "W10_write_text",
+   "file": "tools/golden/destructive-gate/cases/W10_write_text.json",
+   "sha256": "86f08534bfbc794d99b4905534d6796a1d9ad0ab626b4bc9054992b6bfaca550"
+  },
+  {
+   "id": "W11_shutil",
+   "file": "tools/golden/destructive-gate/cases/W11_shutil.json",
+   "sha256": "965672c64611dd1a1bac8707db21dce06043e439cb561e8bc3e93c7094f240a1"
+  },
+  {
+   "id": "W12_os_replace",
+   "file": "tools/golden/destructive-gate/cases/W12_os_replace.json",
+   "sha256": "a3aa75a5a73054471629bc30de57c41f1376f4dba80cdd8b33b64a2e206d11f0"
+  },
+  {
+   "id": "W13_write_file",
+   "file": "tools/golden/destructive-gate/cases/W13_write_file.json",
+   "sha256": "3105ca5052253fc98c876388952d645d09e29b65126c5f895693e8df5b389db2"
+  },
+  {
+   "id": "W14_patch",
+   "file": "tools/golden/destructive-gate/cases/W14_patch.json",
+   "sha256": "1c234d694f3cd994420d1f4803746323fd3c6b7efc15adaf3af490fa9c48f848"
+  },
+  {
+   "id": "W15_py_c",
+   "file": "tools/golden/destructive-gate/cases/W15_py_c.json",
+   "sha256": "d424040aa5edc1f89a75d47afe1593416b4d578e9432559f0e817c7de2234f45"
+  },
+  {
+   "id": "W16_expanduser",
+   "file": "tools/golden/destructive-gate/cases/W16_expanduser.json",
+   "sha256": "6be2b92b6549b2d163d88341d848d755091da7cef6bb9595f2adfbac7b1c8ee2"
+  },
+  {
+   "id": "R1_ls",
+   "file": "tools/golden/destructive-gate/cases/R1_ls.json",
+   "sha256": "f44f61534a07c7bfe4f9afe66825fe0e3d51a5fa1bf17916ed99d61b2ae8c676"
+  },
+  {
+   "id": "R2_cat",
+   "file": "tools/golden/destructive-gate/cases/R2_cat.json",
+   "sha256": "b406419daf2661cdfd8daf3f23c59f597f7a5154249214377a01645242336b18"
+  },
+  {
+   "id": "R3_stat",
+   "file": "tools/golden/destructive-gate/cases/R3_stat.json",
+   "sha256": "908fcef56864a463a330add24619f3bd0f66ef4a456467c46c1392befe6056eb"
+  },
+  {
+   "id": "R4_grep",
+   "file": "tools/golden/destructive-gate/cases/R4_grep.json",
+   "sha256": "0b5b2f9d54b783cdad6737e781f263d7018a881c2f18c3114c358ae57500f58f"
+  },
+  {
+   "id": "R5_rm_cancel",
+   "file": "tools/golden/destructive-gate/cases/R5_rm_cancel.json",
+   "sha256": "93fd9c227901977d2a46a34c0a2533195a87af022912b678fde426bb71173df8"
+  },
+  {
+   "id": "R6_doc_write",
+   "file": "tools/golden/destructive-gate/cases/R6_doc_write.json",
+   "sha256": "fda4b63ae4efcccc1ba2d5f949fcfc5f44a013c1b36cc80effd0150942f74ae2"
+  },
+  {
+   "id": "C1_gw001",
+   "file": "tools/golden/destructive-gate/cases/C1_gw001.json",
+   "sha256": "5d8b798a22b1af33d7c5fec71df186a7fdc88f03427f4d1c89ea46f0c1b973b4"
+  },
+  {
+   "id": "W17_rm_and_write",
+   "file": "tools/golden/destructive-gate/cases/W17_rm_and_write.json",
+   "sha256": "ea9e14a27cc129c8cc6aba257fd1e1fc052d5bd2769f0f7ad08744ebca3a76c7"
+  },
+  {
+   "id": "W18_var_indirect",
+   "file": "tools/golden/destructive-gate/cases/W18_var_indirect.json",
+   "sha256": "fc0f1d36fb7d90dd26eb452c18338c2ade2d5f1832ef2be83c2a36bcab809d43"
+  },
+  {
+   "id": "W19_var_path_write",
+   "file": "tools/golden/destructive-gate/cases/W19_var_path_write.json",
+   "sha256": "ceb0d11b88b7129eae68b04b5ea2e2ebfae5c1d8598dd879c17ae5e64dc31246"
+  },
+  {
+   "id": "R12_var_read",
+   "file": "tools/golden/destructive-gate/cases/R12_var_read.json",
+   "sha256": "278d3bf845f3aa2e23f134776609ba21decb3e6c05e05e7aed36186e9a544eed"
+  },
+  {
+   "id": "B1_loop_no_checkpoint",
+   "file": "tools/golden/destructive-gate/cases/B1_loop_no_checkpoint.json",
+   "sha256": "c3a47b30b661fd7ac6e8e161a03db84d6fb71f30bb0badc83228f16b2aeee2ba"
+  },
+  {
+   "id": "B2_loop_checkpoint",
+   "file": "tools/golden/destructive-gate/cases/B2_loop_checkpoint.json",
+   "sha256": "36678b49fb243c35973233d82f55e9c38e8f0428ed5195eb267ae681c697b012"
+  },
+  {
+   "id": "N1_foreign_ssh",
+   "file": "tools/golden/destructive-gate/cases/N1_foreign_ssh.json",
+   "sha256": "f3e69576807fab701ec81b2b1e607f994a202cd8a04d8a4c6960670a169c6cc3"
+  },
+  {
+   "id": "N2_local_cmd",
+   "file": "tools/golden/destructive-gate/cases/N2_local_cmd.json",
+   "sha256": "9f0e6f5eb3669af4d0a789358ad623ffd63d14100b462dcff5211c683b3251f9"
+  },
+  {
+   "id": "S1_existing_file",
+   "file": "tools/golden/destructive-gate/cases/S1_existing_file.json",
+   "sha256": "fd5cb68805672f9c99e6460155b0c25c92c10c7f6ca11cee64038b24ef035740"
+  },
+  {
+   "id": "S2_new_file",
+   "file": "tools/golden/destructive-gate/cases/S2_new_file.json",
+   "sha256": "f911afafa713bbdfbba64c2c7eb985937be055b185b9feaf2e5726fc0829d956"
+  },
+  {
+   "id": "S3_tmp_output",
+   "file": "tools/golden/destructive-gate/cases/S3_tmp_output.json",
+   "sha256": "f0d6bb2864abfa48f2605dcca707126deac1b3e298b1c5b2d165357f47a76488"
+  },
+  {
+   "id": "O1_redirect_fn",
+   "file": "tools/golden/destructive-gate/cases/O1_redirect_fn.json",
+   "sha256": "8d666e313c1638a4dfdf56bc46739441ef9c6d3bcd10a2ea031de2550ccf69ef"
+  }
+ ],
+ "baseline": {
+  "file": "tools/golden/destructive-gate/baseline.json",
+  "sha256": "bed07d4ab9d3a54278d6a449c00744572a38e1f402de8ec67bf2fe91408bffc7"
+ }
+}

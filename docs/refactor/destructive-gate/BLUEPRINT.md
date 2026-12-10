@@ -1,0 +1,83 @@
+# destructive-gate 拆分蓝图（P1）
+
+包名: destructive-gate
+源文件: packages/destructive-gate/__init__.py
+
+## 0 结论
+
+按「确定性 AST 物理搬移 + 指定范围最小补丁」执行，不重写逻辑。libcst 1.9.0 已装 dev venv（运行期零新增依赖）。
+加载链实测见 `docs/refactor/loader-evidence.md`：顶层 `.py` 会被预执行，故入口采用 `hooks/` 子包。
+golden 基线：`tools/golden/destructive-gate/`（manifest.json 每例 sha）；diff 必须 0。
+
+## 1 模块职责
+
+| 模块 | 职责 | 源行区间 |
+|---|---|---|
+| `rules/patterns.py` | 根目录解析、判据表加载、启用开关（最底层） | 1-201 |
+| `rules/net.py` | SSH/网络外联判据与豁免（纯函数） | 202-438 |
+| `state/backup.py` | 备份归属判定、最近备份识别 | 439-631 |
+| `state/s2d.py` | §2D 判定主体：豁免/预算/pending/ledger | 632-973 |
+| `state/reprepare.py` | 自动准备与历史取证 | 974-1099 |
+| `evaluators/push_guard.py` | 产出重定向 + 受保护仓库 push 拦截 | 1100-1404 |
+| `shell/targets.py` | 写目标解析（tool 参数层） | 1405-1679 |
+| `shell/tokens.py` | 命令行分词与剥离：引号/sudo/前缀/heredoc | 1680-1999 |
+| `state/dirwide.py` | 目录级删除拦截 + C2 确认范围 | 2000-2362 |
+| `shell/bodies.py` | 脚本正文/批处理正文取证 | 2363-2714 |
+| `state/override.py` | 确认码生成/存储/校验/日志 | 2715-2934 |
+| `state/atq.py` | at 队列补偿、重启用意 | 2935-3108 |
+| `state/handoff.py` | 交接全权、软确认握手 | 3109-3283 |
+| `evaluators/scan.py` | 主管线 _scan_tool_call（顺序即语义） | 3284-3674 |
+| `state/xcopy.py` | 跨盘拷贝：形态/挂载/搜索 | 3675-3897 |
+| `state/xcopy_verify.py` | 跨盘拷贝：哈希核验与判定 | 3898-4141 |
+| `evaluators/messages.py` | 拦截文案拼装 + 批处理辅助 | 4142-4415 |
+| `rules/cost_table.py` | 价目表/标记词/策略读取 | 4416-4599 |
+| `evaluators/cost.py` | 支出闸运行时：命中/探测/记账 | 4600-4856 |
+| `evaluators/cost_verify.py` | 支出闸：授权链与闸门主体 | 4857-5104 |
+| `hooks/__init__.py` | 插件入口：register + pre/post（只 import 子模块） | 5105-5157 |
+
+覆盖：L1 到末行、首尾相接、无缝、无重叠；每段落在顶层语句边界。
+
+## 2 接口签名
+
+- 入口（冻结）：`register(ctx)`；`_on_pre_tool_call(tool_name='', args=None, **kwargs)`；`_on_post_tool_call(tool_name, args=None, result='', session_id='', **kwargs)`
+- 公开面（冻结）：145 个模块级函数全部可 `from <plugin> import`（`tools/golden/api_manifest.json`）
+- 跨模块白名单：`evaluators/scan.py` → `state/*`/`shell/*`/`rules/*`/`evaluators/(push_guard|messages|cost)`；`hooks/__init__.py` 只 import 子模块；`state/*` → `shell/*`、`rules/*`；`rules/*` 不 import 任何人
+- 可变全局只归属一个模块，跨模块走访问器/模块对象，禁止 `from m import 可变名`
+
+## 3 依赖方向
+
+`rules` → `shell` → `state` → `evaluators` → `hooks`，单向无循环。
+
+## 4 切片清单
+
+| 切片 | 源行区间 | 产出模块 | 验证命令 |
+|------|---------|---------|---------|
+| S1 | 1-201 | `rules/patterns.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S2 | 202-438 | `rules/net.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S3 | 439-631 | `state/backup.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S4 | 632-973 | `state/s2d.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S5 | 974-1099 | `state/reprepare.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S6 | 1100-1404 | `evaluators/push_guard.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S7 | 1405-1679 | `shell/targets.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S8 | 1680-1999 | `shell/tokens.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S9 | 2000-2362 | `state/dirwide.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S10 | 2363-2714 | `shell/bodies.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S11 | 2715-2934 | `state/override.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S12 | 2935-3108 | `state/atq.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S13 | 3109-3283 | `state/handoff.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S14 | 3284-3674 | `evaluators/scan.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S15 | 3675-3897 | `state/xcopy.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S16 | 3898-4141 | `state/xcopy_verify.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S17 | 4142-4415 | `evaluators/messages.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S18 | 4416-4599 | `rules/cost_table.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S19 | 4600-4856 | `evaluators/cost.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S20 | 4857-5104 | `evaluators/cost_verify.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S21 | 5105-5157 | `hooks/__init__.py` | `python3 tools/verify_slice.py destructive-gate` |
+
+每片一 commit；compile / golden diff=0 / 隔离 import 全过才提交；任何一片不过就停在该片。
+
+## 5 批准
+
+- 批准人: 小D（代杨旸）
+- 批准日期: 2026-12-10
+- 蓝图sha256: 9548edff29037a91192b8c369463a5c00d477430a46887842590f6e2289936f7

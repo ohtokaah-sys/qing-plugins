@@ -1,0 +1,57 @@
+# l0-safety-guard 拆分蓝图（P1）
+
+包名: l0-safety-guard
+源文件: packages/l0-safety-guard/__init__.py
+
+## 0 结论
+
+按「确定性 AST 物理搬移 + 指定范围最小补丁」执行，不重写逻辑。libcst 1.9.0 已装 dev venv（运行期零新增依赖）。
+加载链实测见 `docs/refactor/loader-evidence.md`：顶层 `.py` 会被预执行，故入口采用 `hooks/` 子包。
+golden 基线：`tools/golden/l0-safety-guard/`（manifest.json 每例 sha）；diff 必须 0。
+
+## 1 模块职责
+
+| 模块 | 职责 | 源行区间 |
+|---|---|---|
+| `paths/rules.py` | 主机清单/路径归一/NAS/备份判定 | 1-385 |
+| `paths/nas.py` | NAS 只读判据 + VPN 自动连接 | 386-773 |
+| `checks/gate.py` | NAS gate 规则、post_tool、子代理落盘 | 774-1125 |
+| `checks/pre_tool.py` | pre_tool 判据步骤（高危/NAS/凭据/媒体） | 1126-1514 |
+| `shell/targets.py` | 终端与代码里的远端目标解析 | 1515-1864 |
+| `audit/model.py` | 审计/扫描模型调用 + 会话状态 | 1865-2224 |
+| `output/post.py` | 回复后处理：合规扫描、记忆标记 | 2225-2607 |
+| `media/gate.py` | MEDIA 白名单 + 规则19 + 记忆访问 | 2608-2950 |
+
+覆盖：L1 到末行、首尾相接、无缝、无重叠；每段落在顶层语句边界。
+
+## 2 接口签名
+
+- 入口（冻结）：`register(ctx)`；`_on_pre_tool_call(tool_name='', args=None, **kwargs)`；`_on_post_tool_call(tool_name, args=None, result='', session_id='', **kwargs)`
+- 公开面（冻结）：87 个模块级函数全部可 `from <plugin> import`（`tools/golden/api_manifest.json`）
+- 跨模块白名单：`evaluators/scan.py` → `state/*`/`shell/*`/`rules/*`/`evaluators/(push_guard|messages|cost)`；`hooks/__init__.py` 只 import 子模块；`state/*` → `shell/*`、`rules/*`；`rules/*` 不 import 任何人
+- 可变全局只归属一个模块，跨模块走访问器/模块对象，禁止 `from m import 可变名`
+
+## 3 依赖方向
+
+`rules` → `shell` → `state` → `evaluators` → `hooks`，单向无循环。
+
+## 4 切片清单
+
+| 切片 | 源行区间 | 产出模块 | 验证命令 |
+|------|---------|---------|---------|
+| S1 | 1-385 | `paths/rules.py` | `python3 tools/verify_slice.py l0-safety-guard` |
+| S2 | 386-773 | `paths/nas.py` | `python3 tools/verify_slice.py l0-safety-guard` |
+| S3 | 774-1125 | `checks/gate.py` | `python3 tools/verify_slice.py l0-safety-guard` |
+| S4 | 1126-1514 | `checks/pre_tool.py` | `python3 tools/verify_slice.py l0-safety-guard` |
+| S5 | 1515-1864 | `shell/targets.py` | `python3 tools/verify_slice.py l0-safety-guard` |
+| S6 | 1865-2224 | `audit/model.py` | `python3 tools/verify_slice.py l0-safety-guard` |
+| S7 | 2225-2607 | `output/post.py` | `python3 tools/verify_slice.py l0-safety-guard` |
+| S8 | 2608-2950 | `media/gate.py` | `python3 tools/verify_slice.py l0-safety-guard` |
+
+每片一 commit；compile / golden diff=0 / 隔离 import 全过才提交；任何一片不过就停在该片。
+
+## 5 批准
+
+- 批准人: 小D（代杨旸）
+- 批准日期: 2026-12-10
+- 蓝图sha256: 38d38dd53b7c8c2bf3d0437a6fac499c39db9f6c15de6b09622cc35e8007c6bf

@@ -1,0 +1,114 @@
+[
+ {
+  "fn": "_check_terminal_targets",
+  "id": "L1_ssh_foreign",
+  "out": [
+   "root@203.0.113.7（非 gem12 IP 且不在允许清单）"
+  ]
+ },
+ {
+  "fn": "_check_terminal_targets",
+  "id": "L2_ssh_local",
+  "out": []
+ },
+ {
+  "fn": "_check_terminal_targets",
+  "id": "L3_scp_out",
+  "out": [
+   "root@203.0.113.7:/tmp/（非 gem12 IP 且不在允许清单）"
+  ]
+ },
+ {
+  "fn": "_check_terminal_targets",
+  "id": "L4_rsync",
+  "out": [
+   "root@203.0.113.7:/tmp/（非 gem12 IP 且不在允许清单）"
+  ]
+ },
+ {
+  "fn": "_code_argv_targets",
+  "id": "L5_code_argv",
+  "out": [
+   "root@203.0.113.7（非 gem12 IP 且不在允许清单）"
+  ]
+ },
+ {
+  "fn": "_code_argv_targets",
+  "id": "L6_code_hostish",
+  "out": []
+ },
+ {
+  "fn": "_nas_write_in_shell",
+  "id": "L7_nas_write_shell",
+  "out": true
+ },
+ {
+  "fn": "_nas_write_in_shell",
+  "id": "L8_nas_read_shell",
+  "out": false
+ },
+ {
+  "fn": "_nas_write_in_code",
+  "id": "L9_nas_write_code",
+  "out": true
+ },
+ {
+  "fn": "_nas_write_in_code",
+  "id": "L10_nas_read_code",
+  "out": false
+ },
+ {
+  "fn": "_check_api_key_in_content",
+  "id": "L11_apikey",
+  "out": null
+ },
+ {
+  "fn": "_check_api_key_in_content",
+  "id": "L12_apikey_clean",
+  "out": null
+ },
+ {
+  "fn": "_media_gate",
+  "id": "L13_media_bad",
+  "out": [
+   "⚡ MEDIA Gate：`/etc/passwd` 不在允许目录（疑似路径穿越/敏感文件）"
+  ]
+ },
+ {
+  "fn": "_media_gate",
+  "id": "L14_media_ok",
+  "out": [
+   "⚡ MEDIA Gate：`<HOME>/.hermes/cache/out.png` 不在允许目录（疑似路径穿越/敏感文件）"
+  ]
+ },
+ {
+  "fn": "_is_high_risk_call",
+  "id": "L15_high_risk_rm",
+  "out": true
+ },
+ {
+  "fn": "_is_high_risk_call",
+  "id": "L16_high_risk_ls",
+  "out": false
+ },
+ {
+  "fn": "_is_nas_path",
+  "id": "L17_nas_path",
+  "out": true
+ },
+ {
+  "fn": "_norm_path",
+  "id": "L18_norm",
+  "out": "<HOME>/x"
+ },
+ {
+  "fn": "_write_payload_text",
+  "id": "L19_payload",
+  "out": "x"
+ },
+ {
+  "fn": "_gate_payload_strings",
+  "id": "L20_gate_payload",
+  "out": "cat /mnt/nas/a"
+ }
+]

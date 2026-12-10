@@ -1,0 +1,10 @@
+{
+ "args": [
+  "terminal",
+  {
+   "command": "systemctl restart hermes-gateway"
+  }
+ ],
+ "fn": "_scan_tool_call",
+ "id": "C1_gw001"
+}

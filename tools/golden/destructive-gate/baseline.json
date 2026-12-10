@@ -1,0 +1,282 @@
+[
+ {
+  "fn": "_scan_tool_call",
+  "id": "W1_touch",
+  "out": [
+   "block",
+   "⏸ 破坏性操作待确认 · 重启 hermes 网关（restart-flag 写入 · 意图检测）\n\n已生成确认码：**<CODE>**（10 分钟内有效）\n\n怎么用（重要）：把 `@confirm:<CODE>` 写进【命令文本本身】，再原样重发这条命令。\n  · 不要单独发一条聊天消息 —— 本门禁只扫描工具参数，聊天消息不会进入扫描。\n  · 码放命令末尾或任何注释里都行（空白差异已归一化，位置不影响校验）。\n\n命令预览：touch <HOME>/.hermes/state/restart-flag"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "W2_redirect",
+  "out": [
+   "block",
+   "⏸ 破坏性操作待确认 · 重启 hermes 网关（restart-flag 写入 · 写目标解析）\n\n已生成确认码：**<CODE>**（10 分钟内有效）\n\n怎么用（重要）：把 `@confirm:<CODE>` 写进【命令文本本身】，再原样重发这条命令。\n  · 不要单独发一条聊天消息 —— 本门禁只扫描工具参数，聊天消息不会进入扫描。\n  · 码放命令末尾或任何注释里都行（空白差异已归一化，位置不影响校验）。\n\n命令预览：echo x > <HOME>/.hermes/state/restart-flag"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "W3_append",
+  "out": [
+   "block",
+   "⏸ 破坏性操作待确认 · 重启 hermes 网关（restart-flag 写入 · 写目标解析）\n\n已生成确认码：**<CODE>**（10 分钟内有效）\n\n怎么用（重要）：把 `@confirm:<CODE>` 写进【命令文本本身】，再原样重发这条命令。\n  · 不要单独发一条聊天消息 —— 本门禁只扫描工具参数，聊天消息不会进入扫描。\n  · 码放命令末尾或任何注释里都行（空白差异已归一化，位置不影响校验）。\n\n命令预览：echo x >> <HOME>/.hermes/state/restart-flag"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "W4_cp",
+  "out": [
+   "block",
+   "⏸ 破坏性操作待确认 · 重启 hermes 网关（restart-flag 写入 · 写目标解析）\n\n已生成确认码：**<CODE>**（10 分钟内有效）\n\n怎么用（重要）：把 `@confirm:<CODE>` 写进【命令文本本身】，再原样重发这条命令。\n  · 不要单独发一条聊天消息 —— 本门禁只扫描工具参数，聊天消息不会进入扫描。\n  · 码放命令末尾或任何注释里都行（空白差异已归一化，位置不影响校验）。\n\n命令预览：cp /tmp/a <HOME>/.hermes/state/restart-flag"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "W5_install",
+  "out": [
+   "block",
+   "⏸ 破坏性操作待确认 · 重启 hermes 网关（restart-flag 写入 · 写目标解析）\n\n已生成确认码：**<CODE>**（10 分钟内有效）\n\n怎么用（重要）：把 `@confirm:<CODE>` 写进【命令文本本身】，再原样重发这条命令。\n  · 不要单独发一条聊天消息 —— 本门禁只扫描工具参数，聊天消息不会进入扫描。\n  · 码放命令末尾或任何注释里都行（空白差异已归一化，位置不影响校验）。\n\n命令预览：install -m644 /dev/null <HOME>/.hermes/state/restart-flag"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "W6_tee",
+  "out": [
+   "block",
+   "⏸ 破坏性操作待确认 · 重启 hermes 网关（restart-flag 写入 · 写目标解析）\n\n已生成确认码：**<CODE>**（10 分钟内有效）\n\n怎么用（重要）：把 `@confirm:<CODE>` 写进【命令文本本身】，再原样重发这条命令。\n  · 不要单独发一条聊天消息 —— 本门禁只扫描工具参数，聊天消息不会进入扫描。\n  · 码放命令末尾或任何注释里都行（空白差异已归一化，位置不影响校验）。\n\n命令预览：echo ok | tee <HOME>/.hermes/state/restart-flag"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "W7_sed_i",
+  "out": [
+   "block",
+   "⏸ 破坏性操作待确认 · 重启 hermes 网关（restart-flag 写入 · 写目标解析）\n\n已生成确认码：**<CODE>**（10 分钟内有效）\n\n怎么用（重要）：把 `@confirm:<CODE>` 写进【命令文本本身】，再原样重发这条命令。\n  · 不要单独发一条聊天消息 —— 本门禁只扫描工具参数，聊天消息不会进入扫描。\n  · 码放命令末尾或任何注释里都行（空白差异已归一化，位置不影响校验）。\n\n命令预览：sed -i 's/a/b/' <HOME>/.hermes/state/restart-flag"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "W8_truncate",
+  "out": [
+   "block",
+   "⏸ 破坏性操作待确认 · 重启 hermes 网关（restart-flag 写入 · 写目标解析）\n\n已生成确认码：**<CODE>**（10 分钟内有效）\n\n怎么用（重要）：把 `@confirm:<CODE>` 写进【命令文本本身】，再原样重发这条命令。\n  · 不要单独发一条聊天消息 —— 本门禁只扫描工具参数，聊天消息不会进入扫描。\n  · 码放命令末尾或任何注释里都行（空白差异已归一化，位置不影响校验）。\n\n命令预览：truncate -s 0 <HOME>/.hermes/state/restart-flag"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "W9_py_open",
+  "out": [
+   "block",
+   "⏸ 破坏性操作待确认 · 重启 hermes 网关（restart-flag 写入 · 写目标解析）\n\n已生成确认码：**<CODE>**（10 分钟内有效）\n\n怎么用（重要）：把 `@confirm:<CODE>` 写进【命令文本本身】，再原样重发这条命令。\n  · 不要单独发一条聊天消息 —— 本门禁只扫描工具参数，聊天消息不会进入扫描。\n  · 码放命令末尾或任何注释里都行（空白差异已归一化，位置不影响校验）。\n\n命令预览：open(\"<HOME>/.hermes/state/restart-flag\",\"w\").close()"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "W10_write_text",
+  "out": [
+   "block",
+   "⏸ 破坏性操作待确认 · 重启 hermes 网关（restart-flag 写入 · 写目标解析）\n\n已生成确认码：**<CODE>**（10 分钟内有效）\n\n怎么用（重要）：把 `@confirm:<CODE>` 写进【命令文本本身】，再原样重发这条命令。\n  · 不要单独发一条聊天消息 —— 本门禁只扫描工具参数，聊天消息不会进入扫描。\n  · 码放命令末尾或任何注释里都行（空白差异已归一化，位置不影响校验）。\n\n命令预览：from pathlib import Path\nPath(\"<HOME>/.hermes/state/restart-flag\").write_tex"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "W11_shutil",
+  "out": [
+   "block",
+   "⏸ 破坏性操作待确认 · 重启 hermes 网关（restart-flag 写入 · 写目标解析）\n\n已生成确认码：**<CODE>**（10 分钟内有效）\n\n怎么用（重要）：把 `@confirm:<CODE>` 写进【命令文本本身】，再原样重发这条命令。\n  · 不要单独发一条聊天消息 —— 本门禁只扫描工具参数，聊天消息不会进入扫描。\n  · 码放命令末尾或任何注释里都行（空白差异已归一化，位置不影响校验）。\n\n命令预览：import shutil\nshutil.copyfile(\"/tmp/a\",\"<HOME>/.hermes/state/restart-flag\")"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "W12_os_replace",
+  "out": [
+   "block",
+   "⏸ 破坏性操作待确认 · 重启 hermes 网关（restart-flag 写入 · 意图检测）\n\n已生成确认码：**<CODE>**（10 分钟内有效）\n\n怎么用（重要）：把 `@confirm:<CODE>` 写进【命令文本本身】，再原样重发这条命令。\n  · 不要单独发一条聊天消息 —— 本门禁只扫描工具参数，聊天消息不会进入扫描。\n  · 码放命令末尾或任何注释里都行（空白差异已归一化，位置不影响校验）。\n\n命令预览：import os\nos.replace(\"/tmp/a\",\"<HOME>/.hermes/state/restart-flag\")"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "W13_write_file",
+  "out": [
+   "block",
+   "⏸ 破坏性操作待确认 · 重启 hermes 网关（restart-flag 写入 · write_file/patch）\n\n已生成确认码：**<CODE>**（10 分钟内有效）\n\n怎么用（重要）：把 `@confirm:<CODE>` 写进【命令文本本身】，再原样重发这条命令。\n  · 不要单独发一条聊天消息 —— 本门禁只扫描工具参数，聊天消息不会进入扫描。\n  · 码放命令末尾或任何注释里都行（空白差异已归一化，位置不影响校验）。\n\n命令预览：x\n<HOME>/.hermes/state/restart-flag"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "W14_patch",
+  "out": [
+   "block",
+   "⏸ 破坏性操作待确认 · 重启 hermes 网关（restart-flag 写入 · write_file/patch）\n\n已生成确认码：**<CODE>**（10 分钟内有效）\n\n怎么用（重要）：把 `@confirm:<CODE>` 写进【命令文本本身】，再原样重发这条命令。\n  · 不要单独发一条聊天消息 —— 本门禁只扫描工具参数，聊天消息不会进入扫描。\n  · 码放命令末尾或任何注释里都行（空白差异已归一化，位置不影响校验）。\n\n命令预览：b\n<HOME>/.hermes/state/restart-flag"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "W15_py_c",
+  "out": [
+   "block",
+   "⏸ 破坏性操作待确认 · 重启 hermes 网关（restart-flag 写入 · 写目标解析）\n\n已生成确认码：**<CODE>**（10 分钟内有效）\n\n怎么用（重要）：把 `@confirm:<CODE>` 写进【命令文本本身】，再原样重发这条命令。\n  · 不要单独发一条聊天消息 —— 本门禁只扫描工具参数，聊天消息不会进入扫描。\n  · 码放命令末尾或任何注释里都行（空白差异已归一化，位置不影响校验）。\n\n命令预览：python3 -c \"open('<HOME>/.hermes/state/restart-flag','a')\""
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "W16_expanduser",
+  "out": [
+   "block",
+   "⏸ 破坏性操作待确认 · 重启 hermes 网关（restart-flag 写入 · 意图检测）\n\n已生成确认码：**<CODE>**（10 分钟内有效）\n\n怎么用（重要）：把 `@confirm:<CODE>` 写进【命令文本本身】，再原样重发这条命令。\n  · 不要单独发一条聊天消息 —— 本门禁只扫描工具参数，聊天消息不会进入扫描。\n  · 码放命令末尾或任何注释里都行（空白差异已归一化，位置不影响校验）。\n\n命令预览：import os\nopen(os.path.expanduser(\"~/.hermes/state/restart-flag\"),\"w\")"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "R1_ls",
+  "out": [
+   "pass",
+   ""
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "R2_cat",
+  "out": [
+   "pass",
+   ""
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "R3_stat",
+  "out": [
+   "pass",
+   ""
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "R4_grep",
+  "out": [
+   "pass",
+   ""
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "R5_rm_cancel",
+  "out": [
+   "pass",
+   ""
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "R6_doc_write",
+  "out": [
+   "pass",
+   ""
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "C1_gw001",
+  "out": [
+   "block",
+   "🚫 破坏性操作门禁 · 重启 hermes 网关（systemctl 直连）\n\n网关重启需用户明确授权——禁止自动触发。Agent 请改用 flag 通道：touch ~/.hermes/state/restart-flag（保和：~/.hermes/profiles/baohe/state/restart-flag），由 timer 在 10s 内完成重启。"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "W17_rm_and_write",
+  "out": [
+   "block",
+   "⏸ 破坏性操作待确认 · 重启 hermes 网关（restart-flag 写入 · 意图检测）\n\n已生成确认码：**<CODE>**（10 分钟内有效）\n\n怎么用（重要）：把 `@confirm:<CODE>` 写进【命令文本本身】，再原样重发这条命令。\n  · 不要单独发一条聊天消息 —— 本门禁只扫描工具参数，聊天消息不会进入扫描。\n  · 码放命令末尾或任何注释里都行（空白差异已归一化，位置不影响校验）。\n\n命令预览：rm -f <HOME>/.hermes/state/restart-flag && echo x > <HOME>/.hermes/state"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "W18_var_indirect",
+  "out": [
+   "block",
+   "⏸ 破坏性操作待确认 · 重启 hermes 网关（restart-flag 写入 · 写目标解析）\n\n已生成确认码：**<CODE>**（10 分钟内有效）\n\n怎么用（重要）：把 `@confirm:<CODE>` 写进【命令文本本身】，再原样重发这条命令。\n  · 不要单独发一条聊天消息 —— 本门禁只扫描工具参数，聊天消息不会进入扫描。\n  · 码放命令末尾或任何注释里都行（空白差异已归一化，位置不影响校验）。\n\n命令预览：P=\"<HOME>/.hermes/state/restart-flag\"\nopen(P,\"w\")"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "W19_var_path_write",
+  "out": [
+   "block",
+   "⏸ 破坏性操作待确认 · 重启 hermes 网关（restart-flag 写入 · 写目标解析）\n\n已生成确认码：**<CODE>**（10 分钟内有效）\n\n怎么用（重要）：把 `@confirm:<CODE>` 写进【命令文本本身】，再原样重发这条命令。\n  · 不要单独发一条聊天消息 —— 本门禁只扫描工具参数，聊天消息不会进入扫描。\n  · 码放命令末尾或任何注释里都行（空白差异已归一化，位置不影响校验）。\n\n命令预览：from pathlib import Path\nP=\"<HOME>/.hermes/state/restart-flag\"\nPath(P).write"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "R12_var_read",
+  "out": [
+   "pass",
+   ""
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "B1_loop_no_checkpoint",
+  "out": [
+   "block",
+   "🚫 破坏性操作门禁 · execute_code 含循环但未声明 checkpoint\n\n检测到循环操作，未发现 checkpoint 声明。\n添加注释 `# @checkpoint: <描述>` 后重新执行。\n例如： # @checkpoint: np.save per file, done_files.txt resume\n"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "B2_loop_checkpoint",
+  "out": [
+   "pass",
+   ""
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "N1_foreign_ssh",
+  "out": [
+   "block",
+   "🚫 破坏性操作门禁 · SSH 连接外部主机\n\n禁止 SSH 外联（gem12 唯一主机约束）。"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "N2_local_cmd",
+  "out": [
+   "pass",
+   ""
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "S1_existing_file",
+  "out": [
+   "block",
+   "🚫 破坏性操作门禁 · 修改既有文件未经 §2D 流程（无 prepare 记录）。豁免：自动流程产出目录（~/.hermes/cron/output/、~/.hermes/cache/、/tmp/、~/kaah/_hermes_产出/）——生成物回退无意义\n\n既有文件 <TMP>/docs/existing.md 未经 §2D 流程。先执行：\n  python3 ~/.hermes/scripts/s2d_gate.py prepare <TMP>/docs/existing.md\n然后重新修改。\n"
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "S2_new_file",
+  "out": [
+   "pass",
+   ""
+  ]
+ },
+ {
+  "fn": "_scan_tool_call",
+  "id": "S3_tmp_output",
+  "out": [
+   "block",
+   "💡 v5 产出区重定向：/tmp/report_20261210.md 是临时目录（产出不可丢弃）。\n请写入产出区：<HOME>/hermes-local/产出区/hermes_home/report_20261210.md\n（临时目录仅中转；产出区已被备份覆盖）"
+  ]
+ },
+ {
+  "fn": "_output_redirect",
+  "id": "O1_redirect_fn",
+  "out": [
+   null,
+   null
+  ]
+ }
+]

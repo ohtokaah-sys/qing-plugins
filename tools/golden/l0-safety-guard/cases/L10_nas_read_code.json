@@ -1,0 +1,7 @@
+{
+ "args": [
+  "print(open('{NAS}/a.txt').read())"
+ ],
+ "fn": "_nas_write_in_code",
+ "id": "L10_nas_read_code"
+}

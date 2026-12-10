@@ -1,0 +1,111 @@
+{
+ "package": "l0-safety-guard",
+ "recorded_at": "2026-12-10",
+ "runner": "tests/golden/run_matrix.py",
+ "cases": [
+  {
+   "id": "L1_ssh_foreign",
+   "file": "tools/golden/l0-safety-guard/cases/L1_ssh_foreign.json",
+   "sha256": "42c931ed7eda4ed1e4ac1ca89030287df3d5c8bc281226836323db0290ae550d"
+  },
+  {
+   "id": "L2_ssh_local",
+   "file": "tools/golden/l0-safety-guard/cases/L2_ssh_local.json",
+   "sha256": "388c78501ab9499b58705e3a1bcf9118d7cbbe524b033ead21c12f92cc6ae402"
+  },
+  {
+   "id": "L3_scp_out",
+   "file": "tools/golden/l0-safety-guard/cases/L3_scp_out.json",
+   "sha256": "69fdc5586824f30876a96cb0aa20f661774d39a267da86732c99432a50569e43"
+  },
+  {
+   "id": "L4_rsync",
+   "file": "tools/golden/l0-safety-guard/cases/L4_rsync.json",
+   "sha256": "7bc73c2c82097d6283a47e51404fbaaba57bcff42cc4122ff56a65f40574684f"
+  },
+  {
+   "id": "L5_code_argv",
+   "file": "tools/golden/l0-safety-guard/cases/L5_code_argv.json",
+   "sha256": "01e254762ac74564db5ada54a7cc61ed3fe54c86126b914ca40ce131c2c23ef0"
+  },
+  {
+   "id": "L6_code_hostish",
+   "file": "tools/golden/l0-safety-guard/cases/L6_code_hostish.json",
+   "sha256": "9119713261416075a82af566e97349440cbaec76f7c9fb5e384de695754aa4d5"
+  },
+  {
+   "id": "L7_nas_write_shell",
+   "file": "tools/golden/l0-safety-guard/cases/L7_nas_write_shell.json",
+   "sha256": "85085df8b5901e779b217d9f622fbf15ac198c0d02fd3618b22319255f3a35c5"
+  },
+  {
+   "id": "L8_nas_read_shell",
+   "file": "tools/golden/l0-safety-guard/cases/L8_nas_read_shell.json",
+   "sha256": "882c2b5b2ac7fe9f903f40236f80c5062f93f319d95f0e40637f947b49b210c7"
+  },
+  {
+   "id": "L9_nas_write_code",
+   "file": "tools/golden/l0-safety-guard/cases/L9_nas_write_code.json",
+   "sha256": "4f4cc40364658cbd4c3b3f4f3fe64064d89f37dcfab3827539dec777d334bf26"
+  },
+  {
+   "id": "L10_nas_read_code",
+   "file": "tools/golden/l0-safety-guard/cases/L10_nas_read_code.json",
+   "sha256": "5629fa62010fb05339fdbe16b517e53b8dfc4e553e9f0dfa230f3961fd9f65cc"
+  },
+  {
+   "id": "L11_apikey",
+   "file": "tools/golden/l0-safety-guard/cases/L11_apikey.json",
+   "sha256": "8d6c43e2beb817e90408e04a19119a88cea7c7b4d97f81aca84d0c526ccbc234"
+  },
+  {
+   "id": "L12_apikey_clean",
+   "file": "tools/golden/l0-safety-guard/cases/L12_apikey_clean.json",
+   "sha256": "fea4eff9dc85c7d8e6b09913a966794872d225b94a7fb37a3ea7d16d387abf9e"
+  },
+  {
+   "id": "L13_media_bad",
+   "file": "tools/golden/l0-safety-guard/cases/L13_media_bad.json",
+   "sha256": "186478a8ef59316fc9c1596cc66f695ee495298ae2325ebbf118d82d222987d0"
+  },
+  {
+   "id": "L14_media_ok",
+   "file": "tools/golden/l0-safety-guard/cases/L14_media_ok.json",
+   "sha256": "de15bda6f3684b45a879806c340b98cb4d7759ab61bb7e8a734182bfc58baea0"
+  },
+  {
+   "id": "L15_high_risk_rm",
+   "file": "tools/golden/l0-safety-guard/cases/L15_high_risk_rm.json",
+   "sha256": "f5f4b72a89a7c19da81b45dcbf204d6ba69a2135fe79b19249832d1099418e75"
+  },
+  {
+   "id": "L16_high_risk_ls",
+   "file": "tools/golden/l0-safety-guard/cases/L16_high_risk_ls.json",
+   "sha256": "8f6a3df92cbe9c6937a5bc6708bee5845a0f803efcb27b5a4f1d0ff28d69536a"
+  },
+  {
+   "id": "L17_nas_path",
+   "file": "tools/golden/l0-safety-guard/cases/L17_nas_path.json",
+   "sha256": "5dc4571d7888646f330db4aaad96bea06c2944c256e3b3a8a94f52e3f683990a"
+  },
+  {
+   "id": "L18_norm",
+   "file": "tools/golden/l0-safety-guard/cases/L18_norm.json",
+   "sha256": "0214e3d8f731b220e9aca82b27809bbe3383e26832d86a315d00109bef6215c6"
+  },
+  {
+   "id": "L19_payload",
+   "file": "tools/golden/l0-safety-guard/cases/L19_payload.json",
+   "sha256": "e523ae122221b0aea9bdf7aad48a5f33bdc9d0b899719b78691a3c39fa7d2169"
+  },
+  {
+   "id": "L20_gate_payload",
+   "file": "tools/golden/l0-safety-guard/cases/L20_gate_payload.json",
+   "sha256": "19877fee8938cf068ad015514547c26ec41643340e28b5263a33d026dd59b86c"
+  }
+ ],
+ "baseline": {
+  "file": "tools/golden/l0-safety-guard/baseline.json",
+  "sha256": "77c5c5999859ef87fd4753b2a4bfe5a79e334739f54dcd0f0fd1f25f6cd7acfb"
+ }
+}

@@ -1,0 +1,10 @@
+{
+ "args": [
+  "terminal",
+  {
+   "command": "ls -la"
+  }
+ ],
+ "fn": "_is_high_risk_call",
+ "id": "L16_high_risk_ls"
+}
