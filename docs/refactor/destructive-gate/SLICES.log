@@ -19,6 +19,7 @@
 | S13 | state/xcopy_verify.py（207） | 4 函数（_xcopy_sha / _xcopy_deep_judge / _xcopy_verify / _xcopy_backup_verdict） | 本 commit | lossless 192/192 缺失 0；golden 35/0 diff 0；quality RC=0 DEBT 223=223 |
 | S14 | state/reprepare.py（154） | 4 常量（_AUTO_REPREPARE_MAX_BYTES / _AUTO_REPREPARE_ENABLED / _S2D_HISTORY / _HISTORY_SCAN_BYTES）+ 4 函数（_proc_start_ts / _recently_prepared / _can_auto_reprepare / _auto_reprepare） | 本 commit | lossless 8/8 逐字节；缺失 0；golden 35/0 diff 0；quality RC=0 DEBT 223=223；`__init__` 2286→2153 |
 | S16 | state/handoff.py（144） | 4 常量（_HANDOFF_STATE_DIR / _HANDOFF_PERMIT_FILE / _HANDOFF_EXC / _NO_EXPIRY_LOGGED）+ 3 函数（_handoff_full_authority / _log_handoff_restart / _soft_confirm_gate） | 本 commit | lossless 7/7 逐字节；缺失 0（包级 7/7 可导入）；golden 35/0 diff 0；quality RC=0 DEBT 223=223；`__init__` 1871→1749 |
+| S17 | evaluators/scan.py（408）+ evaluators/messages.py（167，先行迁出） | 主管线 1 函数（_scan_tool_call，369 行）+ 前置 4 函数（_build_block_message / _batch_is_readonly / _batch_has_write_marker / _resolve_rel_body）+ 5 常量（_BATCH_*） | 本 commit | lossless 5/5 逐字节；缺失 0（包级 260/260 可导入）；golden 35/0 diff 0；quality RC=0 DEBT 223=223；`__init__` 1749→1242 |
 
 > S16 归属核对：蓝图行范围 3109-3283 原文含 `_restart_intent` + handoff 区块；` _restart_intent` 已在台账 S11 搬进 `state/atq.py`（`__init__.py` 现由 `.state.atq` import），**未重搬**。`handoff_dispatch|handoff_replay|_HANDOFF_TIMEOUT_S` 全仓 grep 无命中（不存在）。push_guard.py 内 handoff 相关符号 0 命中——上轮「3 符号在 push_guard」的说法不成立，handoff 区块一直在 `__init__.py`。
 > S16 依赖偏差：`_log_handoff_restart` 需要 `_cmd_hash`，现居 `state/backup.py` ⇒ 新增 state→state 边；与既有 `state/override.py`、`state/store.py` 的 `from .backup import _cmd_hash` 同向（蓝图 §2 白名单未列该方向，属沿用既有实践，未新增环形）。
@@ -52,17 +53,18 @@
 | S11 | state/override.py | 台账 S8（516eca4）|
 | S12 | state/atq.py | 台账 S11（eda5744）|
 | S13 | state/handoff.py | 台账 S16（本 commit）；`_restart_intent` 部分早于台账 S11 已搬 `state/atq.py`，本片只搬 handoff 区块 325-454 |
-| S14 | evaluators/scan.py | **未搬** |
+| S14 | evaluators/scan.py | 台账 S17（本 commit）；主管线 `_scan_tool_call` + 先行迁出 messages 前置（`_build_block_message` / `_batch_is_readonly` / `_batch_has_write_marker` / `_resolve_rel_body` / 5 个 `_BATCH_*` 常量）|
 | S15 | state/xcopy.py | 台账 S12（7b362c8）|
 | S16 | state/xcopy_verify.py | 台账 S13（c52bb7a）|
-| S17 | evaluators/messages.py | 待搬（预计台账 S17）|
-| S18 | rules/cost_table.py | 待搬（预计台账 S18）|
-| S19 | evaluators/cost.py | 待搬（预计台账 S19）|
-| S20 | evaluators/cost_verify.py | 待搬（预计台账 S20）|
-| S21 | hooks/__init__.py | 待搬（预计台账 S21）|
+| S17 | evaluators/messages.py | 部分：`_build_block_message` + `_batch_*` 已随台账 S17 先行迁出；剩余拦截文案函数待搬（预计台账 S18）|
+| S18 | rules/cost_table.py | 待搬（预计台账 S19）|
+| S19 | evaluators/cost.py | 待搬（预计台账 S20）|
+| S20 | evaluators/cost_verify.py | 待搬（预计台账 S21）|
+| S21 | hooks/__init__.py | 待搬（预计台账 S22）|
 | （蓝图无） | state/store.py | 台账 S9（008a560），`_store*` 系列整片 |
 
-下一会话执行顺序（台账序，非蓝图序）：evaluators（scan → messages → cost_table → cost → cost_verify）→ hooks 与 `__init__` 收薄（`state/reprepare.py` 台账 S14、`evaluators/push_guard.py` 台账 S15、`state/handoff.py` 台账 S16 已搬完）。
+下一会话执行顺序（台账序，非蓝图序）：evaluators（messages → cost_table → cost → cost_verify）→ hooks 与 `__init__` 收薄（`state/reprepare.py` 台账 S14、`evaluators/push_guard.py` 台账 S15、`state/handoff.py` 台账 S16、`evaluators/scan.py` 台账 S17 已搬完）。
+> S17 归属核对：蓝图行范围 3284-3674 只覆盖主管线 `_scan_tool_call`（369 行）；该函数调用 `_build_block_message`（文案拼装）与 `_batch_is_readonly` 及 5 个 `_BATCH_*` 常量——按蓝图归属 messages.py（S17 行范围 4142-4415），但留在 `__init__.py` 会逼 scan.py 反向 import 包根（成环）。故本片按 S2「先行迁出」先例，把这 4 函数 + 5 常量逐字节搬进 `evaluators/messages.py` 最终归属地，scan.py 只依赖 `evaluators.messages`，未新增环。判定顺序/异常语义 0 改动。
 进 evaluators 之前先按「模块是否已存在」核对，不要按蓝图行号找——`__init__.py` 已被前面几片切薄，蓝图行号一律失效。
 
 历史设计决定（保留）：`_S2D_GATE_SCRIPT` 从 `__init__` 下沉 `rules/patterns.py`——备份归属、§2D 判定、scan 三处共用，
