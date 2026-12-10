@@ -1,0 +1,68 @@
+{
+ "destructive-gate": {
+  "files": {
+   "packages/destructive-gate/__init__.py": 4717
+  },
+  "funcs": [
+   [
+    "packages/destructive-gate/__init__.py",
+    "_net_hosts",
+    101
+   ],
+   [
+    "packages/destructive-gate/__init__.py",
+    "_dirwide_s2d_block",
+    177
+   ],
+   [
+    "packages/destructive-gate/__init__.py",
+    "_scan_tool_call",
+    369
+   ],
+   [
+    "packages/destructive-gate/__init__.py",
+    "_xcopy_backup_verdict",
+    92
+   ],
+   [
+    "packages/destructive-gate/__init__.py",
+    "_cost_authz",
+    109
+   ],
+   [
+    "packages/destructive-gate/__init__.py",
+    "_cost_gate_check_inner",
+    147
+   ]
+  ],
+  "modules": 1
+ },
+ "l0-safety-guard": {
+  "files": {
+   "packages/l0-safety-guard/__init__.py": 2950
+  },
+  "funcs": [
+   [
+    "packages/l0-safety-guard/__init__.py",
+    "_pre_tool_call_inner",
+    205
+   ],
+   [
+    "packages/l0-safety-guard/__init__.py",
+    "_check_terminal_targets",
+    90
+   ],
+   [
+    "packages/l0-safety-guard/__init__.py",
+    "_call_audit_model",
+    88
+   ],
+   [
+    "packages/l0-safety-guard/__init__.py",
+    "_transform_llm_output",
+    102
+   ]
+  ],
+  "modules": 1
+ }
+}

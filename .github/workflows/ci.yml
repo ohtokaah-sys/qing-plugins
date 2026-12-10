@@ -19,6 +19,9 @@ jobs:
       # 零第三方依赖：语法 / 结构 / 隐私扫描 / 声明完整性
       - name: Portable checks
         run: python tools/ci_checks.py
+      - name: Quality gate (baseline, 存量债只 WARN 不阻断)
+        run: make quality
+        continue-on-error: true
 
   secrets:
     runs-on: ubuntu-latest
