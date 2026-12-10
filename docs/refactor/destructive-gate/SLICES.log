@@ -15,15 +15,52 @@
 | S9 | state/store.py（263） | 4 常量 + 9 函数 | 008a560 | lossless 160/160 缺失 0；golden 35/0 diff；quality RC=0 DEBT 223=223 |
 | S10 | state/dirwide.py（380） | 4 常量 + 4 函数 | 584836c | lossless 148/148 缺失 0；golden 35/0 diff；quality RC=0 DEBT 223=223 |
 | S11 | state/atq.py（211） | 7 常量 + 7 函数 | 本 commit | lossless 141/141 缺失 0；golden 35/0 diff 0；quality RC=0 DEBT 223=223 |
+| S12 | state/xcopy.py（300） | 9 常量 + 8 函数 | 本 commit | lossless 287/287 缺失 0；golden 35/0 diff 0；quality RC=0 DEBT 223=223 |
+
+> S12 符号（蓝图 §4.1 无 xcopy 清单，按 __init__.py grep `_xcopy*` 提取，杨旸 2026-12-10 授权）：
+> 常量 `_XCOPY_SHALLOW_DEPTH` `_XCOPY_MAX_DEPTH` `_XCOPY_FIND_TIMEOUT` `_XCOPY_SEARCH_BUDGET`
+> `_XCOPY_VERIFY_BUDGET` `_XCOPY_AUTO_FSTYPES` `_XCOPY_VOLATILE_FSTYPES` `_XCOPY_SKIP_PREFIX_EXCEPTIONS`
+> `_XCOPY_AUTO_SKIP_PREFIX`；函数 `_xcopy_kind` `_xcopy_shape` `_xcopy_mount_of` `_xcopy_volatile_note`
+> `_xcopy_roots` `_xcopy_declared_copies` `_xcopy_find_pattern` `_xcopy_search`。
+> 留 `_xcopy_sha` `_xcopy_deep_judge` `_xcopy_verify` `_xcopy_backup_verdict` 在 __init__.py，下一片搬 xcopy_verify.py。
+> 注：`_xcopy_deep_judge` 里有 `globals().get('_S2D_GATE_SCRIPT', '')`，搬 xcopy_verify.py 时必须把该常量 import 进模块命名空间，否则 globals() 查不到（静默降级）。
 
 > S8–S10 完成时未补台账行，本轮 S11 一并补录；证据取自各自 commit message 原文（本轮未复跑那三片）。
 
-## 编号偏差（与 BLUEPRINT 的映射）
+## 编号偏差说明（2026-12-10 杨旸裁定：以本台账为准，蓝图编号作废、不重排）
 
-- 蓝图 S3 = state/backup.py 在上一会话被跳过（先做了 shell/targets），本轮补做，记作 S6。
-- 蓝图 S5 = state/reprepare.py、S6 = state/store.py 均未开始（上一会话的 S4'/S5 是 shell 层收尾）。
-- 本轮新增 `_S2D_GATE_SCRIPT` 从 __init__ 下沉 rules/patterns.py：备份归属、§2D 判定、scan 三处共用，
-  若留在 state/s2d.py 会让 state/backup.py 反向依赖 s2d，同层成环。
+蓝图 `BLUEPRINT.md §4` 的 S 编号是**按原文件行号顺序**排的；实际施工按「依赖方向 + 单片 ≤400 行 + 是否已有模块」重排，并多出蓝图里没有的 `state/store.py` 片。**偏移不是常数（−5…+1），禁止用加减推算，逐条查下表。**
+
+| 蓝图 | 目标模块 | 实际落点 |
+|---|---|---|
+| S1 | rules/patterns.py | 台账 S1（2a2325e + f5cbb8f）|
+| S2 | rules/net.py | 台账 S2（ae89d7a）；`shell/tokens.py` 独立成台账 S3 首迁 + S4' 全量（蓝图把 tokens 并进 S8，实际因 275 行先拆）|
+| S3 | state/backup.py | 台账 S6（3c3b856）|
+| S4 | state/s2d.py | 台账 S7（c1595be）|
+| S5 | state/reprepare.py | **未搬**：`_can_auto_reprepare`/`_auto_reprepare`/`_AUTO_REPREPARE_ENABLED` 仍在 `__init__.py:238-275` |
+| S6 | evaluators/push_guard.py | **未搬**（`evaluators/` 目录尚未建）|
+| S7 | shell/targets.py | 台账 S3（e6ecb9f）|
+| S8 | shell/tokens.py | 台账 S2 首迁 + S4'（6abb027）|
+| S9 | state/dirwide.py | 台账 S10（584836c）|
+| S10 | shell/bodies.py | 台账 S5（e7b27f8）|
+| S11 | state/override.py | 台账 S8（516eca4）|
+| S12 | state/atq.py | 台账 S11（eda5744）|
+| S13 | state/handoff.py | **未搬** |
+| S14 | evaluators/scan.py | **未搬** |
+| S15 | state/xcopy.py | **台账 S12（本轮）** |
+| S16 | state/xcopy_verify.py | 台账 S13（下一片）|
+| S17 | evaluators/messages.py | 台账 S14 |
+| S18 | rules/cost_table.py | 台账 S15 |
+| S19 | evaluators/cost.py | 台账 S16 |
+| S20 | evaluators/cost_verify.py | 台账 S17 |
+| S21 | hooks/__init__.py | 台账 S18 |
+| （蓝图无） | state/store.py | 台账 S9（008a560），`_store*` 系列整片 |
+
+下一会话执行顺序（台账序，非蓝图序）：`state/xcopy_verify.py` → evaluators（push_guard → scan → messages → cost_table → cost → cost_verify）→ hooks 与 `__init__` 收薄。
+蓝图里还挂着未搬的 `state/reprepare.py`、`state/handoff.py`，进 evaluators 之前先按「模块是否已存在」核对，不要按蓝图行号找。
+
+历史设计决定（保留）：`_S2D_GATE_SCRIPT` 从 `__init__` 下沉 `rules/patterns.py`——备份归属、§2D 判定、scan 三处共用，
+若留在 `state/s2d.py` 会让 `state/backup.py` 反向依赖 s2d，同层成环。
 
 ## 债账口径
 
