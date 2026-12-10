@@ -159,14 +159,21 @@
     },
     "packages/l0-safety-guard/__init__.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 2654,
+      "file_lines": 2323,
       "func_max": 205,
-      "wide_except": 29
+      "wide_except": 25
+    },
+    "packages/l0-safety-guard/paths/nas.py": {
+      "debt": "P1-REFACTOR",
+      "moved_from": "packages/l0-safety-guard/__init__.py",
+      "file_lines": 399,
+      "func_max": 65,
+      "wide_except": 4
     },
     "packages/l0-safety-guard/paths/rules.py": {
       "debt": "P1-REFACTOR",
       "moved_from": "packages/l0-safety-guard/__init__.py",
-      "file_lines": 386,
+      "file_lines": 388,
       "func_max": 30,
       "wide_except": 2
     },
