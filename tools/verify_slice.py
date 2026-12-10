@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BASELINE = os.path.join(ROOT, "tools", "quality_baseline.json")
+BASELINE = os.path.join(ROOT, "tools", "slice_debt.json")
 MAX_FILE_LINES = 600
 MAX_FUNC_LINES = 80
 MIN_MODULES = 3
