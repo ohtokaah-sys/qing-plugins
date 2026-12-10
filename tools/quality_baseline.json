@@ -20,7 +20,7 @@
     },
     "packages/destructive-gate/__init__.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 4148,
+      "file_lines": 3977,
       "func_max": 369,
       "wide_except": 32
     },
@@ -42,6 +42,12 @@
     },
     "packages/destructive-gate/shell/tokens.py": {
       "debt": "P1-REFACTOR",
+      "moved_from": "packages/destructive-gate/__init__.py"
+    },
+    "packages/destructive-gate/state/backup.py": {
+      "debt": "P1-REFACTOR",
+      "file_lines": 196,
+      "func_max": 74,
       "moved_from": "packages/destructive-gate/__init__.py"
     },
     "packages/injection-guard/__init__.py": {
