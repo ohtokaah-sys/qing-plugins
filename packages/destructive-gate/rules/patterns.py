@@ -221,3 +221,6 @@ def _host_of(tok: str) -> str:
     return t.split(":")[0]
 
 
+# ---- 以下为自 __init__.py 逐字节搬移的原文（不含任何改写）----
+
+_S2D_GATE_SCRIPT = os.path.join(_hermes_root(), "scripts", "s2d_gate.py")
