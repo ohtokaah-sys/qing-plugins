@@ -1,7 +1,7 @@
 {
  "destructive-gate": {
   "files": {
-   "packages/destructive-gate/__init__.py": 477,
+   "packages/destructive-gate/__init__.py": 400,
    "packages/destructive-gate/evaluators/messages.py": 167,
    "packages/destructive-gate/evaluators/scan.py": 408,
    "packages/destructive-gate/evaluators/cost.py": 290,
