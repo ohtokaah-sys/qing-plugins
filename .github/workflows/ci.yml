@@ -21,7 +21,6 @@ jobs:
         run: python tools/ci_checks.py
       - name: Quality gate (baseline, 存量债只 WARN 不阻断)
         run: make quality
-        continue-on-error: true
 
   secrets:
     runs-on: ubuntu-latest

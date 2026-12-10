@@ -54,6 +54,20 @@
       "file_lines": 137,
       "func_max": 50,
       "wide_except": 4
+    },
+    "packages/destructive-gate/rules/net.py": {
+      "debt": "P1-REFACTOR",
+      "file_lines": 304,
+      "func_max": 101,
+      "wide_except": 0,
+      "moved_from": "packages/destructive-gate/__init__.py"
+    },
+    "packages/destructive-gate/rules/patterns.py": {
+      "debt": "P1-REFACTOR",
+      "file_lines": 185,
+      "func_max": 47,
+      "wide_except": 2,
+      "moved_from": "packages/destructive-gate/__init__.py"
     }
   },
   "fixtures_exempt": {
@@ -66,5 +80,8 @@
     "l0-safety-guard": "P1-REFACTOR",
     "memory_summary_hook": "P1-REFACTOR",
     "system_prompt_stability": "P1-REFACTOR"
+  },
+  "debt_totals": {
+    "violations": 223
   }
 }
