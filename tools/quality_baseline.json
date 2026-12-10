@@ -3,8 +3,6 @@
   "files": {
     "packages/claim-verify-gate/__init__.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 59,
-      "func_max": 19,
       "wide_except": 1
     },
     "packages/conclusion-anchor/__init__.py": {
@@ -15,8 +13,6 @@
     },
     "packages/cron-create-gate/__init__.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 178,
-      "func_max": 32,
       "wide_except": 3
     },
     "packages/destructive-gate/__init__.py": {
@@ -33,8 +29,6 @@
     },
     "packages/intent-drift-guard/__init__.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 219,
-      "func_max": 76,
       "wide_except": 7
     },
     "packages/l0-safety-guard/__init__.py": {
@@ -45,36 +39,26 @@
     },
     "packages/memory_summary_hook/__init__.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 441,
       "func_max": 152,
       "wide_except": 10
     },
     "packages/system_prompt_stability/__init__.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 137,
-      "func_max": 50,
       "wide_except": 4
     },
     "packages/destructive-gate/rules/net.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 304,
       "func_max": 101,
-      "wide_except": 0,
       "moved_from": "packages/destructive-gate/__init__.py"
     },
     "packages/destructive-gate/rules/patterns.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 185,
-      "func_max": 47,
       "wide_except": 2,
       "moved_from": "packages/destructive-gate/__init__.py"
     },
     "packages/destructive-gate/shell/tokens.py": {
       "debt": "P1-REFACTOR",
-      "moved_from": "packages/destructive-gate/__init__.py",
-      "file_lines": 329,
-      "func_max": 46,
-      "wide_except": 0
+      "moved_from": "packages/destructive-gate/__init__.py"
     }
   },
   "fixtures_exempt": {
