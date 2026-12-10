@@ -91,6 +91,13 @@
       "moved_from": "packages/destructive-gate/__init__.py",
       "wide_except": 1
     },
+    "packages/destructive-gate/state/xcopy_verify.py": {
+      "debt": "P1-REFACTOR",
+      "file_lines": 207,
+      "func_max": 92,
+      "moved_from": "packages/destructive-gate/__init__.py",
+      "wide_except": 0
+    },
     "packages/injection-guard/__init__.py": {
       "debt": "P1-REFACTOR",
       "file_lines": 950,
