@@ -45,7 +45,8 @@ def _load_loader():
 
 
 def prepare_sandbox():
-    tmp = tempfile.mkdtemp(prefix="golden-")
+    # 固定父目录：不随 TMPDIR 漂移（曾经漂到 /tmp 触发“临时目录产出重定向”，导致同一用例两环境判定不同）
+    tmp = tempfile.mkdtemp(prefix="golden-", dir=os.path.expanduser("~/.hermes/cache"))
     home = os.path.join(tmp, "hermes_home")
     os.makedirs(os.path.join(home, "state"), exist_ok=True)
     os.makedirs(os.path.join(home, "scripts"), exist_ok=True)

@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 ROOT_DIR = Path("/etc/hermes/destructive-gate")
 ROOT_PATTERNS = ROOT_DIR / "patterns.yaml"
 ROOT_FLAG = ROOT_DIR / "risk_enabled.flag"
-LOCAL_PATTERNS = Path(__file__).parent / "patterns.yaml"
+LOCAL_PATTERNS = Path(__file__).resolve().parents[1] / "patterns.yaml"  # 包根（本文件在 rules/ 下）
 def _hermes_root() -> str:
     """Hermes 根目录（2026-10-10 审查 bef4c5b3 修）。
 
