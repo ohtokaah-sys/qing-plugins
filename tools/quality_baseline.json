@@ -21,7 +21,7 @@
     },
     "packages/destructive-gate/__init__.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 4717,
+      "file_lines": 4443,
       "func_max": 369,
       "wide_except": 35
     },
@@ -68,6 +68,13 @@
       "func_max": 47,
       "wide_except": 2,
       "moved_from": "packages/destructive-gate/__init__.py"
+    },
+    "packages/destructive-gate/shell/tokens.py": {
+      "debt": "P1-REFACTOR",
+      "moved_from": "packages/destructive-gate/__init__.py",
+      "file_lines": 329,
+      "func_max": 46,
+      "wide_except": 0
     }
   },
   "fixtures_exempt": {

@@ -2,6 +2,60 @@
 """
 destructive-gate v3 — 破坏性操作门禁 + 技术强制层（root 域配置 + fail-secure + 随机码 override）
 
+from ..rules.patterns import (
+    logger,
+    ROOT_DIR,
+    ROOT_PATTERNS,
+    ROOT_FLAG,
+    LOCAL_PATTERNS,
+    _hermes_root,
+    OVERRIDE_LOG,
+    _FS_CHECK_OFF,
+    OVERRIDE_CODE_LEN,
+    OVERRIDE_TTL_SECONDS,
+    OVERRIDE_MAX_ATTEMPTS,
+    _pending_override,
+    _load_patterns,
+    _is_enabled,
+    _patterns,
+    NET_RULE_IDS,
+    _NET_ALLOW_FILE,
+    _load_net_allow_hosts,
+    NET_ALLOW_HOSTS,
+    _NET_CMDS,
+    _NET_REMOTE_EXEC_CMDS,
+    _NET_OPTS_WITH_VALUE,
+    _NET_WRAPPERS,
+    _host_of,
+)
+from .shell.tokens import _shlex_tokens
+from .shell.tokens import (
+    _strip_comment_lines,
+    _strip_doc_mentions,
+    _strip_heredoc_bodies,
+    _atrm_job_ids,
+    _shell_tokens,
+    _strip_shell_tail,
+    _strip_sudo_like,
+    _strip_prefix,
+    _rm_recursive,
+    _resolve_target,
+    _looks_like_path,
+    _unparsed_delete_prefix_segments,
+    _SHELL_TAIL_SEP_CHARS,
+    _DOC_TRIPLE_RE,
+    _DOC_TICK_FLAG_RE,
+    _ATRM_SEG_RE,
+    _AT_R_SEG_RE,
+    _RSYNC_DELETE_SEG_RE,
+    _SEG_SPLIT_RE,
+    _REDIR_RE,
+    _UNRESOLVABLE_RE,
+    _CD_SEG_RE,
+    _WRAPPER_VALUE_OPTS,
+    _KNOWN_CMD_HEADS,
+    _RECURSIVE_FLAG_RE,
+)
 v3 变更（2026-08-05，技术强制层实施计划 v2）：
 - ROOT_PATTERNS: 优先读 /etc/hermes/destructive-gate/patterns.yaml（root:root 0444 + chattr +i），缺失 fallback 本地
 - FAIL-SECURE: risk_enabled.flag 缺失/损坏 → 启用保护 + 告警（不是关闭）
