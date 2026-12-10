@@ -1,0 +1,25 @@
+# SLICES.log — destructive-gate 切片台账（REFACTOR_PROTOCOL §7 R3）
+
+规则：一片一 commit；片跨度 ≤400 源行；按符号名切；每片必过 golden 35 + 无损缺失 0 + make quality RC=0。
+
+| 片 | 目标模块（新模块行数） | 搬移符号 | commit | 证据 |
+|---|---|---|---|---|
+| S1 | rules/patterns.py | 24 个顶层名 | 2a2325e（补丁 f5cbb8f） | golden 35/0 diff；无损缺失 0；新增违规 0 |
+| S2 | rules/net.py（302）+ shell/tokens.py（275，首迁 1 函数） | 8 函数 / 12 函数 + 13 常量 | ae89d7a | golden 35/0 diff；新增违规 0 |
+| S3 | shell/targets.py（163） | 5 函数 + 5 常量 | e6ecb9f | golden 35/0 diff；新增违规 0 |
+| S4' | shell/tokens.py（275，全量补齐） | 12 函数 + 13 常量 | 6abb027 | golden 35/0 diff；无损缺失 0 |
+| S5 | shell/bodies.py（335） | 8 常量 + 8 函数 | e7b27f8 | lossless 211/211 缺失 0；golden 35/0 diff；quality RC=0 DEBT 223=223 |
+| S6 | state/backup.py（196）+ rules/patterns.py（+3 行常量） | 7 + 1（_S2D_GATE_SCRIPT） | 3c3b856 | lossless 196/196 缺失 0；golden 35/0 diff；quality RC=0 DEBT 223=223 |
+| S7 | state/s2d.py（323） | 8 常量 + 10 函数 | c1595be | lossless 190/190 缺失 0；golden 35/0 diff；quality RC=0 DEBT 223=223 |
+
+## 编号偏差（与 BLUEPRINT 的映射）
+
+- 蓝图 S3 = state/backup.py 在上一会话被跳过（先做了 shell/targets），本轮补做，记作 S6。
+- 蓝图 S5 = state/reprepare.py、S6 = state/store.py 均未开始（上一会话的 S4'/S5 是 shell 层收尾）。
+- 本轮新增 `_S2D_GATE_SCRIPT` 从 __init__ 下沉 rules/patterns.py：备份归属、§2D 判定、scan 三处共用，
+  若留在 state/s2d.py 会让 state/backup.py 反向依赖 s2d，同层成环。
+
+## 债账口径
+
+移动代码带来的既有债（ccn/nesting/wide_except）随符号走：新模块登记 `moved_from=__init__.py`，
+总量 DEBT 223 保持不变；每片同步棘轮 __init__.py 的 file_lines 基线，只降不升。
