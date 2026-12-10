@@ -24,13 +24,6 @@
       "func_max": 0,
       "wide_except": 0
     },
-    "packages/destructive-gate/hooks/__init__.py": {
-      "debt": "P1-REFACTOR",
-      "file_lines": 104,
-      "func_max": 43,
-      "moved_from": "packages/destructive-gate/__init__.py",
-      "wide_except": 2
-    },
     "packages/destructive-gate/evaluators/cost.py": {
       "debt": "P1-REFACTOR",
       "file_lines": 290,
@@ -65,6 +58,13 @@
       "func_max": 369,
       "moved_from": "packages/destructive-gate/__init__.py",
       "wide_except": 0
+    },
+    "packages/destructive-gate/hooks/__init__.py": {
+      "debt": "P1-REFACTOR",
+      "file_lines": 104,
+      "func_max": 43,
+      "moved_from": "packages/destructive-gate/__init__.py",
+      "wide_except": 2
     },
     "packages/destructive-gate/rules/cost_table.py": {
       "debt": "P1-REFACTOR",
@@ -163,18 +163,25 @@
       "func_max": 205,
       "wide_except": 25
     },
+    "packages/l0-safety-guard/checks/gate.py": {
+      "debt": "P1-REFACTOR",
+      "file_lines": 372,
+      "func_max": 59,
+      "moved_from": "packages/l0-safety-guard/__init__.py",
+      "wide_except": 4
+    },
     "packages/l0-safety-guard/paths/nas.py": {
       "debt": "P1-REFACTOR",
-      "moved_from": "packages/l0-safety-guard/__init__.py",
       "file_lines": 399,
       "func_max": 65,
+      "moved_from": "packages/l0-safety-guard/__init__.py",
       "wide_except": 4
     },
     "packages/l0-safety-guard/paths/rules.py": {
       "debt": "P1-REFACTOR",
-      "moved_from": "packages/l0-safety-guard/__init__.py",
       "file_lines": 388,
       "func_max": 30,
+      "moved_from": "packages/l0-safety-guard/__init__.py",
       "wide_except": 2
     },
     "packages/memory_summary_hook/__init__.py": {
