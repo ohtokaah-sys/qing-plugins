@@ -29,11 +29,24 @@ def main():
     m = load()
     fails = []
 
+    # S17（2026-12-11）把 _scan_tool_call 搬进 evaluators/scan.py，那里写的是
+    # `from ..rules.patterns import _patterns`——import 时绑定副本。
+    # scan.py 用 import 绑定，需同时 patch 读取点；2026-12-11 S17 搬移后补。
+    scan_mod = sys.modules.get(m.__name__ + ".evaluators.scan")
+    if scan_mod is None:
+        import importlib
+        scan_mod = importlib.import_module(m.__name__ + ".evaluators.scan")
+    print(f"[info] scan 读取点: {scan_mod.__name__} -> {getattr(scan_mod, '__file__', '?')}")
+    has_scan_patterns = hasattr(scan_mod, "_patterns")
+
     # ── 1) patterns 缺失 ⇒ 默认拒绝（只读白名单放行） ──
     saved = m._patterns
+    saved_scan = getattr(scan_mod, "_patterns", None)
     probe = {"path": "/tmp/x"}
     try:
         m._patterns = []
+        if has_scan_patterns:
+            setattr(scan_mod, "_patterns", [])
         cases = [
             ("read_file", "pass"),
             ("web_search", "pass"),
@@ -50,6 +63,8 @@ def main():
                 fails.append(f"patterns缺失: {tool} 期望 {want} 实得 {got}")
     finally:
         m._patterns = saved
+        if has_scan_patterns:
+            setattr(scan_mod, "_patterns", saved_scan)
 
     # ── 2) NET 规则纳入脚本正文扫描 ──
     for rid in ("NET-001", "NET-002", "NET-005"):
