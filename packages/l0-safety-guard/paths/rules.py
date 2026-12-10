@@ -383,4 +383,6 @@ def _strip_non_nas_redirects(text) -> str:
         return " "
     return _ANY_NAS_REDIRECT_RE.sub(_repl, text)
 
-
+# 前缀（`sudo ssh ...`/`timeout 5 ssh ...` 原来会让命令位判定落空 ⇒ 白名单被跳过）
+_CMD_PREFIXES = {"sudo", "timeout", "env", "nice", "ionice", "nohup", "command", "time",
+                 "stdbuf", "watch", "exec"}
