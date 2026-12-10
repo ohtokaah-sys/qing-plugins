@@ -1,0 +1,70 @@
+{
+  "_note": "旧代码豁免账本：只许降不许升；新增文件不得入账",
+  "files": {
+    "packages/claim-verify-gate/__init__.py": {
+      "debt": "P1-REFACTOR",
+      "file_lines": 59,
+      "func_max": 19,
+      "wide_except": 1
+    },
+    "packages/conclusion-anchor/__init__.py": {
+      "debt": "P1-REFACTOR",
+      "file_lines": 615,
+      "func_max": 82,
+      "wide_except": 9
+    },
+    "packages/cron-create-gate/__init__.py": {
+      "debt": "P1-REFACTOR",
+      "file_lines": 178,
+      "func_max": 32,
+      "wide_except": 3
+    },
+    "packages/destructive-gate/__init__.py": {
+      "debt": "P1-REFACTOR",
+      "file_lines": 5157,
+      "func_max": 369,
+      "wide_except": 35
+    },
+    "packages/injection-guard/__init__.py": {
+      "debt": "P1-REFACTOR",
+      "file_lines": 950,
+      "func_max": 95,
+      "wide_except": 24
+    },
+    "packages/intent-drift-guard/__init__.py": {
+      "debt": "P1-REFACTOR",
+      "file_lines": 219,
+      "func_max": 76,
+      "wide_except": 7
+    },
+    "packages/l0-safety-guard/__init__.py": {
+      "debt": "P1-REFACTOR",
+      "file_lines": 2950,
+      "func_max": 205,
+      "wide_except": 31
+    },
+    "packages/memory_summary_hook/__init__.py": {
+      "debt": "P1-REFACTOR",
+      "file_lines": 441,
+      "func_max": 152,
+      "wide_except": 10
+    },
+    "packages/system_prompt_stability/__init__.py": {
+      "debt": "P1-REFACTOR",
+      "file_lines": 137,
+      "func_max": 50,
+      "wide_except": 4
+    }
+  },
+  "fixtures_exempt": {
+    "claim-verify-gate": "P1-REFACTOR",
+    "conclusion-anchor": "P1-REFACTOR",
+    "cron-create-gate": "P1-REFACTOR",
+    "destructive-gate": "P1-REFACTOR",
+    "injection-guard": "P1-REFACTOR",
+    "intent-drift-guard": "P1-REFACTOR",
+    "l0-safety-guard": "P1-REFACTOR",
+    "memory_summary_hook": "P1-REFACTOR",
+    "system_prompt_stability": "P1-REFACTOR"
+  }
+}
