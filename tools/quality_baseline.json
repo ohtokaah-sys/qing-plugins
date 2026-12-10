@@ -170,6 +170,13 @@
       "moved_from": "packages/l0-safety-guard/__init__.py",
       "wide_except": 4
     },
+    "packages/l0-safety-guard/checks/pre_tool.py": {
+      "debt": "P1-REFACTOR",
+      "file_lines": 437,
+      "func_max": 206,
+      "moved_from": "packages/l0-safety-guard/__init__.py",
+      "wide_except": 3
+    },
     "packages/l0-safety-guard/paths/nas.py": {
       "debt": "P1-REFACTOR",
       "file_lines": 399,
