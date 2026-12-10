@@ -101,3 +101,19 @@ verify_slice：24 模块、golden 35/0 diff、质量 1/6 超限、新增违规 0
 留 S20（evaluators/cost_verify.py，BLUEPRINT L4857-5104）：`_cost_unit_price`、`_COST_WHY_ZH`、`_COST_RULE`、
 `_COST_EXEC_TOOLS`、`_cost_reason_zh`、`_cost_render`、`_cost_gate_check_inner`、`_COST_LAST_POL`、`_cost_sha`、
 `_cost_record`、`cost_gate_check`。
+
+## S20 完成：evaluators/cost_verify.py（支出闸闸门主体：单价/文案/渲染/判定/熔断/记账/入口）
+搬移 11 符号 / 300 行（原 __init__.py L413-712，767 行版本）：`_COST_RULE`、`_COST_EXEC_TOOLS`、`_COST_WHY_ZH`、
+`_COST_LAST_POL`、`_cost_unit_price`、`_cost_reason_zh`、`_cost_render`、`_cost_gate_check_inner`、`_cost_sha`、
+`_cost_record`、`cost_gate_check`。整块逐字节相等（块 sha256 afcc3935…，300 行），符号级 AST 源段 11/11 逐字节相等，
+包根旧定义 10/10 已移除。`_COST_LAST_POL` 是唯一可变模块级全局，随 `_cost_render` / `_cost_gate_check_inner` 同迁，
+包根不再 from-import 它（BLUEPRINT §2.1 禁令），api_manifest module_consts 110→109 同步；其余 9 符号 + 函数经包根
+re-export，`cost_gate_check is cost_verify.cost_gate_check` 同一对象。依赖 stdlib + `rules.cost_table` + `evaluators.cost`，
+不反向 import 包根 ⇒ 无循环；包根 `import hashlib` 随唯一使用者迁出而删（`import time` 为既存死导入，未动）。
+baseline：新增 cost_verify 条目（file_lines 340 / func_max 147 / wide_except 7，moved_from=__init__.py）+ `__init__.py`
+棘轮 767→477、func_max 147→43、wide_except 9→2；DEBT 223→222。slice_debt 同键更新，`_cost_gate_check_inner` 条目
+改指 cost_verify.py。cost.py 头注释里「`_COST_LAST_POL` 留在包根」的旧承诺同步改写。
+verify_slice：25 模块、golden 35/0 diff、文件超限 1 / 函数超限 6、新增违规 0，SLICE-OK。make quality RC=0。
+差分探针：HEAD 快照包 vs 工作树包，纯函数 105 组 + `_cost_render` 432 组，537/537 输出全同，0 diff。
+legacy：6 pass / 3 fail，与 HEAD 失败集逐条一致（既存失败，非本片引入）。
+留 S21（hooks/__init__.py，BLUEPRINT 表 L86 / 原 __init__.py 同段）：钩子层。

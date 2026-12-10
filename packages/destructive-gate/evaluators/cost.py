@@ -12,8 +12,8 @@ evaluators/cost_verify.py（S20），本片不动。
 
 本模块只依赖标准库 + rules.cost_table，不反向 import 包根 ⇒ 无循环导入；
 `_COST_CACHE` / `_cost_ledger_mod` 经 `from ... import` 回填后与包根仍是同一对象，
-状态共享语义不变。本片搬移的 10 个符号中无可变模块级全局（`_COST_LAST_POL` 留在
-包根交给 S20 与 `_cost_render` / `_cost_gate_check_inner` 同文件）。
+状态共享语义不变。本片搬移的 10 个符号中无可变模块级全局（`_COST_LAST_POL` 已随 S20 与
+`_cost_render` / `_cost_gate_check_inner` 同迁 `evaluators/cost_verify.py`，其唯一读写方在那里）。
 """
 import json
 import os
