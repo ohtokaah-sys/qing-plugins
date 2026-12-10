@@ -117,3 +117,22 @@ verify_slice：25 模块、golden 35/0 diff、文件超限 1 / 函数超限 6、
 差分探针：HEAD 快照包 vs 工作树包，纯函数 105 组 + `_cost_render` 432 组，537/537 输出全同，0 diff。
 legacy：6 pass / 3 fail，与 HEAD 失败集逐条一致（既存失败，非本片引入）。
 留 S21（hooks/__init__.py，BLUEPRINT 表 L86 / 原 __init__.py 同段）：钩子层。
+
+## S21 完成：hooks/__init__.py（插件入口：register + pre/post 钩子）
+搬移 3 符号 / 78 行（原 __init__.py L354-477，477 行版本）：`_on_post_tool_call`（L354-377，24 行）、
+`_on_pre_tool_call` + `register`（L425-477，53 行）。整块逐字节相等（块 A sha256 a2a594f8…，块 B sha256 a371b322…），
+两段均在 hooks/__init__.py 内原样命中；包根旧定义 3/3 已移除，root 尾部改为
+`from .hooks import register, _on_pre_tool_call, _on_post_tool_call`（对象身份不变：三者 `__module__` 均指 hooks）。
+hooks 只 import 兄弟子模块（rules.patterns / rules.cost_table / evaluators.scan / evaluators.cost_verify / state.atq），
+`from . import X` / 反向 import 包根 0 处 ⇒ import 期无循环、无副作用；root 的 L378-424 中段导入（messages/scan/xcopy）
+原样保留，根级 re-export 面未缩水（api_manifest functions 145/145 可 import）。
+加载实测（生产加载器 `plugins.plugin_loader.load_plugin_module`，synthetic_namespace=hermes_user_plugins）：
+`register callable=True`、`register(ctx)` 注册 `pre_tool_call` + `post_tool_call` 两个钩子、benign→None、
+`rm -rf / --no-preserve-root`→block、post→None，PROBE-OK。
+baseline：新增 hooks 条目（file_lines 104 / func_max 43 / wide_except 2，moved_from=__init__.py）+ `__init__.py`
+棘轮 477→400、func_max 43→0、wide_except 2→0；DEBT now=222 / baseline=223，hard_fail=0。slice_debt 同键 477→400。
+verify_slice：26 模块、golden 35/0 diff、文件超限 0 / 函数超限 6、新增违规 0，SLICE-OK。make quality RC=0。
+差分探针：HEAD 快照包 vs 工作树包，pre 10 组 + post 3 组 + register，13/13 输出全同，0 diff。
+legacy：`legacy_failclosed_20261107.py` PASS（全部用例通过）。既存偏差（非本片）：api_manifest `module_consts`
+里的 `_NO_EXPIRY_LOGGED` 在 HEAD 根级即不可 import（S20 起可变全局不进包根），留待清单收口时一并处理。
+BLUEPRINT 表 S21 之后无剩余切片；root 现 400 行 = 纯 re-export 面。
