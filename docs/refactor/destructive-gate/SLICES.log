@@ -11,6 +11,12 @@
 | S5 | shell/bodies.py（335） | 8 常量 + 8 函数 | e7b27f8 | lossless 211/211 缺失 0；golden 35/0 diff；quality RC=0 DEBT 223=223 |
 | S6 | state/backup.py（196）+ rules/patterns.py（+3 行常量） | 7 + 1（_S2D_GATE_SCRIPT） | 3c3b856 | lossless 196/196 缺失 0；golden 35/0 diff；quality RC=0 DEBT 223=223 |
 | S7 | state/s2d.py（323） | 8 常量 + 10 函数 | c1595be | lossless 190/190 缺失 0；golden 35/0 diff；quality RC=0 DEBT 223=223 |
+| S8 | state/override.py（261） | 4 常量 + 10 函数 | 516eca4 | lossless 173/173 缺失 0；golden 35/0 diff；quality RC=0 DEBT 223=223 |
+| S9 | state/store.py（263） | 4 常量 + 9 函数 | 008a560 | lossless 160/160 缺失 0；golden 35/0 diff；quality RC=0 DEBT 223=223 |
+| S10 | state/dirwide.py（380） | 4 常量 + 4 函数 | 584836c | lossless 148/148 缺失 0；golden 35/0 diff；quality RC=0 DEBT 223=223 |
+| S11 | state/atq.py（211） | 7 常量 + 7 函数 | 本 commit | lossless 141/141 缺失 0；golden 35/0 diff 0；quality RC=0 DEBT 223=223 |
+
+> S8–S10 完成时未补台账行，本轮 S11 一并补录；证据取自各自 commit message 原文（本轮未复跑那三片）。
 
 ## 编号偏差（与 BLUEPRINT 的映射）
 
