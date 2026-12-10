@@ -18,6 +18,7 @@
 | S12 | state/xcopy.py（300） | 9 常量 + 8 函数 | 本 commit | lossless 287/287 缺失 0；golden 35/0 diff 0；quality RC=0 DEBT 223=223 |
 | S13 | state/xcopy_verify.py（207） | 4 函数（_xcopy_sha / _xcopy_deep_judge / _xcopy_verify / _xcopy_backup_verdict） | 本 commit | lossless 192/192 缺失 0；golden 35/0 diff 0；quality RC=0 DEBT 223=223 |
 | S14 | state/reprepare.py（154） | 4 常量（_AUTO_REPREPARE_MAX_BYTES / _AUTO_REPREPARE_ENABLED / _S2D_HISTORY / _HISTORY_SCAN_BYTES）+ 4 函数（_proc_start_ts / _recently_prepared / _can_auto_reprepare / _auto_reprepare） | 本 commit | lossless 8/8 逐字节；缺失 0；golden 35/0 diff 0；quality RC=0 DEBT 223=223；`__init__` 2286→2153 |
+| S15 | evaluators/push_guard.py（309）+ evaluators/__init__.py | 9 函数（_load_output_extensions / _output_slug / _protected_repos / _protected_repo_hit / _protected_master_msg / _push_targets_master / _current_branch / _protected_repo_push_guard / _output_redirect）+ 2 常量（_TMP_PREFIXES / PROTECTED_REPOS_FILE） | 本 commit | lossless 11/11 逐字节；缺失 0；golden 35/0 diff 0；quality RC=0 DEBT 223=223；`__init__` 2153→1871 |
 
 > S12 符号（蓝图 §4.1 无 xcopy 清单，按 __init__.py grep `_xcopy*` 提取，杨旸 2026-12-10 授权）：
 > 常量 `_XCOPY_SHALLOW_DEPTH` `_XCOPY_MAX_DEPTH` `_XCOPY_FIND_TIMEOUT` `_XCOPY_SEARCH_BUDGET`
@@ -40,7 +41,7 @@
 | S3 | state/backup.py | 台账 S6（3c3b856）|
 | S4 | state/s2d.py | 台账 S7（c1595be）|
 | S5 | state/reprepare.py | 台账 S14（本 commit）；符号取自蓝图行范围 974-1099 原文（4 常量 + 4 函数），与 grep 结果一致 |
-| S6 | evaluators/push_guard.py | **未搬**（`evaluators/` 目录尚未建）|
+| S6 | evaluators/push_guard.py | 台账 S15（本 commit）|
 | S7 | shell/targets.py | 台账 S3（e6ecb9f）|
 | S8 | shell/tokens.py | 台账 S2 首迁 + S4'（6abb027）|
 | S9 | state/dirwide.py | 台账 S10（584836c）|
@@ -58,7 +59,7 @@
 | S21 | hooks/__init__.py | 台账 S19 |
 | （蓝图无） | state/store.py | 台账 S9（008a560），`_store*` 系列整片 |
 
-下一会话执行顺序（台账序，非蓝图序）：`state/handoff.py` → evaluators（push_guard → scan → messages → cost_table → cost → cost_verify）→ hooks 与 `__init__` 收薄（`state/reprepare.py` 已于台账 S14 搬完）。
+下一会话执行顺序（台账序，非蓝图序）：evaluators（scan → messages → cost_table → cost → cost_verify）→ `state/handoff.py` → hooks 与 `__init__` 收薄（`state/reprepare.py` 台账 S14、`evaluators/push_guard.py` 台账 S15 已搬完）。
 蓝图里还挂着未搬的 `state/handoff.py`（`state/reprepare.py` 已于台账 S14 搬完），进 evaluators 之前先按「模块是否已存在」核对，不要按蓝图行号找。
 
 历史设计决定（保留）：`_S2D_GATE_SCRIPT` 从 `__init__` 下沉 `rules/patterns.py`——备份归属、§2D 判定、scan 三处共用，
