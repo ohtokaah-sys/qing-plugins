@@ -61,3 +61,9 @@
 ### debt_totals.violations=223 的口径
 
 `sum(len(violations) for 账本内文件)`（当前 16 个 grandfathered 文件合计 223 条）。2026-12-10 seed；此后 `--assert-debt` 只允许 ≤223，任何上升即红。
+
+### file_lines 未超限不构成债（2026-12-10 裁决）
+
+- `file_lines` 仅在 >600 时入账；`func_max` 仅 >80；`nesting` >4；`ccn` >15；`wide_except` 记数量（无阈值）。
+- 比较只针对账本条目里**存在**的指标，缺席即不判 WORSE —— 搬移后补 import 导致文件变长属正常，不构成债。
+- 搬移新文件条目：`moved_from` + 只记真实超限项；`debt_totals` 仍只降不升。

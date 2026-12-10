@@ -194,15 +194,15 @@ def run(root, baseline_path, honor_baseline=True):
             red.extend(f"{r['path']}: {v}" for v in r["violations"])
             continue
         worse = []
-        if r["score"]["file_lines"] > base.get("file_lines", 0):
+        if "file_lines" in base and r["score"]["file_lines"] > base["file_lines"]:
             worse.append(f"file_lines={r['score']['file_lines']}>{base.get('file_lines')}")
-        if r["score"]["func_max"] > base.get("func_max", 0):
+        if "func_max" in base and r["score"]["func_max"] > base["func_max"]:
             worse.append(f"func_max={r['score']['func_max']}>{base.get('func_max')}")
-        if r["score"]["wide_except"] > base.get("wide_except", 0):
+        if "wide_except" in base and r["score"]["wide_except"] > base["wide_except"]:
             worse.append(f"wide_except={r['score']['wide_except']}>{base.get('wide_except')}")
         red.extend(f"{r['path']}: WORSE {w}" for w in worse)
-        if (r["score"]["file_lines"] < base.get("file_lines", 0)
-                or r["score"]["func_max"] < base.get("func_max", 0)
+        if (("file_lines" in base and r["score"]["file_lines"] < base["file_lines"])
+                or ("func_max" in base and r["score"]["func_max"] < base["func_max"])
                 or r["score"]["wide_except"] < base.get("wide_except", 0)):
             improved.append(f"{r['path']}: now {r['score']} vs baseline {base}")
         ratchet_ok.append(r["path"])

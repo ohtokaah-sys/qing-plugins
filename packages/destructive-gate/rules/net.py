@@ -111,7 +111,6 @@ from .patterns import (
     _NET_WRAPPERS,
     _host_of,
 )
-from ..shell.tokens import _shlex_tokens
 from .patterns import (
     NET_ALLOW_HOSTS,
     _NET_CMDS,
