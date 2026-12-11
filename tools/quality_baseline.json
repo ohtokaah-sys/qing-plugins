@@ -213,6 +213,13 @@
       "func_max": 40,
       "wide_except": 7,
       "moved_from": "packages/l0-safety-guard/__init__.py"
+    },
+    "packages/l0-safety-guard/output/post.py": {
+      "debt": "P1-REFACTOR",
+      "file_lines": 491,
+      "func_max": 102,
+      "wide_except": 3,
+      "moved_from": "packages/l0-safety-guard/__init__.py"
     }
   },
   "fixtures_exempt": {
