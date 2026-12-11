@@ -5,6 +5,7 @@
 设计: 自包含——直接 import 生产 __init__.py，只读调用纯判定函数，不碰生产状态、不发消息。
       每个用例都对应一条缺陷的**根因判据**，不是"跑通就行"。
 """
+import atexit
 import importlib.util
 import os
 import subprocess
@@ -15,10 +16,29 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PLUGIN = os.path.join(os.path.dirname(os.path.dirname(HERE)), "packages", "l0-safety-guard", "__init__.py")
 NAS = "/mnt" + "/nas"          # 拼接构造，文件正文不含完整 NAS 字面量
 
-spec = importlib.util.spec_from_file_location("l0sg_fixture", PLUGIN)
+# l0 已拆包：__init__.py 内含相对导入（如 from .paths.rules import ...）。
+# 合成模块必须按**包**加载（submodule_search_locations）并登记进 sys.modules，
+# 否则相对导入找不到父包（ModuleNotFoundError: No module named 'l0sg_fixture'）。
+_PKG = "l0sg_fixture"
+spec = importlib.util.spec_from_file_location(
+    _PKG, PLUGIN, submodule_search_locations=[os.path.dirname(PLUGIN)])
 assert spec and spec.loader, f"无法加载插件: {PLUGIN}"
 m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+sys.modules[_PKG] = m
+try:
+    spec.loader.exec_module(m)
+except BaseException:
+    sys.modules.pop(_PKG, None)
+    raise
+
+
+def _drop_synthetic_pkg():
+    """清掉合成包及其子模块，避免污染同进程内后续夹具。"""
+    for _k in [k for k in sys.modules if k == _PKG or k.startswith(_PKG + ".")]:
+        sys.modules.pop(_k, None)
+
+
+atexit.register(_drop_synthetic_pkg)
 
 FAILS = []
 
