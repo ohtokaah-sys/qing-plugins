@@ -7,8 +7,8 @@
 依赖方向：paths.rules / audit.model → output.post，本模块不 import 根。
 可变状态：`_AUDIT_UNAVAILABLE` 只被原地改 value 不重绑 ⇒ 根与 checks.pre_tool 的
 from-import 快照安全；`_COMP_WORK_KEYWORDS` 导入期一次性赋值，之后只读。
-前向引用：`_append_rule19_events`、`_media_gate` 在 S8 media/gate 区间尚未搬出根 ⇒
-文末同名垫片内 `from .. import`（调用时解析，正文零改动；S8 落地后删垫片）。
+前向引用：无——`_append_rule19_events` / `_media_gate` 已随 S8 落入 `media.gate`，
+本模块顶部直接 import（S8 前的前向引用垫片已删除）。
 """
 
 import json
@@ -29,6 +29,7 @@ from ..audit.model import (
     _skill_routing_prompt,
     _v4_prompt,
 )
+from ..media.gate import _append_rule19_events, _media_gate
 from ..paths.rules import (
     _audit_key_path,
     _audit_url,
@@ -470,22 +471,4 @@ def _transform_llm_output(response_text, session_id=None, platform=None, **kwarg
         prefix = "\n".join(user_tags)
         return f"{prefix}\n\n{response_text}"
     return None
-
-
-# ───────────────────────────────────────────────────────────────
-# 前向引用垫片（S8 media/gate 落地后删除）
-# ───────────────────────────────────────────────────────────────
-# _append_rule19_events / _media_gate 在 S8 区间、尚在根；根在本模块导入时还未定义它们，
-# 模块头 import 会失败、搬正文又会让超长函数 +N 行破账，故用同名垫片在调用时解析：
-# 正文（_compliance_scan / _transform_llm_output）逐字节零改动。
-def _append_rule19_events(violations, user_msg, session_id):
-    from .. import _append_rule19_events as _impl  # 前向引用：S8 搬走后删本垫片
-
-    return _impl(violations, user_msg, session_id)
-
-
-def _media_gate(response_text):
-    from .. import _media_gate as _impl  # 前向引用：S8 搬走后删本垫片
-
-    return _impl(response_text)
 
