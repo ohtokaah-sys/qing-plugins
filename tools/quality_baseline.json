@@ -206,6 +206,13 @@
     "packages/system_prompt_stability/__init__.py": {
       "debt": "P1-REFACTOR",
       "wide_except": 4
+    },
+    "packages/l0-safety-guard/audit/model.py": {
+      "debt": "P1-REFACTOR",
+      "file_lines": 366,
+      "func_max": 40,
+      "wide_except": 7,
+      "moved_from": "packages/l0-safety-guard/__init__.py"
     }
   },
   "fixtures_exempt": {
