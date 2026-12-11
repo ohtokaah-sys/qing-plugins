@@ -34,16 +34,37 @@ with open(RULES, "w", encoding="utf-8") as f:
 open(GATE, "w").write("test gate\n")
 
 
+_PKG = "l0sg_nasgate_test"
+
+
+def _drop_synthetic_pkg():
+    """清掉合成包及其子模块，避免污染同进程内后续夹具。"""
+    for _k in [k for k in sys.modules if k == _PKG or k.startswith(_PKG + ".")]:
+        sys.modules.pop(_k, None)
+
+
 def load_plugin():
-    spec = importlib.util.spec_from_file_location("l0sg_nasgate_test", PLUGIN)
+    # l0 已拆包：__init__.py 内含相对导入，必须按**包**加载
+    # （submodule_search_locations）并登记进 sys.modules，相对导入才能解析。
+    spec = importlib.util.spec_from_file_location(
+        _PKG, PLUGIN, submodule_search_locations=[os.path.dirname(PLUGIN)])
+    assert spec and spec.loader, f"无法加载插件: {PLUGIN}"
     m = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(m)
-    m.NAS_GATE_RULES_PATH = RULES
-    m._nas_gate_cache.update({"mtime": 0.0, "rules": None})
-    return m
+    sys.modules[_PKG] = m
+    try:
+        spec.loader.exec_module(m)
+    except BaseException:
+        sys.modules.pop(_PKG, None)
+        raise
+    # 拆包后规则路径与缓存住在子模块 checks.gate 里；__init__ 里的同名对象只是
+    # from-import 快照，改它不会影响 _nas_gate_check 读的状态 ⇒ 必须改子模块。
+    gate_mod = sys.modules[_PKG + ".checks.gate"]
+    gate_mod.NAS_GATE_RULES_PATH = RULES
+    gate_mod._nas_gate_cache.update({"mtime": 0.0, "rules": None})
+    return m, gate_mod
 
 
-mod = load_plugin()
+mod, GATE_MOD = load_plugin()
 RULES_MT = os.path.getmtime(RULES)
 results = []
 
@@ -53,10 +74,10 @@ def n_log():
 
 
 def case(name, tool, args, expect_hit, override=None):
-    mod.NAS_GATE_RULES_PATH = RULES
-    mod._nas_gate_cache.update({"mtime": 0.0, "rules": None})
+    GATE_MOD.NAS_GATE_RULES_PATH = RULES
+    GATE_MOD._nas_gate_cache.update({"mtime": 0.0, "rules": None})
     if override is not None:
-        mod._nas_gate_cache.update({"rules": override, "mtime": RULES_MT})
+        GATE_MOD._nas_gate_cache.update({"rules": override, "mtime": RULES_MT})
     b = n_log()
     r = mod._nas_gate_check(tool, args)
     hit = n_log() > b
