@@ -1,0 +1,57 @@
+# SLICES.log — l0-safety-guard 切片台账（REFACTOR_PROTOCOL §7 R3）
+
+规则：一片一 commit；片跨度 ≤400 源行；按符号名切；每片必过 verify_slice l0（golden 20 例 0 diff）+ lossless 缺失 0 + make quality RC=0/DEBT 不升 + ci_checks RC=0。
+
+起点：`__init__.py` 2950 行 / 1 模块。终点：275 行 / 15 模块（9 个子包），S1–S8 八片全落。
+
+| 片 | 目标模块（行数） | 搬移符号 | commit | 证据 |
+|---|---|---|---|---|
+| S1 | paths/rules.py（386） | 49 个顶层名 | 6879bb7 | lossless 231/231 缺失 0；golden 20/0；quality DEBT 222≤223；ci 6/0（取自 commit message，本轮未复跑） |
+| S2 | paths/nas.py（399） | 34 个顶层名 | fc62c46 | lossless 182/182 缺失 0；golden 20/0；quality 222≤223；ci 6/0（同上） |
+| S3 | checks/gate.py | 见 commit message | 5558795 | commit message 未附量化证据（本轮未复跑，SLICE-OK 由 S4 起点工作树承接） |
+| S4 | checks/pre_tool.py | 19 节点（9 函数+10 常量；_CMD_PREFIXES 已先移 rules） | eec1198 | lossless 9/9；golden 20/0；ci 6/0（同上） |
+| S5 | shell/targets.py（349） | 13 节点 | e1d00fc | lossless 13/13；golden 20/0；quality 222≤223；ci 6/0（同上） |
+| S6 | audit/model.py（366） | 24 符号 | d9c4ea2 | lossless 204/207（3 为函数内前向引用新增行）缺失 0；golden 20/0；quality 222/223；ci 6/0（同上） |
+| S7 | output/post.py（491，S8 后 474） | 见 commit message | f91dd42 | commit message 未附量化证据（同上）；其文末 2 个前向垫片由 S8 删除 |
+| S8 | media/gate.py（362） | 24 顶层符号：14 函数 + 10 常量（另 1 处导入期 `atexit.register(_cleanup_stale_flags)`） | 本 commit | lossless 343/343 行逐字节（body sha 8616985c…）+ 24/24 符号源段相等；golden 20/0；quality RC=0 DEBT 221=221 hard_fail=0；ci 6/0 |
+
+## S8 明细（media/gate.py，2026-12-11）
+
+- 源：`__init__.py` L251-593（蓝图区间 2608-2950，行号已漂移，按符号匹配定位），共 343 行，逐字节搬移。
+- 符号（24）：函数 `_append_rule19_events` `_topic_path` `_sanitize_topic` `_write_topic_snapshot` `_read_topic_snapshot` `_record_memory_access` `_memory_flag_path` `_mark_memory_read` `_was_memory_read` `_cleanup_stale_flags` `_media_path_allowed` `_resolve_media_candidate` `_iter_media_paths` `_media_gate`；常量 `MEMORY_LOG` `MAX_TOPIC_CHARS` `_TOPIC_REDACT_WORDS` `_TOPIC_REDACT_PATTERNS` `_MEDIA_ALLOW_ROOTS` `_MEDIA_DENY_ROOTS` `_MEDIA_SENSITIVE_NAME_RE` `_MEDIA_TAG_RE` `_MEDIA_TRAIL_STRIP` `_MEDIA_CHECK_TIMEOUT`。
+- 依赖：`media.gate → paths.rules`（`logger` / `_norm_path` / `_path_within`），不 import 根，无环。
+- 收口动作（output/post.py）：删除两个同名前向垫片（`_append_rule19_events` / `_media_gate`），改模块级 `from ..media.gate import ...`；正文零改动；491→474 行。
+- 新增 `media/__init__.py`（一行 docstring 子包标记）。
+- 账本：quality_baseline 增 `media/gate.py`（P1-REFACTOR，362/57/8，moved_from 根；8 处宽异常为既有债随搬移）；棘轮 `__init__.py` 2323→275、205→10、25→0；`output/post.py` 491→474；DEBT 221=221（较 223 下调 2）。
+- 根 `__init__.py` 最终 275 行（sha256 94c78b0e…），S8 后仍 >250，剩余构成（未删改）：
+  L1-16 模块 docstring；L18-35 import 区（其中多条为搬移后无使用者的历史遗留，遵「不自行删改」保留）；
+  L39-126 paths.rules + paths.nas 的 re-export；L127-136 `_S2_LIVE_STATE` + `__getattr__`（可变状态动态读）；
+  L138-148 `register` 入口（蓝图 §2 冻结）；L151-248 checks/shell/audit/output re-export；L250-275 media.gate re-export。
+
+## S8 验收原文
+
+```
+[compile] rc=0 
+[golden] OK 20 cases, 0 diff
+[quality] 模块数=15 文件超限=0 函数超限=4 新增违规=0
+SLICE-OK l0-safety-guard
+```
+```
+block bytes equal: True sha 8616985c3ed886ff
+symbols 24 all byte-equal: True missing: set()
+```
+```
+DEBT now=221 baseline=221
+SUMMARY files=49 grandfathered=36 hard_fail=0
+QUALITY_RC=0
+```
+```
+PASS syntax | 59 files
+PASS structure | 9 packages
+PASS hooks | hooks ok
+PASS repo_clean | TOTAL 0
+PASS scanner_alive | rule alive
+PASS declarations | ok
+SUMMARY pass=6 fail=0
+CI_RC=0
+```
