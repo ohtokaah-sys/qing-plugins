@@ -1,7 +1,7 @@
 {
   "_note": "旧代码豁免账本：只许降不许升；新增文件不得入账",
   "debt_totals": {
-    "violations": 223
+    "violations": 221
   },
   "files": {
     "packages/claim-verify-gate/__init__.py": {
@@ -159,9 +159,9 @@
     },
     "packages/l0-safety-guard/__init__.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 2323,
-      "func_max": 205,
-      "wide_except": 25
+      "file_lines": 275,
+      "func_max": 10,
+      "wide_except": 0
     },
     "packages/l0-safety-guard/checks/gate.py": {
       "debt": "P1-REFACTOR",
@@ -216,10 +216,17 @@
     },
     "packages/l0-safety-guard/output/post.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 491,
+      "file_lines": 474,
       "func_max": 102,
       "wide_except": 3,
       "moved_from": "packages/l0-safety-guard/__init__.py"
+    },
+    "packages/l0-safety-guard/media/gate.py": {
+      "debt": "P1-REFACTOR",
+      "file_lines": 362,
+      "func_max": 57,
+      "moved_from": "packages/l0-safety-guard/__init__.py",
+      "wide_except": 8
     }
   },
   "fixtures_exempt": {
