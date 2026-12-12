@@ -40,6 +40,7 @@ def _load_trigger_index():
             data = json.load(f)
         return data.get("domains", {})
     except Exception:
+    # reason: trigger index 读不到返回空字典：审计按「无域规则」退化，漏的是附加审计项，不改变拦截裁决；索引缺失属需人工补齐项
         return {}
 
 TRIGGER_INDEX = _load_trigger_index()
@@ -236,6 +237,7 @@ def _get_latest_user_message(session_id):
         ).fetchone()
         return row[0] if row else None
     except Exception:
+    # reason: 取最近一条用户消息失败返回 None：审计缺上下文时不会误判为「已满足」，只会少一条证据，方向偏严
         return None
     finally:
         if db is not None:

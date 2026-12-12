@@ -555,6 +555,7 @@ def _try_b64_decode(token: str):
         raw = base64.b64decode(padded, validate=False)
         text = raw.decode("utf-8", errors="strict")
     except Exception:  # noqa: BLE001
+    # reason: 解码失败按「非 base64」处理：该函数只做编码层扩展扫描，主判据仍在原文上跑，不会因解码失败放过原文命中
         return None
     if not text:
         return None
@@ -840,6 +841,7 @@ def _serialize_for_screen(result):
         try:
             txt = repr(result)
         except Exception:  # noqa: BLE001
+        # reason: 序列化失败返回 None＝「无内容可审」：标量/空容器本就没有可审正文，调用方会记一条「无可审内容」，不是静默放行（2026-10-22 A 组已定）
             return None
     if not isinstance(txt, str):
         return None
