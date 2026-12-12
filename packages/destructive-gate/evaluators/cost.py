@@ -176,7 +176,9 @@ def _cost_ts_epoch(val) -> float:
             s = s[:-1] + "+00:00"
         return datetime.fromisoformat(s).timestamp()
     except Exception:
-        return 0.0
+        # reason: 时间戳不可解析时按「现在」处理（返回 time.time 而非 0.0）：0.0 会让成本窗口
+        # 判定成「很久以前」从而放宽配额；按现在处理只会更严，不会多放一次
+        return time.time()
 
 
 def _cost_authz(pol: dict, session_id: str, profile: str) -> dict:
