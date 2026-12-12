@@ -19,6 +19,7 @@ import logging
 import os
 import re
 import sqlite3
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -41,7 +42,8 @@ logger = logging.getLogger(__name__)
 LLM_CHAT_URL = "https://llm.example.com/v1/chat/completions"
 LLM_KEY = os.environ.get("LLM_API_KEY", "")
 MEMORY_PATH = os.path.expanduser("~/.hermes/memories/MEMORY.md")
-PENDING_ALERT_DIR = os.path.expanduser("~/.hermes/pending_alerts")
+from .alerts import (PENDING_ALERT_DIR, _HOOK_LOG, _hook_debug, _format_contradiction_alert,
+                    _pop_pending_alert, _write_pending_alert)  # noqa: F401  (兼容旧引用)
 VERIFY_TIMEOUT = 30  # Flash 全量 MEMORY 验证超时（55K chars ≈ 3-5s）
 MIN_RESPONSE_LENGTH = 50  # 短回复跳过验证
 
@@ -217,78 +219,76 @@ def _word_match(pattern: str, text: str) -> bool:
     return False
 
 
+_ENTITY_CATS = ("model_names", "service_names", "person_names", "project_names")
+_ASSERTION_PRE = (r'(?:是|为|等于|默认[用走]?|应该[用走]?|必须[用走]?'
+                  r'|走|用|切[换到]?|改成了?|改成?了?|用的?是|改叫|也有|也走|换成)')
+
+
+def _claim_entities(whitelist: dict, claim_text: str) -> set:
+    """收集 claim 里出现的所有已知专名（含别名，按词边界匹配）。"""
+    aliases_map = whitelist.get("aliases", {})
+    found = set()
+    for category in _ENTITY_CATS:
+        for entity in whitelist.get(category, []):
+            if _word_match(entity, claim_text):
+                found.add(entity)
+            if any(_word_match(a, claim_text) for a in aliases_map.get(entity, [])):
+                found.add(entity)
+    return found
+
+
+def _names_of(entity: str, aliases_map: dict) -> set:
+    """实体本体 + 它的所有别名。"""
+    return {entity} | set(aliases_map.get(entity, []))
+
+
+def _has_assertion(names: set, text: str) -> bool:
+    """claim 里是否把该实体当成断言对象（前置/后置断言词）。"""
+    pats = (_ASSERTION_PRE + r'\s*[\'"]?\s*{entity}',
+            r'{entity}\s*(?:是|为|作为|被用作|被选为|也有|也走|换成)')
+    return any(re.search(p.format(entity=re.escape(n)), text) for p in pats for n in names)
+
+
+def _memory_has_other_conflict(whitelist: dict, aliases_map: dict, entity: str, memory_text: str):
+    """MEMORY 里没有 entity，但同类别有别的实体 ⇒ 返回那个实体名（用于日志），否则 None。"""
+    for category in _ENTITY_CATS:
+        cat_entities = set(whitelist.get(category, []))
+        if entity not in cat_entities:
+            continue
+        for other in cat_entities - {entity}:
+            if any(_word_match(n, memory_text) for n in _names_of(other, aliases_map)):
+                logger.info(
+                    f"conclusion-anchor: P1 entity conflict: "
+                    f"claim='{entity}' vs memory='{other}' [{category}]"
+                )
+                return other
+        return None
+    return None
+
+
 def _entity_check(claim_text: str, memory_text: str) -> bool:
-    """检查 claim 中的专有名词是否与 MEMORY 记录冲突（v7：词边界匹配）
+    """检查 claim 中的专有名词是否与 MEMORY 记录冲突（v7：词边界匹配）。
 
     Returns: True = 发现硬证据冲突（可用于升级 HARD）
+    2026-12-13 拆解：原 73 行/嵌套 6/CCN 16 → 四个小辅助 + 12 行主循环，判定与日志不变。
     """
     whitelist = _load_entity_whitelist()
     if not whitelist:
         return False
-
     aliases_map = whitelist.get("aliases", {})
-
-    # 收集 claim 中出现的所有已知专名（词边界匹配）
-    claim_entities = set()
-    for category in ("model_names", "service_names", "person_names", "project_names"):
-        for entity in whitelist.get(category, []):
-            if _word_match(entity, claim_text):
-                claim_entities.add(entity)
-            for alias in aliases_map.get(entity, []):
-                if _word_match(alias, claim_text):
-                    claim_entities.add(entity)
-
-    if not claim_entities:
+    entities = _claim_entities(whitelist, claim_text)
+    if not entities:
         return False
-
-    # 断言词：claim中这些词后面的专名才是"被断言的"
-    assertion_pre = (
-        r'(?:是|为|等于|默认[用走]?|应该[用走]?|必须[用走]?'
-        r'|走|用|切[换到]?|改成了?|改成?了?|用的?是|改叫|也有|也走|换成)'
-    )
-    assertion_patterns = [
-        assertion_pre + r'\s*[\'"]?\s*{entity}',
-        r'{entity}\s*(?:是|为|作为|被用作|被选为|也有|也走|换成)',
-    ]
-
-    for entity in claim_entities:
+    for entity in entities:
         if len(entity) <= 1:
             continue
-
-        all_names = {entity}
-        all_names.update(aliases_map.get(entity, []))
-
-        # 检查 claim 中是否在断言此实体
-        has_assertion = any(
-            re.search(p.format(entity=re.escape(name)), claim_text)
-            for p in assertion_patterns
-            for name in all_names
-        )
-        if not has_assertion:
+        names = _names_of(entity, aliases_map)
+        if not _has_assertion(names, claim_text):
             continue
-
-        # 检查 MEMORY 中是否有此实体的记录
-        entity_in_memory = any(
-            _word_match(name, memory_text)
-            for name in all_names
-        )
-
-        if not entity_in_memory:
-            # MEMORY 中没有此实体 → 检查同类别是否有其他实体
-            for category in ("model_names", "service_names", "person_names", "project_names"):
-                cat_entities = set(whitelist.get(category, []))
-                if entity in cat_entities:
-                    other_entities = cat_entities - {entity}
-                    for other in other_entities:
-                        all_other_names = {other}
-                        all_other_names.update(aliases_map.get(other, []))
-                        if any(_word_match(n, memory_text) for n in all_other_names):
-                            logger.info(
-                                f"conclusion-anchor: P1 entity conflict: "
-                                f"claim='{entity}' vs memory='{other}' [{category}]"
-                            )
-                            return True
-                    break
+        if any(_word_match(n, memory_text) for n in names):
+            continue
+        if _memory_has_other_conflict(whitelist, aliases_map, entity, memory_text):
+            return True
     return False
 
 
@@ -367,145 +367,94 @@ MEMORY.md:
 {claims_json}"""
 
 
+def _claims_prefilter(claims: list[dict], session_id: str = None) -> list[dict]:
+    """B+ 预过滤（去掉 transient 会话状态）+ 上下文消歧。"""
+    before = len(claims)
+    kept = [c for c in claims if not _is_transient(c.get("claim", ""))]
+    if before != len(kept):
+        logger.info(f"conclusion-anchor: B+ filtered {before}→{len(kept)} claims")
+    return _context_filter(kept, session_id)
+
+
+def _hard_contradictions(parsed: list) -> list[dict]:
+    """D3 三级判定里的 HARD_CONTRADICTION 集合。"""
+    return [{"claim": c.get("claim", ""), "explanation": c.get("explanation", "")}
+            for c in parsed if c.get("verdict") == "HARD_CONTRADICTION"]
+
+
+def _entity_conflicts(parsed: list, memory: str) -> list[dict]:
+    """P1 实体校验：对非 HARD 的 claim 也做专名冲突检测。"""
+    out = []
+    for c in parsed:
+        if c.get("verdict") == "HARD_CONTRADICTION":
+            continue
+        claim_text = c.get("claim", "")
+        if _entity_check(claim_text, memory):
+            out.append({"claim": claim_text,
+                        "explanation": f"专有名词冲突: {c.get('explanation', 'D3未检测到')}"})
+            logger.info(f"conclusion-anchor: P1 entity check found missed conflict: {claim_text[:80]}")
+    if out:
+        logger.warning(f"conclusion-anchor: P1 added {len(out)} entity-based contradictions")
+    return out
+
+
+def _log_soft_mismatches(parsed: list) -> None:
+    """SOFT_MISMATCH 只记日志、不推送。"""
+    soft = [c for c in parsed if c.get("verdict") == "SOFT_MISMATCH"]
+    if not soft:
+        return
+    logger.info(f"conclusion-anchor: {len(soft)} SOFT_MISMATCH(es) logged (not pushed)")
+    for sm in soft:
+        logger.info(f"  SOFT: {sm.get('claim','')[:80]} → {sm.get('explanation','')[:80]}")
+
+
+def _parse_verify_payload(content: str, memory: str) -> list[dict]:
+    """解析 Flash 返回的 JSON 数组 → 矛盾列表（HARD + P1 实体冲突）。解析失败返回 []。"""
+    try:
+        json_match = re.search(r"\[.*\]", content, re.DOTALL)
+        if not json_match:
+            return []
+        parsed = json.loads(json_match.group())
+        if not isinstance(parsed, list):
+            return []
+        contradictions = _hard_contradictions(parsed)
+        contradictions.extend(_entity_conflicts(parsed, memory))
+        if contradictions:
+            logger.warning(f"conclusion-anchor: {len(contradictions)} HARD_CONTRADICTION(s) found, pushing ⚡")
+        _log_soft_mismatches(parsed)
+        return contradictions
+    except (json.JSONDecodeError, ValueError):
+        logger.warning(f"conclusion-anchor: failed to parse verify JSON: {content[:200]}")
+        return []
+
+
 def _verify_claims_fulltext(claims: list[dict], session_id: str = None) -> list[dict]:
-    """v9: B+ 预过滤 + 上下文消歧 + D3 三级判定 + P1 实体校验（2026-06-30 部署）"""
-    # B+ 预过滤：移除 transient 会话状态标记
-    before_filter = len(claims)
-    claims = [c for c in claims if not _is_transient(c.get("claim", ""))]
-    after_filter = len(claims)
-    if before_filter != after_filter:
-        logger.info(f"conclusion-anchor: B+ filtered {before_filter}→{after_filter} claims")
+    """v9: B+ 预过滤 + 上下文消歧 + D3 三级判定 + P1 实体校验（2026-06-30 部署）。
 
-    # 上下文消歧：全 session 字符串匹配——claim 在对话中刚出现过 → 跳过
-    claims = _context_filter(claims, session_id)
-
+    2026-12-13 拆解：原 82 行单体（嵌套 6）按「过滤 / 组包 / 调用 / 解析 / 记日志」分成 5 段，
+    判定顺序、日志文案、短路语义逐条保留。
+    """
+    claims = _claims_prefilter(claims, session_id)
     memory = _load_memory()
     if not memory or not claims:
         return []
-
-    # 构建 claims JSON
     claims_json = json.dumps(
         [{"id": i, "claim": c.get("claim", ""), "context": c.get("context", "")}
          for i, c in enumerate(claims)],
-        ensure_ascii=False,
-        indent=2,
+        ensure_ascii=False, indent=2,
     )
-
-    prompt = FULLTEXT_VERIFY_PROMPT.format(
-        memory_text=memory,
-        claims_json=claims_json,
-    )
-
+    prompt = FULLTEXT_VERIFY_PROMPT.format(memory_text=memory, claims_json=claims_json)
     result = _call_flash(
         "你是一个精确的事实一致性校验器。只返回与 MEMORY.md 矛盾的主张。",
-        prompt,
-        VERIFY_TIMEOUT,
+        prompt, VERIFY_TIMEOUT,
     )
-
     if result.get("error"):
         logger.warning(f"conclusion-anchor: fulltext verify failed: {result['error']}")
         return []
+    content = result.get("content", "[]")
+    logger.info(f"conclusion-anchor: Flash raw verify response ({len(content)} chars): {content[:300]}")
+    return _parse_verify_payload(content, memory)
 
-    try:
-        content = result.get("content", "[]")
-        logger.info(f"conclusion-anchor: Flash raw verify response ({len(content)} chars): {content[:300]}")
-        json_match = re.search(r"\[.*\]", content, re.DOTALL)
-        if json_match:
-            parsed = json.loads(json_match.group())
-            if isinstance(parsed, list):
-                contradictions = [
-                    {
-                        "claim": c.get("claim", ""),
-                        "explanation": c.get("explanation", ""),
-                    }
-                    for c in parsed
-                    if c.get("verdict") == "HARD_CONTRADICTION"
-                ]
-                # P1: 实体校验增强 — 对非 HARD 的 claim 也做专名冲突检测
-                entity_conflicts = []
-                for c in parsed:
-                    if c.get("verdict") != "HARD_CONTRADICTION":
-                        claim_text = c.get("claim", "")
-                        if _entity_check(claim_text, memory):
-                            entity_conflicts.append({
-                                "claim": claim_text,
-                                "explanation": f"专有名词冲突: {c.get('explanation', 'D3未检测到')}",
-                            })
-                            logger.info(f"conclusion-anchor: P1 entity check found missed conflict: {claim_text[:80]}")
-                if entity_conflicts:
-                    contradictions.extend(entity_conflicts)
-                    logger.warning(f"conclusion-anchor: P1 added {len(entity_conflicts)} entity-based contradictions")
-
-                if contradictions:
-                    logger.warning(f"conclusion-anchor: {len(contradictions)} HARD_CONTRADICTION(s) found, pushing ⚡")
-                # Log SOFT_MISMATCH for observability (不推送，仅日志)
-                soft_mismatches = [c for c in parsed if c.get("verdict") == "SOFT_MISMATCH"]
-                if soft_mismatches:
-                    logger.info(f"conclusion-anchor: {len(soft_mismatches)} SOFT_MISMATCH(es) logged (not pushed)")
-                    for sm in soft_mismatches:
-                        logger.info(f"  SOFT: {sm.get('claim','')[:80]} → {sm.get('explanation','')[:80]}")
-                return contradictions
-    except (json.JSONDecodeError, ValueError):
-        logger.warning(f"conclusion-anchor: failed to parse verify JSON: {content[:200]}")
-
-    return []
-
-
-def _format_contradiction_alert(contradictions: list[dict]) -> str:
-    """格式化 ⚡ 消息"""
-    n = len(contradictions)
-    lines = [f"⚡ 事实锚点：上一条回复存在 {n} 处可能矛盾\n"]
-    for i, c in enumerate(contradictions, 1):
-        claim = c.get("claim", "") if isinstance(c, dict) else str(c)
-        lines.append(f'{i}. "{claim}"')
-        if isinstance(c, dict) and c.get("explanation"):
-            lines.append(f"   → {c['explanation']}")
-        lines.append("")
-    lines.append("💡 以上矛盾可能影响后续对话，建议确认后纠正。")
-    return "\n".join(lines)
-
-
-def _write_pending_alert(session_id: str, chat_id: str, alert_msg: str) -> str:
-    """写入 pending_alert 文件 → 返回路径"""
-    os.makedirs(PENDING_ALERT_DIR, exist_ok=True)
-    ts = int(time.time())
-    path = os.path.join(PENDING_ALERT_DIR, f"{session_id}_{ts}.json")
-    data = {
-        "session_id": session_id,
-        "chat_id": chat_id,
-        "alert_msg": alert_msg,
-        "attempts": 0,
-        "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-    }
-    with open(path, "w") as f:
-        json.dump(data, f, ensure_ascii=False)
-    return path
-
-
-def _pop_pending_alert(session_id: str) -> dict | None:
-    """读取最早未投递的 pending_alert 并清理"""
-    if not os.path.exists(PENDING_ALERT_DIR):
-        return None
-    files = sorted(
-        [f for f in os.listdir(PENDING_ALERT_DIR) if f.startswith(session_id)],
-        key=lambda x: os.path.getmtime(os.path.join(PENDING_ALERT_DIR, x)),
-    )
-    for fname in files:
-        path = os.path.join(PENDING_ALERT_DIR, fname)
-        try:
-            with open(path) as f:
-                data = json.load(f)
-            os.remove(path)
-            return data
-        except Exception:
-        # reason: 读/删 pending 文件失败时按「本会话无待注入」处理：后续 return 的是原响应，裁决不变，只是少一条提示
-            pass
-    return None
-
-
-# ═══════════════════════════════════════════════
-# Hook 主入口
-# ═══════════════════════════════════════════════
 
 def _verify_in_background(response_text: str, session_id: str, chat_id: str):
     """后台验证任务（在独立线程中运行）— v7: 主张提取→全文直读验证→⚡投递"""
@@ -571,57 +520,62 @@ def register(ctx):
     logger.info("conclusion-anchor: loaded, hook NOT registered (retired 2026-10-11 → output-orchestrator)")
 
 
-def _verify_conclusions(response_text, session_id=None, model=None, platform=None, **kwargs):
-    """transform_llm_output hook 入口（同步，fire-and-forget 后台线程）"""
-    # DEBUG: 每次调用落盘
-    with open("/tmp/conclusion_hook_called", "a") as f:
-        f.write(f"hook called | session={session_id} | platform={platform} | len={len(str(response_text))} | time={time.strftime('%H:%M:%S')}\n")
-
-    # Guard 1: skip cron/internal sessions
+def _skip_reason(response_text, session_id, platform) -> str | None:
+    """三道跳过门：非 cron/内部会话、仅 weixin、够长。返回原因串或 None（不跳过）。"""
     if not session_id or str(session_id).startswith("cron_"):
-        with open("/tmp/conclusion_hook_called", "a") as f:
-            f.write(f"  → BLOCKED at guard1: session={session_id}\n")
-        return None
-
-    # Guard 2: skip non-weixin platforms
+        return f"  → BLOCKED at guard1: session={session_id}"
     if platform != "weixin":
-        with open("/tmp/conclusion_hook_called", "a") as f:
-            f.write(f"  → BLOCKED at guard2: platform={platform}\n")
-        return None
+        return f"  → BLOCKED at guard2: platform={platform}"
+    if (not response_text or not isinstance(response_text, str)
+            or len(response_text.strip()) < MIN_RESPONSE_LENGTH):
+        n = len(str(response_text)) if response_text else "None"
+        return f"  → BLOCKED at guard3: len={n}"
+    return None
 
-    # Guard 3: skip short responses
-    if not response_text or not isinstance(response_text, str) or len(response_text.strip()) < MIN_RESPONSE_LENGTH:
-        with open("/tmp/conclusion_hook_called", "a") as f:
-            f.write(f"  → BLOCKED at guard3: len={len(str(response_text)) if response_text else 'None'}\n")
-        return None
 
-    # Guard 4: inject pending alert from previous turn (if any)
+def _inject_pending(session_id, response_text):
+    """上一轮遗留的 ⚡ 提示拼到本条回复尾部；没有则返回 None。"""
     try:
         pending = _pop_pending_alert(session_id) if session_id else None
-        if pending and isinstance(pending, dict):
+        if isinstance(pending, dict):
             alert = pending.get("alert_msg", "")
             if alert and isinstance(response_text, str):
                 logger.info(f"conclusion-anchor: injecting pending ⚡ for session {session_id}")
                 return response_text + "\n\n---\n" + alert
     except Exception:
-    # reason: 注入提示失败时把原响应原样返回：用户看到的是未加提示的回复，比丢回复安全；调用方另有 hook 级兜底日志
+        # reason: 注入提示失败时把原响应原样返回：用户看到的是未加提示的回复，比丢回复安全；调用方另有 hook 级兜底日志
         pass
+    return None
 
+
+def _start_background_verify(response_text, session_id) -> None:
+    """取 chat_id 后起 daemon 线程做后台校验（失败只记日志）。"""
     try:
-        # Get chat_id from session context
         from gateway.session_context import get_session_env
         chat_id = get_session_env("HERMES_SESSION_CHAT_ID")
         if not chat_id:
-            return None
-
-        # Fire-and-forget: start background verification in a daemon thread
-        threading.Thread(
-            target=_verify_in_background,
-            args=(str(response_text), str(session_id), str(chat_id)),
-            daemon=True,
-        ).start()
+            return
+        threading.Thread(target=_verify_in_background,
+                         args=(str(response_text), str(session_id), str(chat_id)),
+                         daemon=True).start()
     except Exception as e:
-    # reason: 仅记录日志，不改变后续流程（旁路降级）
+        # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.error(f"conclusion-anchor: hook setup failed: {e}", exc_info=True)
 
+
+def _verify_conclusions(response_text, session_id=None, model=None, platform=None, **kwargs):
+    """transform_llm_output hook 入口（同步，fire-and-forget 后台线程）。
+
+    2026-12-13 拆解：原 54 行/CCN 18 → 三道跳过门 + 注入 + 起线程各成一个辅助。
+    """
+    _hook_debug(f"hook called | session={session_id} | platform={platform} | "
+                f"len={len(str(response_text))} | time={time.strftime('%H:%M:%S')}")
+    reason = _skip_reason(response_text, session_id, platform)
+    if reason:
+        _hook_debug(reason)
+        return None
+    injected = _inject_pending(session_id, response_text)
+    if injected is not None:
+        return injected
+    _start_background_verify(response_text, session_id)
     return None  # let original response through unchanged
