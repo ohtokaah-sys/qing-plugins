@@ -1,7 +1,8 @@
 .PHONY: test syntax scan ci quality all
 
-test:
+test:  ## 回归层：legacy 脚本 + 9 包合成夹具契约
 	python3 tools/run_tests.py
+	python3 tests/pkg/test_package_contracts.py
 
 syntax:
 	python3 -m compileall -q packages
