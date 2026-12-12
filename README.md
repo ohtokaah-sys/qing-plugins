@@ -90,14 +90,23 @@ cp qing-plugins/config.env.example ~/.hermes/.env.plugins   # 填自己的端点
 ## 测试
 
 ```bash
-make test          # 逐个跑 packages/*/tests/*.py，任一非零即失败
+make ci            # 声明/结构层：语法、包结构、hook 声明、隐私扫描、声明完整性（CI 只跑这一层）
+make test          # 回归层：执行 legacy/*/*.py 全部脚本，任一非零即失败；一个都没找到也算失败
 ```
 
-测试全部是**脚本 + fixture + 期望输出**，不需要 mock 框架，也不需要网络（涉及模型的用例会读环境变量，未配置时跳过）。
+`make test` 的真实行为（此前文档写成「逐个跑 `packages/*/tests/*.py`」，与代码不符，已更正）：
+`tools/run_tests.py` 递归执行 `legacy/` 下的**回归脚本**，测试形态是脚本 + fixture + 期望输出，
+不需要 mock 框架；涉及模型的用例在未配置环境变量时跳过。
+
+干净 clone 的实测基线（2026-12-12，`make test`）：`tests: 9`，`SUMMARY pass=6 fail=3`，退出码 1。
+失败项：`legacy_v7_intent_matrix.py`（缺 `dg_v7` 模块）、`legacy_wrapper_norm_20261112.py`
+（`time -p` / `sudo --user root` 等命令包装器未归一化）、`legacy_ephemeral_batch_20261114.py`
+（批量去重与子进程计数不符）。**修完之前不宣称「测试全绿」。**
 
 ## 从旧仓库迁移
 
-这 9 个插件原先各自一个仓库，现已合并到本仓库 `packages/` 下。旧仓地址保留为归档，README 顶部有迁移指引。
+这 9 个插件原先各自一个仓库，现已合并到本仓库 `packages/` 下。旧仓保留为只读归档，映射见下表；
+其中 `hermes-plugin-system-prompt-stability` 的旧仓已删除，仅本仓保留。
 
 | 旧仓 | 新位置 |
 |:--|:--|
