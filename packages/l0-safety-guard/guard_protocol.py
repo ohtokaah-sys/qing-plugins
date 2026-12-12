@@ -39,6 +39,7 @@ def evaluate(tool, args):
         from .checks.pre_tool import _pre_tool_call_inner
         return _normalize(_pre_tool_call_inner(tool, args), tool)
     except Exception as exc:  # noqa: BLE001 — 适配层崩了必须拦，不许静默放行
+    # reason: 适配器异常 fail-closed 返回 block：协议 §4.5 明文要求
         return GuardVerdict("block", f"适配器异常，按 fail-closed 处理：{exc}",
                             {"surface": "tool_call", "tool": tool, "error": repr(exc)},
                             "ADAPTER-ERROR", PRIORITY, OWNER)

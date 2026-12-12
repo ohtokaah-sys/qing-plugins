@@ -344,6 +344,7 @@ def _run_l1_scan(content: str) -> dict:
     except subprocess.TimeoutExpired:
         return {"risk": "error", "type": "ERROR", "reason": "L1 扫描器超时（%ds）" % L1_TIMEOUT_S}
     except Exception as exc:  # noqa: BLE001
+    # reason: L1 扫描器超时按 risk=error 上报：错误态不会被当成分数过关
         return {"risk": "error", "type": "ERROR", "reason": "L1 扫描器异常: %s" % exc}
 
 
@@ -475,6 +476,7 @@ def _l2_request(body: str, api_key: str):
     except subprocess.TimeoutExpired:
         return None, "审查 API 超时"
     except Exception as exc:  # noqa: BLE001
+    # reason: 审查 API 异常返回 (None, 原因)：调用方拿到 None 即不放行
         return None, "审查异常: %s" % exc
 
 
@@ -485,6 +487,7 @@ def _run_l2_screen(content: str, l1: dict, decoded_notes: str = "") -> dict:
     try:
         screener_prompt = SCREENER_PROMPT_PATH.read_text(encoding="utf-8").strip()
     except Exception as exc:  # noqa: BLE001
+    # reason: 审查提示词读不到按 risk=error：配置缺失时宁可报错也不放行
         return {"risk": "error", "type": "ERROR", "reason": "审查 prompt 加载失败: %s" % exc}
     if not screener_prompt:
         return {"risk": "error", "type": "ERROR", "reason": "审查 prompt 为空"}
@@ -669,6 +672,7 @@ def _annotate_warn(tool_name: str, verdict: dict, l1, content: str) -> str:
         try:
             parsed = json.loads(content)
         except Exception:  # noqa: BLE001
+        # reason: 解析失败用 _PARSE_FAILED 哨兵：与「无 meta」区分开，判据走失败分支
             parsed = _PARSE_FAILED
         if isinstance(parsed, dict):
             parsed["_injection_guard_warning"] = note
@@ -797,6 +801,7 @@ def _screen_content(content: str, tool_name: str):
             try:
                 parsed = json.loads(content)
             except Exception:  # noqa: BLE001
+            # reason: 解析失败用 None＝无 meta 语义：退回原文文本规则扫描
                 parsed = None
             if isinstance(parsed, dict):
                 parsed["_injection_guard_note"] = note.strip()
@@ -838,6 +843,7 @@ def _serialize_for_screen(result):
     try:
         txt = json.dumps(result, ensure_ascii=False, default=str)
     except Exception:  # noqa: BLE001
+    # reason: 外层已判定「无可审内容」，此处只是 repr 兜底序列化，失败仍是 None
         try:
             txt = repr(result)
         except Exception:  # noqa: BLE001
@@ -886,9 +892,11 @@ def _transform_tool_result(tool_name: str = "", args: dict = None, result=None, 
             out, verdict, stage = _screen_content(_ser, tool_name)
             _probe(tool_name, verdict, stage)
         except Exception as exc:  # noqa: BLE001
+        # reason: 探针写入包裹：探针是旁路取证，失败不影响本次裁决
             try:
                 return _unavailable_payload(tool_name, "dispatcher", "分派器异常: %s" % exc)
             except Exception:  # noqa: BLE001
+            # reason: dispatcher 异常返回 _UNAVAILABLE_LITERAL：不可用即不放行
                 return _UNAVAILABLE_LITERAL
         if verdict in ("block", "error"):
             if verdict == "block" and not _decide_block(tool_name, stage, "", _ser)[1]:
@@ -941,9 +949,11 @@ def _transform_tool_result(tool_name: str = "", args: dict = None, result=None, 
             return None  # shadow：只记账，原文放行
         return out
     except Exception as exc:  # noqa: BLE001
+    # reason: 同上：dispatch 外层兜底，异常走不可用文案
         try:
             return _unavailable_payload(tool_name, "dispatcher", "分派器异常: %s" % exc)
         except Exception:  # noqa: BLE001
+        # reason: 同上：异常统一返回不可用文案，不返回放行
             return _UNAVAILABLE_LITERAL
 
 

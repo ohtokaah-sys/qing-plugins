@@ -119,6 +119,7 @@ def _load_extra_hosts() -> set:
         with open(_L0_HOSTS_FILE, "r", encoding="utf-8") as fh:
             data = yaml.safe_load(fh) or {}
     except Exception:  # noqa: BLE001
+    # reason: NAS 路径规则读不到返回空集：内置判据仍在，附加规则缺失不影响拦截主链
         return set()
     if not isinstance(data, dict):
         return set()

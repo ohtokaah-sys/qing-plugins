@@ -271,6 +271,7 @@ def _load_nas_gate_rules():
         _nas_gate_cache.update({"mtime": m, "rules": rules, "bad": False})
         return rules
     except Exception as e:
+    # reason: NAS 规则读失败把缓存标 bad=True：下次强制重读，不沿用坏缓存
         _nas_gate_cache.update({"mtime": m, "rules": None, "bad": True})
         logger.error("l0-safety-guard: nas_gate 规则加载失败（⇒ 内置兜底）: %s", e)
         return None

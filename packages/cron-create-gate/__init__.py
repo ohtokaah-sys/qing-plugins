@@ -35,6 +35,7 @@ if _SCRIPTS not in sys.path:
 try:
     import gate_lib as _gate_lib
 except Exception as _e:  # pragma: no cover
+# reason: gate_lib 导入失败置 None：上层退回纯静态检查，缺库时判更严
     _gate_lib = None
     logger.warning("cron-create-gate: gate_lib 不可用（%s）—— 台账降级为仅日志", _e)
 
