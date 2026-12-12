@@ -109,6 +109,7 @@ def _cost_unit_price(pol: dict, model_hint: str, cls: str):
     try:
         unit = cl._amount(tk, entry, True)     # peak 档 = 保守（按贵的算）
     except Exception as exc:
+    # reason: 计价失败返回 (None,None,原因)：上层按无法核对处理，偏严
         return None, None, f"计价失败：{type(exc).__name__}"
     if unit is None:
         return None, entry, "该条目无价目档"
@@ -177,6 +178,7 @@ def _cost_gate_check_inner(tool_name: str, args: Any, session_id: str, turn_id: 
     try:
         profile = lib.current_profile()
     except Exception:
+    # reason: 取不到 profile 兜底 default 档：不猜别的档位，按默认档计价
         profile = "default"
     pmode = _cost_profile_mode(pol, profile)
 
@@ -313,6 +315,7 @@ def _cost_sha(text: str) -> str:
     try:
         return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:12]
     except Exception:
+    # reason: 哈希算不出返回 '?':占位值与任何真实 sha 都不等，比对必判不一致（偏严）
         return "?"
 
 

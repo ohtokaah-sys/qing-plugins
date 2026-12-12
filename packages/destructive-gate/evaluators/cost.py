@@ -148,6 +148,7 @@ def _cost_occurred(session_id: str, pol: dict):
     try:
         res = cl.query(session=session_id, days=1)
     except BaseException as exc:   # query 用 SystemExit 报错（db 缺失）
+    # reason: 账本查询失败返回 (None, 原因串)：调用方判「不可核对」，不放行
         return None, f"账本查询失败：{type(exc).__name__}: {str(exc)[:80]}"
     spend_raw = res.get("spend_cny_est")
     spend = float(spend_raw) if spend_raw is not None else 0.0
@@ -207,6 +208,7 @@ def _cost_authz(pol: dict, session_id: str, profile: str) -> dict:
                 try:
                     rows.append(json.loads(line))
                 except Exception:
+                # reason: 单行 JSON 损坏只计 bad 继续读：坏行计数由上层汇总展示，不中断整表
                     bad += 1
         if not rows:
             out.update(why="authz_unparseable", detail=f"{f} 无有效行（坏行 {bad}）")
@@ -288,5 +290,6 @@ def _cost_authz(pol: dict, session_id: str, profile: str) -> dict:
                    no_limit=bool(row.get("no_limit")), confidence=conf)
         return out
     except Exception as exc:
+    # reason: authz 结果解析失败打 authz_unparseable 标记继续：降级标注而非当成已通过
         out.update(why="authz_unparseable", detail=f"{type(exc).__name__}: {exc}")
         return out

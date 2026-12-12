@@ -67,6 +67,7 @@ def _cost_lib(loud: bool = True):
         _COST_CACHE["lib"] = _gl
         return _gl
     except Exception as exc:  # 出声，不静默
+    # reason: gate lib 导入失败记入 _COST_CACHE[lib_err] 供上层展示：错误外露，不吞
         _COST_CACHE["lib_err"] = f"{type(exc).__name__}: {exc}"
         if loud:
             sys.stderr.write(f"[COST-001] gate_lib 不可用（支出闸停判，非放行）：{_COST_CACHE['lib_err']}\n")
@@ -87,6 +88,7 @@ def _cost_ledger_mod():
         _COST_CACHE["ledger_mod"] = _cl
         return _cl
     except Exception as exc:
+    # reason: 账本接口失败记入 ledger_err 供上层展示：错误外露，不吞
         _COST_CACHE["ledger_err"] = f"{type(exc).__name__}: {exc}"
         sys.stderr.write(f"[COST-001] cost_ledger 不可用（价目不可得 ⇒ 按无法估算处理）："
                          f"{_COST_CACHE['ledger_err']}\n")
