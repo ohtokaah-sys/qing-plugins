@@ -304,6 +304,7 @@ def _dirwide_s2d_block(scan_text: str, exec_text: str = "", _info: Optional[dict
                     )
         return None
     except Exception:  # noqa: BLE001 —— 见 docstring：内部异常 → 放行
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("destructive-gate: dirwide-s2d guard internal error, fail-open", exc_info=True)
         return None
 
@@ -341,6 +342,7 @@ def _relocate_s2d_block(scan_text: str, exec_text: str = "", _info: Optional[dic
                 f"原始命令（截断 300 字）：\n{scan_text[:300]}"
             )
     except Exception:  # noqa: BLE001 —— 见上方注释：内部异常 → 放行
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("destructive-gate: unparsed-prefix guard internal error, fail-open", exc_info=True)
     try:
         if not _MV_RM_CMD_RE.search(scan_text):
@@ -376,5 +378,6 @@ def _relocate_s2d_block(scan_text: str, exec_text: str = "", _info: Optional[dic
             )
         return None
     except Exception:  # noqa: BLE001 —— 见 docstring：内部异常 → 放行
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("destructive-gate: relocate-s2d guard internal error, fail-open", exc_info=True)
         return None

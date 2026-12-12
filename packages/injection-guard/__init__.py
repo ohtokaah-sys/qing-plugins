@@ -223,6 +223,7 @@ def _append_jsonl(path: Path, record: dict) -> None:
         with open(path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
     except Exception as exc:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("injection-guard: cannot append %s: %s", path.name, exc)
 
 
@@ -234,6 +235,7 @@ def _log_error(tool_name: str, stage: str, reason: str) -> None:
         with open(ERROR_LOG_PATH, "a", encoding="utf-8") as fh:
             fh.write("[%s] tool=%s stage=%s reason=%s\n" % (stamp, tool_name, stage, reason))
     except Exception as exc:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.error("injection-guard: cannot write error log: %s", exc)
 
 
@@ -268,6 +270,7 @@ def _probe(tool_name: str, verdict: str, stage: str = "") -> None:
             tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, PROBE_PATH)
     except Exception as exc:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("injection-guard: probe write failed: %s", exc)
 
 
@@ -304,12 +307,14 @@ def _decide_block(tool_name: str, stage: str, reason_code: str = "", target: str
     try:
         verdict, should_block = gl.apply_mode(_GATE_NAME, "block")
     except Exception as exc:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("injection-guard: apply_mode 失败（fail-secure）：%s", exc)
         return "block", True
     try:
         gl.append_dec(_GATE_NAME, rule_id=stage, verdict=verdict, hook="pre_tool_call",
                       tool=tool_name, reason_code=reason_code, target=(target or "")[:200])
     except Exception as exc:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("injection-guard: append_dec 失败（不阻断）：%s", exc)
     if not should_block:
         logger.warning("injection-guard: SHADOW would_block tool=%s stage=%s code=%s",
@@ -361,6 +366,7 @@ def _get_api_key() -> str:
                 if line.startswith("LLM_API_KEY" + "="):
                     return line.split("=", 1)[1].strip()
     except Exception as exc:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.error("injection-guard: failed to read API key: %s", exc)
     return ""
 
@@ -712,6 +718,7 @@ def _is_whitelisted(tool_name: str, args: dict) -> bool:
     try:
         real = os.path.realpath(os.path.expanduser(raw))
     except Exception as exc:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("injection-guard: cannot realpath %r: %s", raw, exc)
         return False
     for entry in CONTENT_SCREEN_WHITELIST:
@@ -887,6 +894,7 @@ def _transform_tool_result(tool_name: str = "", args: dict = None, result=None, 
                 logger.info("injection-guard: whitelisted path skipped screening (%s)", tool_name)
                 return None
         except Exception as exc:  # noqa: BLE001
+        # reason: 仅记录日志，不改变后续流程（旁路降级）
             logger.warning("injection-guard: whitelist check failed, screening anyway: %s", exc)
         try:
             out, verdict, stage = _screen_content(_ser, tool_name)
@@ -920,6 +928,7 @@ def _transform_tool_result(tool_name: str = "", args: dict = None, result=None, 
                 try:
                     result["_injection_guard_note"] = _note
                 except Exception as exc:  # noqa: BLE001
+                # reason: 仅记录日志，不改变后续流程（旁路降级）
                     logger.warning("injection-guard: 无法给结构化结果加注（%s）：%s", tool_name, exc)
             else:
                 # 新批次（第 11 条）：非 dict（list/数值…）加不了字段，但**不能只打日志** ——
@@ -939,6 +948,7 @@ def _transform_tool_result(tool_name: str = "", args: dict = None, result=None, 
             logger.info("injection-guard: whitelisted path skipped screening (%s)", tool_name)
             return None
     except Exception as exc:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("injection-guard: whitelist check failed, screening anyway: %s", exc)
 
     # ④ L1 → (warn 时) L2；⑤ 任何异常 → fail-closed 标注串

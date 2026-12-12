@@ -1,21 +1,3 @@
 # Q2 存量基线（2026-12-13）：无 reason 的宽 except 按「文件 允许条数」记账。
-# 只许下降不许上升；每烧掉一处，把数字改小。分类明细见 tools/except_classification.md。
-packages/claim-verify-gate/__init__.py 1
-packages/conclusion-anchor/__init__.py 6
-packages/cron-create-gate/__init__.py 2
-packages/destructive-gate/evaluators/cost_verify.py 3
-packages/destructive-gate/hooks/__init__.py 2
-packages/destructive-gate/rules/cost_table.py 3
-packages/destructive-gate/rules/patterns.py 2
-packages/destructive-gate/state/atq.py 2
-packages/destructive-gate/state/dirwide.py 3
-packages/destructive-gate/state/s2d.py 1
-packages/destructive-gate/state/store.py 1
-packages/injection-guard/__init__.py 10
-packages/l0-safety-guard/checks/gate.py 3
-packages/l0-safety-guard/checks/pre_tool.py 3
-packages/l0-safety-guard/media/gate.py 3
-packages/l0-safety-guard/paths/nas.py 2
-packages/l0-safety-guard/paths/rules.py 1
-packages/memory_summary_hook/__init__.py 8
-packages/system_prompt_stability/__init__.py 4
+# 已清零：packages/ 下每个宽 except 都带 # reason:（或已改 fail-closed）。
+# 本文件保持为空；任何新增无 reason 的宽 except 都会立即 FAIL。

@@ -322,6 +322,7 @@ def _kick_auto_connect_vpn() -> None:
         try:
             _auto_connect_vpn()
         except Exception as e:     # 后台线程异常必须记录，绝不能静默吞掉
+        # reason: 仅记录日志，不改变后续流程（旁路降级）
             logger.warning("l0-safety-guard: 后台 VPN 连接异常: %s", e)
         finally:
             _vpn_connect_inflight.clear()
@@ -379,6 +380,7 @@ def _load_subagent_output_dir() -> str:
                        _L0_PATHS_FILE, _DEFAULT_OUTPUT_DIR)
         return _DEFAULT_OUTPUT_DIR
     except Exception as _e:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("l0-safety-guard: 读取 %s 失败(%s) ⇒ 子Agent产出目录回退 %s",
                        _L0_PATHS_FILE, _e, _DEFAULT_OUTPUT_DIR)
         return _DEFAULT_OUTPUT_DIR

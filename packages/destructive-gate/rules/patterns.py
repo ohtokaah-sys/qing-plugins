@@ -124,6 +124,7 @@ def _load_patterns() -> list[dict[str, Any]]:
                     len(patterns), source, "OFF" if _FS_CHECK_OFF else "ON")
         return patterns
     except Exception as e:
+    # reason: 主源（/etc 或仓内）加载失败时先记 error 并尝试另一源；两源都失败时走下面的 fail-closed 兜底规则，不放行
         logger.error("destructive-gate: failed to load patterns from %s: %s", source, e)
         # fallback 到另一个源
         alt = LOCAL_PATTERNS if source == ROOT_PATTERNS else ROOT_PATTERNS
@@ -142,8 +143,23 @@ def _load_patterns() -> list[dict[str, Any]]:
                 logger.warning("destructive-gate: fallback to %s (%d patterns)", alt, len(patterns))
                 return patterns
             except Exception as e2:
+            # reason: 兜底源也失败：不再 return []（那等于全部放行），改为返回 LIB-UNAVAILABLE 规则，只对写入/执行类工具 block
                 logger.error("destructive-gate: fallback also failed: %s", e2)
-        return []
+        # reason: 两个来源都读不到＝判据库不可用。原来这里 return [] 会让「没有任何规则」
+        # 等同于「什么都不拦」＝真 fail-open（评审 Q2 挖出的最危险一处）。
+        # 现在改为返回一条兜底规则：只针对写入/执行类工具，一律 block，直到判据库修好。
+        logger.critical("destructive-gate: 判据库不可用（两源皆失败），按 fail-closed 拒绝写入/执行类工具")
+        return [{
+            'id': 'LIB-UNAVAILABLE',
+            'desc': '判据库加载失败，按 fail-closed 拒绝写入/执行类工具',
+            'tools': ['terminal', 'write_file', 'patch', 'edit_file', 'execute_code'],
+            'regex': r'(?s).*',
+            'extract_path': None,
+            'block': True,
+            'guide': '判据库加载失败（两源皆不可读）。修复 /etc/hermes/destructive-gate/patterns.yaml '
+                     '或仓内 packages/destructive-gate/patterns.yaml 后重试；期间写入/执行类工具被保守拒绝。',
+            'compiled': re.compile(r'(?s).*', re.IGNORECASE | re.DOTALL),
+        }]
 
 
 def _is_enabled() -> tuple[bool, str]:

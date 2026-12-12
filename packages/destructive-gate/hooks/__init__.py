@@ -46,6 +46,7 @@ def _on_post_tool_call(tool_name: str, args: Any = None, result: Any = "", sessi
             if ok:
                 logger.error("destructive-gate: at 作业 %s 队列侧复检判违规（%s）——需人工复查", jid, note)
     except Exception:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.error("destructive-gate: at 队列侧复检异常（已提交作业未复检，需人工 atq）", exc_info=True)
 
 
@@ -75,6 +76,7 @@ def _on_pre_tool_call(tool_name: str = '', args: Any = None, **kwargs: Any) -> O
                 logger.warning("destructive-gate 是 safety 闸：忽略单闸 mode=%s，按 live 执行"
                                "（要全放行用 state/gates_off）", _self_mode)
         except Exception as exc:  # 读失败不阻断主链
+        # reason: 仅记录日志，不改变后续流程（旁路降级）
             logger.debug("destructive-gate self mode read failed: %s", exc)
     logger.debug("destructive-gate self mode=%s", _self_mode)
 

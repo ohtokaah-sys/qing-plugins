@@ -60,6 +60,7 @@ def _load_memory() -> str:
         _MEMORY_CACHE_TIME = now
         logger.info(f"conclusion-anchor: loaded MEMORY.md ({len(_MEMORY_CACHE)} chars)")
     except Exception:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("conclusion-anchor: failed to load MEMORY.md")
         _MEMORY_CACHE = ""
     return _MEMORY_CACHE
@@ -193,6 +194,7 @@ def _load_entity_whitelist() -> dict:
                     if isinstance(v, list) and not k.startswith("_"))
         logger.info(f"conclusion-anchor: loaded entity whitelist ({total} entities)")
     except Exception as e:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning(f"conclusion-anchor: failed to load entity whitelist: {e}")
         _ENTITY_WHITELIST = {"_loaded_at": now}
     return _ENTITY_WHITELIST
@@ -308,6 +310,7 @@ def _context_filter(claims: list[dict], session_id: str) -> list[dict]:
         ).fetchall()
         con.close()
     except Exception as e:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning(f"conclusion-anchor: context filter DB error: {e}")
         return claims
 
@@ -533,6 +536,7 @@ def _verify_in_background(response_text: str, session_id: str, chat_id: str):
                 return
             logger.warning(f"conclusion-anchor: direct send failed: {result}")
         except Exception as e:
+        # reason: 仅记录日志，不改变后续流程（旁路降级）
             logger.warning(f"conclusion-anchor: direct send exception: {e}")
 
         # Step 4: Priority 2 — 写 pending_alert
@@ -540,6 +544,7 @@ def _verify_in_background(response_text: str, session_id: str, chat_id: str):
         logger.warning(f"conclusion-anchor: ⚡ queued to {alert_path}")
 
     except Exception as e:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.error(f"conclusion-anchor: background verify crashed: {e}", exc_info=True)
 
 
@@ -613,6 +618,7 @@ def _verify_conclusions(response_text, session_id=None, model=None, platform=Non
             daemon=True,
         ).start()
     except Exception as e:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.error(f"conclusion-anchor: hook setup failed: {e}", exc_info=True)
 
     return None  # let original response through unchanged

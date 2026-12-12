@@ -113,6 +113,7 @@ def _extra_script_bodies(text: str) -> str:
         if body:
             chunks.append(body)
     except Exception:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("destructive-gate: GW-002 补扫读脚本正文失败", exc_info=True)
     # 2026-11-12（D10）：正文来源统一收在 _at_script_bodies（`-f` 与 `<` 两种形态）
     chunks.extend(_at_script_bodies(text))
@@ -208,5 +209,6 @@ def _restart_intent(tool_name: str, args: Any, scan_text: str) -> Optional[str]:
                     if str(wp).rstrip('/').endswith(_FLAG_TOKEN):
                         return '重启 hermes 网关（restart-flag 写入 · 脚本正文写目标）'
             except Exception:  # noqa: BLE001
+            # reason: 仅记录日志，不改变后续流程（旁路降级）
                 logger.warning("destructive-gate: GW-002 脚本正文写目标解析失败", exc_info=True)
     return None
