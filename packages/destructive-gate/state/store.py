@@ -172,6 +172,7 @@ def _exec_only_text(text: str) -> str:
         try:
             out = fn(out) or ""
         except Exception:  # noqa: BLE001 —— 剥离失败就用上一版文本，宁可多扫不可漏扫
+        # reason: 剥离（heredoc/注释/doc）失败就沿用上一版文本：宁可多扫不可漏扫，单步失败不中断整条归一化链
             continue
     return out
 
