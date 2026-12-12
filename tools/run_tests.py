@@ -11,6 +11,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def main():
     files = sorted(glob.glob(os.path.join(ROOT, "legacy", "*", "*.py")))
     print(f"tests: {len(files)}")
+    if not files:
+        # 空集合不得算成功：0 个用例的通过是"什么都没测"，按失败处理。
+        print("ERROR 没有找到任何回归脚本（legacy/*/*.py），按失败处理")
+        return 2
     passed = failed = 0
     for f in files:
         pkg = os.path.dirname(os.path.dirname(f))
