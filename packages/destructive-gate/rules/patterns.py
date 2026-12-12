@@ -67,7 +67,10 @@ import fcntl
 from pathlib import Path
 from datetime import datetime
 from typing import Any, Optional
-import yaml
+try:
+    import yaml  # optional: 无 PyYAML 时走随仓 patterns.json 镜像
+except ImportError:  # pragma: no cover - 干净环境分支
+    yaml = None
 
 logger = logging.getLogger(__name__)
 
