@@ -104,6 +104,7 @@ def _write_topic_snapshot(msg, session_id) -> None:
         finally:
             os.close(fd)
     except Exception as _e:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.debug("l0-safety-guard: 话题快照落盘失败: %s", _e)
 
 
@@ -116,6 +117,7 @@ def _read_topic_snapshot(session_id) -> str:
             with open(p, encoding="utf-8") as f:
                 out = f.read().strip()[:MAX_TOPIC_CHARS]
     except Exception as _e:  # pragma: no cover - 观测附加字段，缺失不影响主链
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.debug("l0-safety-guard: 话题快照读取失败: %s", _e)
     return out
 
@@ -355,6 +357,7 @@ def _media_gate(response_text: str) -> list:
                             f"（>{_MEDIA_CHECK_TIMEOUT}s，慢盘/大文件），本条 MEDIA 未校验")
             continue
         except Exception as e:                        # 出声，不再静默吞
+        # reason: 仅记录日志，不改变后续流程（旁路降级）
             logger.warning("l0-safety-guard: MEDIA Gate 校验异常 %s: %s", type(e).__name__, e)
             warnings.append(f"⚡ MEDIA Gate：`{os.path.basename(path)}` 校验异常"
                             f"（{type(e).__name__}），本条 MEDIA 未校验")
