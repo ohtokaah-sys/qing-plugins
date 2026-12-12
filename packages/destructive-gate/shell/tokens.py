@@ -15,7 +15,10 @@ import fcntl
 from pathlib import Path
 from datetime import datetime
 from typing import Any, Optional
-import yaml
+try:
+    import yaml  # optional: 零第三方依赖环境下由各调用点降级（patterns 走 fail-closed）
+except ImportError:  # pragma: no cover - 干净环境分支
+    yaml = None
 def _shlex_tokens(line: str) -> list:
     """按 shell 语义切 token。
 

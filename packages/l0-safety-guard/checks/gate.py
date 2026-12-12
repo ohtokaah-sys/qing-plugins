@@ -12,7 +12,10 @@ import json
 import os
 import re
 
-import yaml
+try:
+    import yaml  # optional: 零第三方依赖环境下由各调用点降级（patterns 走 fail-closed）
+except ImportError:  # pragma: no cover - 干净环境分支
+    yaml = None
 
 from ..paths.nas import _DELEG_MAP, _DELEG_PREFIX, _OUTPUT_DIR
 from ..paths.rules import _path_within, logger
