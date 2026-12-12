@@ -116,7 +116,7 @@ def _nas_read_only_source(seg) -> bool:
     if cmd == "rsync":
         # rsync 的 `-t` 是 preserve-times（无参），**不能**套 _split_target_dir。
         # 2026-11-18 附带发现（与 DB-2050 同族，改前就存在）：_NAS_WRITE_SIGNAL_RE 只列了
-        # `sync`、没有 `rsync` ⇒ `rsync -a /local/ /mnt/nas/dir/` **从来没被拦过**（漏拦）。
+        # `sync`、没有 `rsync` ⇒ `rsync -a /local/ $NAS_ROOT/dir/` **从来没被拦过**（漏拦）。
         # 信号集已补 `rsync`；dry-run 不写盘 ⇒ 直接判读，避免新增假红。
         if "--dry-run" in args or "-n" in args:
             return True
