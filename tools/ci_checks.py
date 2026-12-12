@@ -112,6 +112,15 @@ def repo_hygiene():
     return f"软链/备份物 0 违规（{len(tracked)} 个跟踪文件）"
 
 
+def _run(script):
+    """跑同仓脚本，最后一行回显作为检查结果，rc!=0 即 AssertionError。"""
+    r = subprocess.run([sys.executable, script], cwd=ROOT, capture_output=True, text=True)
+    out = (r.stdout or r.stderr).strip()
+    tail = out.splitlines()[-1] if out else ""
+    assert r.returncode == 0, script + " rc=%d: " % r.returncode + tail
+    return tail
+
+
 def scanner_alive():
     """植入一个假密钥，扫描器必须命中——保证规则不是空转。"""
     sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -136,6 +145,7 @@ check("repo_clean", repo_clean)
 check("scanner_alive", scanner_alive)
 check("declarations", declarations)
 check("repo_hygiene", repo_hygiene)
+check("except_reason", lambda: _run("tools/check_except_reason.py"))
 
 print(f"SUMMARY pass={len(runs) - len(fails)} fail={len(fails)} of {len(runs)} checks")
 sys.exit(1 if fails else 0)
