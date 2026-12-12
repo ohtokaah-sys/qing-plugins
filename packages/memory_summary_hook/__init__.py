@@ -3,7 +3,11 @@ v2: 新对话首轮用 通用文本模型 重新生成摘要（Pro 返回 reason
 后续轮次复用，不再依赖每日 cron。
 v3: 注入前威胁扫描（§14/§7B 合规）+ 压缩版标注（提示 Agent 查完整 MEMORY.md）。
 """
-import logging, os, json, time, urllib.request, re, yaml
+import logging, os, json, time, urllib.request, re
+try:
+    import yaml  # optional
+except ImportError:  # pragma: no cover
+    yaml = None
 from datetime import datetime
 logger = logging.getLogger(__name__)
 
