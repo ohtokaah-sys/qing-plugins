@@ -1,0 +1,23 @@
+{
+ "package": "system_prompt_stability",
+ "recorded_at": "2026-12-13",
+ "runner": "tests/golden/run_matrix.py",
+ "note": "synthetic inputs only; golden freezes behaviour, correctness is covered elsewhere",
+ "cases": [
+  {
+   "id": "SP1_path_a",
+   "fn": "_baseline_path",
+   "file": "tools/golden/system_prompt_stability/cases/SP1_path_a.json"
+  },
+  {
+   "id": "SP2_path_b",
+   "fn": "_baseline_path",
+   "file": "tools/golden/system_prompt_stability/cases/SP2_path_b.json"
+  },
+  {
+   "id": "SP3_event_log",
+   "fn": "_event_log_path",
+   "file": "tools/golden/system_prompt_stability/cases/SP3_event_log.json"
+  }
+ ]
+}
