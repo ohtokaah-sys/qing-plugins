@@ -491,6 +491,7 @@ def _pop_pending_alert(session_id: str) -> dict | None:
             os.remove(path)
             return data
         except Exception:
+        # reason: 读/删 pending 文件失败时按「本会话无待注入」处理：后续 return 的是原响应，裁决不变，只是少一条提示
             pass
     return None
 
@@ -594,6 +595,7 @@ def _verify_conclusions(response_text, session_id=None, model=None, platform=Non
                 logger.info(f"conclusion-anchor: injecting pending ⚡ for session {session_id}")
                 return response_text + "\n\n---\n" + alert
     except Exception:
+    # reason: 注入提示失败时把原响应原样返回：用户看到的是未加提示的回复，比丢回复安全；调用方另有 hook 级兜底日志
         pass
 
     try:

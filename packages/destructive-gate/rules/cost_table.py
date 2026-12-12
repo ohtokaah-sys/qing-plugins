@@ -103,6 +103,7 @@ def _cost_say(msg: str) -> None:
     try:
         sys.stderr.write(msg.rstrip() + "\n")
     except Exception:
+    # reason: 写 stderr 失败（下游管道已关闭/SIGPIPE）与本次判定无关：成本表已算完，输出失败不改变裁决
         pass
 
 
@@ -137,6 +138,7 @@ def _cost_policy() -> dict:
         if lib is not None and lib.global_switch_off():
             pol["mode"] = "off"
     except Exception:
+    # reason: 读全局开关失败时保持收费判定（不改 mode=off）：默认按更严的方向走，宁可多拦一次成本提示
         pass
     return pol
 

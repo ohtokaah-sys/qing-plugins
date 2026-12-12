@@ -286,6 +286,7 @@ def _cost_gate_check_inner(tool_name: str, args: Any, session_id: str, turn_id: 
                 lib.alert(_COST_GATE, _COST_RULE,
                           f"当日拦截已达上限 {n_today}/{limit}；最近一次：{block_reason} / {marker}")
             except Exception:
+            # reason: 发「当日拦截已达上限」告警失败不得连带阻断后续判断：告警是旁路，拦截判定已在上一步完成
                 pass
     except Exception as exc:
         _cost_say(f"[COST-001] 熔断计数不可得：{type(exc).__name__}: {exc}")
