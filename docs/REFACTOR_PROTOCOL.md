@@ -75,7 +75,7 @@ AI 参与后风险放大：模型倾向于「顺手优化」，一次整文件�
 | # | 条件 | 验证方式 | 谁 |
 |---|---|---|---|
 | R1 | 蓝图已批准（含模块职责 / 接口签名 / 依赖方向 / 切片清单 / 批准人+日期+sha） | `python3 tools/refactor_admission.py --blueprint docs/refactor/<pkg>/BLUEPRINT.md --root .` → `ADMISSION-OK` | 机器 |
-| R2 | golden 矩阵基线已建（≥3 例，sha 记账，全部当前实现跑绿） | 同上（A6）+ `make golden` | 机器 |
+| R2 | golden 矩阵基线已建（≥3 例，sha 记账，全部当前实现跑绿） | 同上（A6）+ `tools/golden/<pkg>/manifest.json` 逐例 sha 比对。**本仓 Makefile 没有 `golden` target，别写 `make golden`** | 机器 |
 | R3 | 每切片验证脚本在（`tools/verify_slice.py`，`--help` rc=0，且能在未改动的现状上跑绿） | 同上（A7）+ 人工跑一次 | 机器+人 |
 | R4 | 切片跨度合理（单片 ≤400 源行；切片起点在顶层边界） | 同上（A3/A4） | 机器 |
 | R5 | 回滚点：拆前打 tag / 保留 `legacy/` 原文件；PR 描述写「回滚命令」 | 人工看 PR | 人 |
