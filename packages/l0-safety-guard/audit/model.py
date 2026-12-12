@@ -341,6 +341,7 @@ def _call_scan_model(user_msg, model, timeout, system_prompt=None, response_fiel
     except requests.Timeout:
         return None
     except Exception:
+    # reason: 调用失败返回显式 {error: call_failed}：上层按错误呈现，不当成空态
         return {"error": "call_failed"}
 
 

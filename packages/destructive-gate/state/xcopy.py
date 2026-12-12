@@ -275,6 +275,7 @@ def _xcopy_search(target: str, roots: list, is_ok=None):
                                 f"该根内有无副本 = 无法判定")
                 continue
             except Exception as e:   # OSError/ValueError/UnicodeEncodeError… 一律记「判不了」
+            # reason: find 起不来记入 failures：最终计入失败清单影响退出码，属出声
                 failures.append(f"{root}: find 起不来（{type(e).__name__}）")
                 continue
             err = (r.stderr or '').strip()

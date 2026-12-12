@@ -94,6 +94,7 @@ def _call_flash(system_prompt: str, user_content: str, timeout: int = VERIFY_TIM
     except requests.Timeout:
         return {"error": "timeout"}
     except Exception as e:
+    # reason: 超时/异常统一转成显式 {error:...} 返回：调用方按失败处理，不是放行
         return {"error": str(e)}
 
 
