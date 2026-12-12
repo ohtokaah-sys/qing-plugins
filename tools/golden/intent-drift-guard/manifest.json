@@ -1,0 +1,23 @@
+{
+ "package": "intent-drift-guard",
+ "recorded_at": "2026-12-13",
+ "runner": "tests/golden/run_matrix.py",
+ "note": "synthetic inputs only; golden freezes behaviour, correctness is covered elsewhere",
+ "cases": [
+  {
+   "id": "ID1_marked",
+   "fn": "_is_system_msg",
+   "file": "tools/golden/intent-drift-guard/cases/ID1_marked.json"
+  },
+  {
+   "id": "ID2_anchor",
+   "fn": "_task_anchor",
+   "file": "tools/golden/intent-drift-guard/cases/ID2_anchor.json"
+  },
+  {
+   "id": "ID3_plain",
+   "fn": "_is_system_msg",
+   "file": "tools/golden/intent-drift-guard/cases/ID3_plain.json"
+  }
+ ]
+}
