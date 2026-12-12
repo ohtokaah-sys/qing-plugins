@@ -182,6 +182,139 @@ def _cost_ts_epoch(val) -> float:
         return time.time()
 
 
+def _authz_file(pol: dict, session_id: str, profile: str) -> Path:
+    """定位 C7a 回合账本文件路径（不含权限判断）。"""
+    base = str(pol.get("authz_dir") or "").strip()
+    root = Path(os.path.expanduser(base)) if base else (_cost_home() / "state" / "authz")
+    return root / profile / f"{session_id}.json"
+
+
+def _authz_rows(f: Path) -> tuple[list, int]:
+    """读账本，返回 (有效行, 坏行数)。单行损坏只计数，不中断整表。"""
+    rows, bad = [], 0
+    with open(f, "r", encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rows.append(json.loads(line))
+            except Exception:
+                # reason: 单行 JSON 损坏只计 bad 继续读：坏行计数由上层汇总展示，不中断整表
+                bad += 1
+    return rows, bad
+
+
+def _authz_scope(row: dict) -> str:
+    raw = row.get("scope")
+    if isinstance(raw, (list, tuple, set)):
+        return " ".join(str(s) for s in raw).upper()
+    return str(raw or "").upper()
+
+
+def _authz_denied(row: dict) -> str:
+    raw = row.get("denied_classes")
+    if isinstance(raw, (list, tuple, set)):
+        return " ".join(str(s) for s in raw).upper()
+    return str(raw or "").upper()
+
+
+def _authz_gate1(row: dict):
+    """第一段门：来源/开关/scope/verdict。不通过返回 out 更新字典。"""
+    msg_kind = str(row.get("msg_kind") or "").lower()
+    if msg_kind != "human":
+        return {"why": "authz_source_not_human",
+                "detail": f"msg_kind={msg_kind or '空'}"
+                          + (f" / prefilter={str(row.get('prefilter_reason') or '')[:40]}"
+                             if row.get("prefilter_reason") else "")}
+    if row.get("enabled") is False:
+        return {"why": "authz_disabled", "detail": "enabled=false"}
+    scope, denied = _authz_scope(row), _authz_denied(row)
+    if "SPEND" in denied:
+        return {"why": "authz_no_spend_scope", "detail": f"denied_classes={denied[:60]}"}
+    if "SPEND" not in scope:
+        return {"why": "authz_no_spend_scope", "detail": f"scope={scope or '空'}"}
+    verdict = str(row.get("verdict") or "").upper()
+    if verdict != "GRANT":
+        return {"why": f"authz_verdict_{verdict.lower() or 'empty'}",
+                "detail": f"verdict={verdict or '空'}"}
+    return None
+
+
+def _authz_span_ok(span: str, max_chars: int) -> bool:
+    """证据引用必须是「人话里的授权/额度」：不空、不超长、含额度词与金额/数字。"""
+    if not span or len(span) > max_chars:
+        return False
+    if not re.search(r"(授权|预算|上限|额度)", span):
+        return False
+    return bool(re.search(r"(¥|￥|\d|不设)", span))
+
+
+def _authz_versions(row: dict, pol: dict) -> tuple[int, int]:
+    """返回 (账本 schema 版本, 要求的最低版本)；解析失败按 0 处理（不因坏字段改判）。"""
+    try:
+        ver = int(row.get("version") or 0)
+    except (TypeError, ValueError):
+        ver = 0
+    return ver, int(pol.get("authz_min_version") or 4)
+
+
+def _authz_gate2(row: dict, pol: dict):
+    """第二段门：置信度/证据引用/写入者/schema 版本。返回 (拒绝字典, conf) 或 (None, conf)。"""
+    try:
+        conf = float(row.get("confidence") or 0.0)
+    except (TypeError, ValueError):
+        conf = 0.0
+    min_conf = float(pol.get("authz_min_confidence") or 0.8)
+    if conf < min_conf:
+        return {"why": "authz_low_confidence",
+                "detail": f"confidence={conf:.2f} < {min_conf:.2f}"}, conf
+    span = str(row.get("evidence_span") or "").strip()
+    if not _authz_span_ok(span, int(pol.get("authz_max_evidence_chars") or 120)):
+        return {"why": "authz_evidence_not_human_quote",
+                "detail": f"evidence={span[:40] or '空'}"}, conf
+    writer = str(row.get("writer") or "").strip().lower()
+    if writer and writer != "hook":
+        return {"why": "authz_source_not_human", "detail": f"writer={writer}"}, conf
+    ver, min_ver = _authz_versions(row, pol)
+    if ver and ver < min_ver:
+        return {"why": "authz_schema_old", "detail": f"version={ver} < {min_ver}"}, conf
+    return None, conf
+
+
+def _authz_gate3(row: dict, pol: dict):
+    """第三段门：时间新鲜度。返回 (拒绝字典, None) 或 (None, ceiling)。"""
+    ts = _cost_ts_epoch(row.get("ts"))
+    age = (time.time() - ts) if ts else 0.0
+    max_age = float(pol.get("authz_max_age_seconds") or 7200)
+    if not ts or age > max_age:
+        return ({"why": "authz_stale",
+                 "detail": f"ts={row.get('ts')} age={age / 60:.0f}min > {max_age / 60:.0f}min"}, None)
+    ceiling = row.get("ceiling")
+    try:
+        ceiling = float(ceiling) if ceiling is not None else None
+    except (TypeError, ValueError):
+        ceiling = None
+    return None, ceiling
+
+
+def _authz_reject(row: dict, pol: dict):
+    """三段门串联。返回 (拒绝时的 out 更新字典, None) 或 (None, 通过时的 (conf, ceiling, no_limit))。
+
+    拆自原 111 行单体函数（CCN 50）：判据顺序、文案、短路顺序逐字不变。
+    """
+    r1 = _authz_gate1(row)
+    if r1:
+        return r1, None
+    r2, conf = _authz_gate2(row, pol)
+    if r2:
+        return r2, None
+    r3, ceiling = _authz_gate3(row, pol)
+    if r3:
+        return r3, None
+    return None, (conf, ceiling, bool(row.get("no_limit")))
+
+
 def _cost_authz(pol: dict, session_id: str, profile: str) -> dict:
     """读 C7a 回合账本，判「本回合是否有 SPEND 授权」。fail-closed。"""
     out = {"granted": False, "why": "authz_unavailable", "detail": "", "ceiling": None,
@@ -189,9 +322,7 @@ def _cost_authz(pol: dict, session_id: str, profile: str) -> dict:
     if not session_id:
         out["detail"] = "无 session_id ⇒ 定位不到回合账本"
         return out
-    base = str(pol.get("authz_dir") or "").strip()
-    root = Path(os.path.expanduser(base)) if base else (_cost_home() / "state" / "authz")
-    f = root / profile / f"{session_id}.json"
+    f = _authz_file(pol, session_id, profile)
     try:
         if not f.is_file():
             out["detail"] = f"{f} 不存在"
@@ -199,17 +330,7 @@ def _cost_authz(pol: dict, session_id: str, profile: str) -> dict:
         if f.stat().st_size > 2 * 1024 * 1024:
             out.update(why="authz_unparseable", detail=f"{f} 超过 2MB（异常大小）")
             return out
-        rows, bad = [], 0
-        with open(f, "r", encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    rows.append(json.loads(line))
-                except Exception:
-                # reason: 单行 JSON 损坏只计 bad 继续读：坏行计数由上层汇总展示，不中断整表
-                    bad += 1
+        rows, bad = _authz_rows(f)
         if not rows:
             out.update(why="authz_unparseable", detail=f"{f} 无有效行（坏行 {bad}）")
             return out
@@ -217,79 +338,15 @@ def _cost_authz(pol: dict, session_id: str, profile: str) -> dict:
         out["row"] = row
         if bad:
             out["detail"] = f"坏行 {bad}（已跳过）"
-        msg_kind = str(row.get("msg_kind") or "").lower()
-        if msg_kind != "human":
-            out.update(why="authz_source_not_human",
-                       detail=f"msg_kind={msg_kind or '空'}"
-                              + (f" / prefilter={str(row.get('prefilter_reason') or '')[:40]}"
-                                 if row.get("prefilter_reason") else ""))
+        reject, passed = _authz_reject(row, pol)
+        if reject:
+            out.update(reject)
             return out
-        if row.get("enabled") is False:
-            out.update(why="authz_disabled", detail="enabled=false")
-            return out
-        scope_raw = row.get("scope")
-        if isinstance(scope_raw, (list, tuple, set)):
-            scope = " ".join(str(s) for s in scope_raw).upper()
-        else:
-            scope = str(scope_raw or "").upper()
-        denied_raw = row.get("denied_classes")
-        denied = (" ".join(str(s) for s in denied_raw).upper()
-                  if isinstance(denied_raw, (list, tuple, set)) else str(denied_raw or "").upper())
-        if "SPEND" in denied:
-            out.update(why="authz_no_spend_scope", detail=f"denied_classes={denied[:60]}")
-            return out
-        if "SPEND" not in scope:
-            out.update(why="authz_no_spend_scope", detail=f"scope={scope or '空'}")
-            return out
-        verdict = str(row.get("verdict") or "").upper()
-        if verdict != "GRANT":
-            out.update(why=f"authz_verdict_{verdict.lower() or 'empty'}",
-                       detail=f"verdict={verdict or '空'}")
-            return out
-        try:
-            conf = float(row.get("confidence") or 0.0)
-        except (TypeError, ValueError):
-            conf = 0.0
-        min_conf = float(pol.get("authz_min_confidence") or 0.8)
-        if conf < min_conf:
-            out.update(why="authz_low_confidence",
-                       detail=f"confidence={conf:.2f} < {min_conf:.2f}")
-            return out
-        span = str(row.get("evidence_span") or "").strip()
-        if (not span or len(span) > int(pol.get("authz_max_evidence_chars") or 120)
-                or not re.search(r"(授权|预算|上限|额度)", span)
-                or not re.search(r"(¥|￥|\d|不设)", span)):
-            out.update(why="authz_evidence_not_human_quote",
-                       detail=f"evidence={span[:40] or '空'}")
-            return out
-        writer = str(row.get("writer") or "").strip().lower()
-        if writer and writer != "hook":
-            out.update(why="authz_source_not_human", detail=f"writer={writer}")
-            return out
-        try:
-            ver = int(row.get("version") or 0)
-        except (TypeError, ValueError):
-            ver = 0
-        min_ver = int(pol.get("authz_min_version") or 4)
-        if ver and ver < min_ver:
-            out.update(why="authz_schema_old", detail=f"version={ver} < {min_ver}")
-            return out
-        ts = _cost_ts_epoch(row.get("ts"))
-        age = (time.time() - ts) if ts else 0.0
-        max_age = float(pol.get("authz_max_age_seconds") or 7200)
-        if not ts or age > max_age:
-            out.update(why="authz_stale",
-                       detail=f"ts={row.get('ts')} age={age / 60:.0f}min > {max_age / 60:.0f}min")
-            return out
-        ceiling = row.get("ceiling")
-        try:
-            ceiling = float(ceiling) if ceiling is not None else None
-        except (TypeError, ValueError):
-            ceiling = None
+        conf, ceiling, no_limit = passed
         out.update(granted=True, why="ok", ceiling=ceiling,
-                   no_limit=bool(row.get("no_limit")), confidence=conf)
+                   no_limit=no_limit, confidence=conf)
         return out
     except Exception as exc:
-    # reason: authz 结果解析失败打 authz_unparseable 标记继续：降级标注而非当成已通过
+        # reason: authz 结果解析失败打 authz_unparseable 标记继续：降级标注而非当成已通过
         out.update(why="authz_unparseable", detail=f"{type(exc).__name__}: {exc}")
         return out
