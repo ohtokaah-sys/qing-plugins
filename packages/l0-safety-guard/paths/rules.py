@@ -88,6 +88,7 @@ def _load_l0_hosts() -> dict:
         logger.error("l0-safety-guard: 找不到 %s → 无主机被放行（fail-closed）", _L0_HOSTS_FILE)
         return empty
     except Exception as exc:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.error("l0-safety-guard: 读取 %s 失败(%s) → 无主机被放行（fail-closed）", _L0_HOSTS_FILE, exc)
         return empty
     if not isinstance(data, dict):

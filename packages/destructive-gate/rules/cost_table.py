@@ -128,6 +128,7 @@ def _cost_policy() -> dict:
             raw = full.get("cost") or {}
             gate_cfg = (full.get("gates") or {}).get(_COST_GATE) or {}
         except Exception as exc:
+        # reason: 仅记录日志，不改变后续流程（旁路降级）
             _cost_say(f"[COST-001] 读 policy 失败（用默认值）：{type(exc).__name__}: {exc}")
     for k, v in raw.items():
         if v is not None:
@@ -195,6 +196,7 @@ def _cost_price_table(pol: dict) -> dict:
         try:
             tbl = cl.load_table(path)
         except BaseException as exc:   # load_table 用 SystemExit 报错
+        # reason: 仅记录日志，不改变后续流程（旁路降级）
             _cost_say(f"[COST-001] 价目表读取失败（{path}）：{exc}")
             tbl = None
     if tbl is None:
@@ -212,6 +214,7 @@ def _cost_pricer(pol: dict):
     try:
         return cl.Pricer(tbl), tbl
     except Exception as exc:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         _cost_say(f"[COST-001] Pricer 构造失败：{type(exc).__name__}: {exc}")
         return None, {}
 

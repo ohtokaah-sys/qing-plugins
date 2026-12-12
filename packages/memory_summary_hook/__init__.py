@@ -49,6 +49,7 @@ def _apply_constraint_guard(summary):
             data = yaml.safe_load(_cf)
         constraints = data.get('constraints', [])
     except Exception:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("memory-summary-hook: YAML parse failed, guard skipped")
         return summary  # 降级——不阻塞注入
     
@@ -143,6 +144,7 @@ def _regenerate_summary():
                          _r.returncode, (_r.stderr or "")[-200:])
             return False
         except Exception as _ce:
+        # reason: 仅记录日志，不改变后续流程（旁路降级）
             logger.error("memory-summary-hook: composer 调用异常 ⇒ 不写 5K：%s", _ce)
             return False
 
@@ -178,6 +180,7 @@ def _regenerate_summary():
                 memory_text = "\n§\n".join(_kept)
                 logger.info(f"memory-summary-hook: filtered {len(_sections)-len(_kept)} superseded/planned entries")
     except Exception as _e:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning(f"memory-summary-hook: supersedes filter failed (fallback to full text): {_e}")
     
     with open(LLM_KEY_FILE, encoding="utf-8") as _kf:
@@ -256,6 +259,7 @@ MEMORY.md 原文：
                 logger.error(f"memory-summary-hook: 拒绝落盘 —— {_why}")
                 return False
         except Exception as _ge:
+        # reason: 仅记录日志，不改变后续流程（旁路降级）
             logger.error(f"memory-summary-hook: 闸门不可用（{_ge}）⇒ 拒绝落盘（fail-closed）")
             return False
         
@@ -269,6 +273,7 @@ MEMORY.md 原文：
 
         return True
     except Exception as e:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning(f"memory-summary-hook: regeneration failed: {e}")
         return False
 
@@ -309,6 +314,7 @@ def _recompose_index(limit: int = 22000) -> bool:
         logger.info("memory-summary-hook: compose OK (limit=%sc)", limit)
         return True
     except Exception as _ce:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.error("memory-summary-hook: compose 异常，索引保持原样：%s", _ce)
         return False
 
@@ -364,6 +370,7 @@ def _inject_summary(**kwargs):
         try:
             _blk = _r5_query_block(kwargs)
         except Exception as _re:  # 检索异常 ⇒ 降级到静态块（白名单已在 system prompt）
+        # reason: 仅记录日志，不改变后续流程（旁路降级）
             logger.warning("memory-summary-hook: R5 检索异常，降级静态块：%s", _re)
         return {"context": _blk} if _blk else {}
 
@@ -381,6 +388,7 @@ def _inject_summary(**kwargs):
             logger.info("memory-summary-hook: v3 索引制生效（注入由 composer 合成），本 hook 跳过重生成与注入")
             return
     except Exception as _e:  # 门禁自身故障 ⇒ 按老路径走（不阻断），但要出声
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning(f"memory-summary-hook: v3 门判定失败，回落老路径：{_e}")
 
     is_first = kwargs.get("is_first_turn", False)
