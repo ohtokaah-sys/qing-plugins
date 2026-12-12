@@ -98,15 +98,16 @@ make test          # 回归层：执行 legacy/*/*.py 全部脚本，任一非�
 `tools/run_tests.py` 递归执行 `legacy/` 下的**回归脚本**，测试形态是脚本 + fixture + 期望输出，
 不需要 mock 框架；涉及模型的用例在未配置环境变量时跳过。
 
-干净 clone 的实测基线（2026-12-12，`make test`）：`tests: 9`，`SUMMARY pass=6 fail=3`，退出码 1。
+干净 clone 的实测基线（2026-12-12，`make test`）：`tests: 9`，`SUMMARY pass=6 fail=3`，`make` 退出码 **2**。
 失败项：`legacy_v7_intent_matrix.py`（缺 `dg_v7` 模块）、`legacy_wrapper_norm_20261112.py`
 （`time -p` / `sudo --user root` 等命令包装器未归一化）、`legacy_ephemeral_batch_20261114.py`
 （批量去重与子进程计数不符）。**修完之前不宣称「测试全绿」。**
 
 ## 从旧仓库迁移
 
-这 9 个插件原先各自一个仓库，现已合并到本仓库 `packages/` 下。旧仓保留为只读归档，映射见下表；
-其中 `hermes-plugin-system-prompt-stability` 的旧仓已删除，仅本仓保留。
+这 9 个插件原先各自一个仓库，现已合并到本仓库 `packages/` 下。原仓已设为**私有**（其中
+`hermes-plugin-system-prompt-stability` 已删除），匿名访问一律 404，不再对外可访问；历史只能从
+本仓库读取。
 
 | 旧仓 | 新位置 |
 |:--|:--|
