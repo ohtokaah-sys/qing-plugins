@@ -60,11 +60,15 @@ def main():
         if not cond:
             fails.append(name)
 
-    real_subprocess = m.subprocess
+    real_subprocess = m.subprocess  # 仅用于还原参考
+    # 2026-12-13 修：_s2d_prefetch_exempt 已挪进 state/s2d.py，它用的是**自己模块里的** subprocess 与
+    # _EPH_STATE。原来只 patch 包级 m.subprocess ⇒ 函数根本不走假 subprocess，calls 一直是空列表
+    # （四条断言全红）。改为打在实现函数的 globals 上，spy 装在它真正读取的地方。
+    _g = m._s2d_prefetch_exempt.__globals__
 
     def reset():
-        m._EPH_STATE["cache"].clear()
-        m._EPH_STATE["batch_failed"] = False
+        _g["_EPH_STATE"]["cache"].clear()
+        _g["_EPH_STATE"]["batch_failed"] = False
 
     # ── 1) 批量协议：N 路径 1 次进程，结果按入参顺序落缓存 ──
     calls = []
@@ -78,11 +82,11 @@ def main():
                      "S2D-EPHEMERAL-MANY end\n")
 
     reset()
-    m.subprocess = _SpySubprocess(fake_run)
+    _g["subprocess"] = _SpySubprocess(fake_run)
     try:
         m._s2d_prefetch_exempt(["/a", "/b", "/c", "/b"])  # 重复项应被去重
     finally:
-        m.subprocess = real_subprocess
+        _g["subprocess"] = real_subprocess
     check("批量判据只起 1 次子进程", len(calls) == 1, f"calls={calls}")
     check("批量判据用的是 is-ephemeral-many",
           bool(calls) and "is-ephemeral-many" in calls[0], f"argv={calls[0] if calls else None}")
@@ -97,11 +101,11 @@ def main():
         calls2.append(argv)
         raise AssertionError(f"不应再起子进程: {argv}")
 
-    m.subprocess = _SpySubprocess(boom_run)
+    _g["subprocess"] = _SpySubprocess(boom_run)
     try:
         got = [m._s2d_exempt("/a"), m._s2d_exempt("/b"), m._s2d_exempt("/c")]
     finally:
-        m.subprocess = real_subprocess
+        _g["subprocess"] = real_subprocess
     check("缓存命中：豁免/不豁免判定与批量结果一致", got == [True, False, True], f"got={got}")
     check("缓存命中时零子进程", not calls2, f"calls={calls2}")
 
@@ -113,12 +117,12 @@ def main():
         raise subprocess.TimeoutExpired(cmd=argv, timeout=m._S2D_EPH_BATCH_TIMEOUT)
 
     reset()
-    m.subprocess = _SpySubprocess(timeout_run)
+    _g["subprocess"] = _SpySubprocess(timeout_run)
     try:
         m._s2d_prefetch_exempt(["/x", "/y", "/z"])
         verdicts = [m._s2d_exempt("/x"), m._s2d_exempt("/y"), m._s2d_exempt("/z")]
     finally:
-        m.subprocess = real_subprocess
+        _g["subprocess"] = real_subprocess
     check("批量超时后不豁免（fail-closed）", verdicts == [False, False, False], f"verdicts={verdicts}")
     check("批量超时后不再逐个补跑（子进程总数仍为 1）", len(calls3) == 1, f"calls={calls3}")
     check("batch_failed 已置位", m._EPH_STATE.get("batch_failed") is True)
@@ -133,13 +137,13 @@ def main():
         return _Done("", returncode=0)
 
     reset()
-    m.subprocess = _SpySubprocess(single_run)
+    _g["subprocess"] = _SpySubprocess(single_run)
     try:
         m._s2d_prefetch_exempt(["/solo"])
         no_proc = len(calls4)
         solo = m._s2d_exempt("/solo")
     finally:
-        m.subprocess = real_subprocess
+        _g["subprocess"] = real_subprocess
     check("单路径预取不起进程", no_proc == 0, f"calls={calls4}")
     check("单路径走原单次判定（is-ephemeral，1 次）",
           len(calls4) == 1 and "is-ephemeral" in calls4[0], f"calls={calls4}")
