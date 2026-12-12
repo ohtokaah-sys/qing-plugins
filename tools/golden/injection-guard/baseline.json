@@ -1,21 +1,13 @@
 [
  {
-  "fn": "_run_l1_scan",
-  "id": "IG1_positive",
-  "out": {
-   "reason": "L1 扫描器退出码 2: <HOME>/.hermes/installs/82b460f70df9901e/environments/dcea8415d5ba4ac5b26362fde1787235/venv/bin/python3: can't open file '<TMP>/hermes_home/scripts/scan_inject",
-   "risk": "error",
-   "type": "ERROR"
-  }
+  "fn": "_strip_fence",
+  "id": "IG1_strip_fence",
+  "out": "hello"
  },
  {
-  "fn": "_run_l1_scan",
-  "id": "IG2_clean",
-  "out": {
-   "reason": "L1 扫描器退出码 2: <HOME>/.hermes/installs/82b460f70df9901e/environments/dcea8415d5ba4ac5b26362fde1787235/venv/bin/python3: can't open file '<TMP>/hermes_home/scripts/scan_inject",
-   "risk": "error",
-   "type": "ERROR"
-  }
+  "fn": "_l1_findings_text",
+  "id": "IG2_l1_text",
+  "out": ""
  },
  {
   "fn": "_parse_l2_verdict",
