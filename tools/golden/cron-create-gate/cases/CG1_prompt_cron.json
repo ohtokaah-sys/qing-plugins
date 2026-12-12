@@ -1,0 +1,10 @@
+{
+ "id": "CG1_prompt_cron",
+ "fn": "should_advise",
+ "args": [
+  "cronjob_create",
+  {
+   "prompt": "每天 9 点提醒我喝水"
+  }
+ ]
+}

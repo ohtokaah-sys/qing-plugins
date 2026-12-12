@@ -1,0 +1,17 @@
+[
+ {
+  "fn": "should_advise",
+  "id": "CG1_write_prompt",
+  "out": "prompt 含写盘动作，但既没有 `script` 也没有 `monitor`：产出无人核对。建议配 `script`（跑前校验脚本）或另建一条 no_agent 独立验证 job。"
+ },
+ {
+  "fn": "should_advise",
+  "id": "CG2_no_agent",
+  "out": null
+ },
+ {
+  "fn": "should_advise",
+  "id": "CG3_deliver",
+  "out": "这条 LLM cron 既没有 `script` 也没有 `monitor`，也没有另立验证 job：跑完成功与否只能靠它的自述。建议加 `monitor` 或配 no_agent 验证 job。 这是一条**会主动推送**的 job（deliver=telegram）。按 ADR-20261102 决策三，头 3 天算观察期：先只记录、不据此判断成败；观察期名单每天由 attention_budget.py 的 observe_period_jobs 字段机械列出，不靠人记。"
+ }
+]
