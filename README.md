@@ -131,3 +131,6 @@ make test          # 回归层：执行 legacy/*/*.py 全部脚本，任一非�
 ## 许可
 
 见 `LICENSE-TODO.md`（尚未选型）。
+
+每个包另有合成冒烟测试：`packages/<包名>/tests/test_smoke.py`（stdlib-only、无网络、不读生产状态），
+由 `make pkgtest` 统一执行。
