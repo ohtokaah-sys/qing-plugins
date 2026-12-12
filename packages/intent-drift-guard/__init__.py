@@ -221,4 +221,5 @@ def _detect_drift(**kwargs):
             )
         }
     except Exception:
+    # reason: 构造提醒失败返回 None＝本次不放提醒：提醒是加法（少一条提示），不改变任何拦截/放行裁决
         return None
