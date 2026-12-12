@@ -54,6 +54,7 @@ def _atrm_s2d_block(scan_text: str) -> Optional[str]:
                 )
         return None
     except Exception:  # noqa: BLE001 —— 见 docstring：本规则内部异常 → 放行
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("destructive-gate: atrm-s2d guard internal error, fail-open", exc_info=True)
         return None
 

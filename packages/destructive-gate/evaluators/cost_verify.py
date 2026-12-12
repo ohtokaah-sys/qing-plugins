@@ -291,6 +291,7 @@ def _cost_gate_check_inner(tool_name: str, args: Any, session_id: str, turn_id: 
             # reason: 发「当日拦截已达上限」告警失败不得连带阻断后续判断：告警是旁路，拦截判定已在上一步完成
                 pass
     except Exception as exc:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         _cost_say(f"[COST-001] 熔断计数不可得：{type(exc).__name__}: {exc}")
 
     verdict = "shadow_block" if mode == "shadow" else "block"
@@ -326,6 +327,7 @@ def _cost_record(lib, mode: str, verdict: str, reason: str, marker: str, cls: st
                        reason_code=f"{reason}|{marker[:40]}|{cls}"[:120], target=target,
                        session=session_id, turn=turn_id, profile=profile)
     except Exception as exc:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         _cost_say(f"[COST-001] 台账写入失败：{type(exc).__name__}: {exc}")
 
 
@@ -340,5 +342,6 @@ def cost_gate_check(tool_name: str = "", args: Any = None, **kwargs: Any) -> Opt
         turn_id = str(kwargs.get("turn_id") or kwargs.get("turn") or "")
         return _cost_gate_check_inner(tool_name, args, session_id, turn_id)
     except Exception as exc:
+    # reason: 已知 fail-open（见 KNOWN_LIMITS）：COST-001 规则自身异常时本次放行，避免计价故障误伤用户；已出告警日志，列为待修
         _cost_say(f"[COST-001] 规则自身异常（本次放行，需修）：{type(exc).__name__}: {exc}")
         return None
