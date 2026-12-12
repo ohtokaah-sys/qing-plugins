@@ -268,6 +268,7 @@ def _at_job_alive(at_id) -> bool:
                 return True
         return False
     except Exception:
+    # reason: 查 at 任务失败按「无该任务」处理：调用方据此判回退点是否存在，假阴性只会让门禁更谨慎（宁可要求重建快照）
         return False
 
 
