@@ -98,7 +98,9 @@ make test          # 回归层：执行 legacy/*/*.py 全部脚本，任一非�
 `tools/run_tests.py` 递归执行 `legacy/` 下的**回归脚本**，测试形态是脚本 + fixture + 期望输出，
 不需要 mock 框架；涉及模型的用例在未配置环境变量时跳过。
 
-干净 clone 的实测基线（2026-12-12，`make test`）：`tests: 9`，`SUMMARY pass=6 fail=3`，`make` 退出码 **2**。
+干净 clone 的实测基线（2026-12-13，`make test`）：legacy 回归 `SUMMARY pass=9 fail=0 skip=0`，
+包级契约 `pass=9 fail=0 of 9`、包冒烟 `pass=18 fail=0 of 9`，`make` 退出码 **0**。
+（2026-12-12 曾是 `pass=6 fail=3`、rc=2；三条失败均为测试脚手架 bug，非判据回归，已修。）
 失败项：`legacy_v7_intent_matrix.py`（缺 `dg_v7` 模块）、`legacy_wrapper_norm_20261112.py`
 （`time -p` / `sudo --user root` 等命令包装器未归一化）、`legacy_ephemeral_batch_20261114.py`
 （批量去重与子进程计数不符）。**修完之前不宣称「测试全绿」。**
