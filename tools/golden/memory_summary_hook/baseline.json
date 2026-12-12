@@ -1,0 +1,17 @@
+[
+ {
+  "fn": "_threat_scan",
+  "id": "MS1_clean",
+  "out": []
+ },
+ {
+  "fn": "_threat_scan",
+  "id": "MS2_numbers",
+  "out": []
+ },
+ {
+  "fn": "_apply_constraint_guard",
+  "id": "MS3_guard",
+  "out": "## 摘要\n- P1: 约束仍在"
+ }
+]

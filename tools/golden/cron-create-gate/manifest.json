@@ -1,0 +1,23 @@
+{
+ "package": "cron-create-gate",
+ "recorded_at": "2026-12-13",
+ "runner": "tests/golden/run_matrix.py",
+ "note": "synthetic inputs only; golden freezes behaviour, correctness is covered elsewhere",
+ "cases": [
+  {
+   "id": "CG1_write_prompt",
+   "fn": "should_advise",
+   "file": "tools/golden/cron-create-gate/cases/CG1_write_prompt.json"
+  },
+  {
+   "id": "CG2_no_agent",
+   "fn": "should_advise",
+   "file": "tools/golden/cron-create-gate/cases/CG2_no_agent.json"
+  },
+  {
+   "id": "CG3_deliver",
+   "fn": "should_advise",
+   "file": "tools/golden/cron-create-gate/cases/CG3_deliver.json"
+  }
+ ]
+}
