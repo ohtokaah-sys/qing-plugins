@@ -3,8 +3,9 @@ import importlib.util, re as _re
 import os as _os
 _HERE = _os.path.dirname(_os.path.abspath(__file__))
 _PLUGIN = _os.path.join(_os.path.dirname(_os.path.dirname(_HERE)), 'packages', 'destructive-gate', '__init__.py')
-spec = importlib.util.spec_from_file_location('dg_v7', _PLUGIN)
-m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+spec = importlib.util.spec_from_file_location('dg_v7', _PLUGIN,
+    submodule_search_locations=[_os.path.dirname(_PLUGIN)])
+m = importlib.util.module_from_spec(spec); import sys as _sys; _sys.modules['dg_v7'] = m; spec.loader.exec_module(m)
 # 测试隔离（2026-09-22 加）：C2/C3 用例会**真的把确认码用掉**，从而触发 _log_override ⇒
 # 把合成命令写进生产留痕 state/risk_overrides.log（实测每跑一次 +2 条，直接污染周度抽审计数，
 # 而该抽审正是本周告警「override 异常增多」的来源）。此处把 OVERRIDE_LOG 重定向到临时目录，
