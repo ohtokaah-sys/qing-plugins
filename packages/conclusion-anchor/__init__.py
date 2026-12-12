@@ -23,7 +23,10 @@ import threading
 import time
 from pathlib import Path
 
-import requests
+try:
+    import requests  # optional
+except ImportError:  # pragma: no cover - 干净环境分支
+    requests = None
 
 logger = logging.getLogger(__name__)
 

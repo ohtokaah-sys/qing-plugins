@@ -31,8 +31,14 @@ import subprocess as _sp
 import threading
 import time as _time
 
-import requests
-import yaml
+try:
+    import requests  # optional
+except ImportError:  # pragma: no cover - 干净环境分支
+    requests = None
+try:
+    import yaml  # optional: 零第三方依赖环境下由各调用点降级（patterns 走 fail-closed）
+except ImportError:  # pragma: no cover - 干净环境分支
+    yaml = None
 
 
 # ── S1：主机/路径/NAS/备份判据已迁 paths/rules.py（源 L1-385）──

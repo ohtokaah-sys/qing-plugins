@@ -97,16 +97,40 @@ OVERRIDE_MAX_ATTEMPTS = 5
 _pending_override: dict[str, dict] = {}  # code -> {cmd_hash, expires_at, attempts, cmd_preview}
 
 
+def _unavailable_rules():
+    """判据库不可用时的兜底规则集（fail-closed，只拦写入/执行类工具）。
+
+    历史实现里三条失败路径都是 `return []`（=零规则=全部放行），属真 fail-open：
+    ① 无 patterns 文件 ② 两源解析均失败 ③ 无 PyYAML 且 JSON 镜像也不可读。
+    """
+    logger.critical("destructive-gate: 判据库不可用，按 fail-closed 拒绝写入/执行类工具")
+    return [{
+        'id': 'LIB-UNAVAILABLE',
+        'desc': '判据库加载失败，按 fail-closed 拒绝写入/执行类工具',
+        'tools': ['terminal', 'write_file', 'patch', 'edit_file', 'execute_code'],
+        'regex': r'(?s).*',
+        'extract_path': None,
+        'block': True,
+        'guide': '判据库加载失败。修复 /etc/hermes/destructive-gate/patterns.yaml 或仓内 '
+                 'packages/destructive-gate/patterns.yaml / patterns.json 后重试。',
+        'compiled': re.compile(r'(?s).*', re.IGNORECASE | re.DOTALL),
+    }]
+
+
 def _load_patterns() -> list[dict[str, Any]]:
     """优先读 root 域 patterns.yaml，缺失 fallback 本地（fail-safe，不 fail-closed）。"""
     source = ROOT_PATTERNS if ROOT_PATTERNS.exists() else LOCAL_PATTERNS
     if not source.exists():
-        logger.warning("destructive-gate: no patterns file found (root=%s local=%s), gate disabled",
-                       ROOT_PATTERNS, LOCAL_PATTERNS)
-        return []
+        logger.critical("destructive-gate: 没有 patterns 文件（root=%s local=%s），按 fail-closed 处理",
+                        ROOT_PATTERNS, LOCAL_PATTERNS)
+        return _unavailable_rules()
     try:
-        with open(source, encoding='utf-8') as f:
-            data = yaml.safe_load(f)
+        if yaml is None:  # 零依赖环境：随仓 JSON 镜像（与 patterns.yaml 同源，由 CI 校验一致）
+            data = json.loads(LOCAL_PATTERNS.with_suffix('.json').read_text(encoding='utf-8'))
+            source = str(LOCAL_PATTERNS.with_suffix('.json'))
+        else:
+            with open(source, encoding='utf-8') as f:
+                data = yaml.safe_load(f)
         raw = data.get('patterns', [])
         patterns = []
         for p in raw:
@@ -149,17 +173,7 @@ def _load_patterns() -> list[dict[str, Any]]:
         # 等同于「什么都不拦」＝真 fail-open（评审 Q2 挖出的最危险一处）。
         # 现在改为返回一条兜底规则：只针对写入/执行类工具，一律 block，直到判据库修好。
         logger.critical("destructive-gate: 判据库不可用（两源皆失败），按 fail-closed 拒绝写入/执行类工具")
-        return [{
-            'id': 'LIB-UNAVAILABLE',
-            'desc': '判据库加载失败，按 fail-closed 拒绝写入/执行类工具',
-            'tools': ['terminal', 'write_file', 'patch', 'edit_file', 'execute_code'],
-            'regex': r'(?s).*',
-            'extract_path': None,
-            'block': True,
-            'guide': '判据库加载失败（两源皆不可读）。修复 /etc/hermes/destructive-gate/patterns.yaml '
-                     '或仓内 packages/destructive-gate/patterns.yaml 后重试；期间写入/执行类工具被保守拒绝。',
-            'compiled': re.compile(r'(?s).*', re.IGNORECASE | re.DOTALL),
-        }]
+        return _unavailable_rules()
 
 
 def _is_enabled() -> tuple[bool, str]:
