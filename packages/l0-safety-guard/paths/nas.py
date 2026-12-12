@@ -295,6 +295,7 @@ def _auto_connect_vpn():
                 _vpn_last_fail_time = _time.time()
                 logger.info(f"VPN auto-connect: unexpected output — {r.stdout[:100]}")
         except Exception as e:
+        # reason: VPN 输出异常时记失败时间戳触发退避：不重试风暴，且原因已 log
             _vpn_last_fail_time = _time.time()
             _vpn_consecutive_fails = getattr(_auto_connect_vpn, "_fail_count", 0) + 1
             _auto_connect_vpn._fail_count = _vpn_consecutive_fails
@@ -333,6 +334,7 @@ def _kick_auto_connect_vpn() -> None:
     try:
         _worker_thread.start()
     except Exception as _start_exc:
+    # reason: 沿用 DB-058 结论：先 start 再 set 会泄漏线程，异常路径记日志后放弃本次连接
         # DB-058（2026-11-15）：旧实现先 set 再 start，start() 抛异常（典型：线程数打满
         #   RuntimeError: can't start new thread）时 _worker 从未运行 ⇒ 它的 finally 永不
         #   执行 ⇒ 标志永久置位 ⇒ 此后所有网络工具静默跳过 VPN 自动连接。外部看一切正常，

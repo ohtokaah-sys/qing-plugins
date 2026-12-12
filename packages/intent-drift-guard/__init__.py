@@ -99,6 +99,7 @@ def _authz_ledger(**kwargs):
         # reason: 写 authz 探针文件失败：探针只用于事后取证，不参与本hook的裁决
             pass
     except Exception as _exc:  # noqa: BLE001
+    # reason: 内层 try 属 probe 写入包裹，外层 102 已记 reason：探针失败不改裁决
         try:
             logger.warning("authz ledger skipped: %s", _exc)
         except Exception:
