@@ -13,7 +13,10 @@ import os
 import sqlite3
 import time
 
-import requests
+try:
+    import requests  # optional
+except ImportError:  # pragma: no cover - 干净环境分支
+    requests = None
 
 from ..paths.rules import LLM_SCAN_URL_DEFAULT, _scan_url
 
