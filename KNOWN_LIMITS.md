@@ -23,7 +23,7 @@
 - **现状**：`intent-drift-guard` 的 `chmod 600` 失败、`l0-safety-guard/media/gate.py` 的 `flock` 解锁失败、`cost_verify` 的成本上限告警发送失败——三处都有 `# reason:` 说明，但没有真正发出告警。
 - **风险**：权限降级/锁异常/告警失败都是「静默退化」（silent-degradation-audit 的典型）。
 - **暂不拆**：三包的告警通道不统一，贸然 `print` 等于「告警到 nowhere」，比不告警更糟。
-- **将来怎么拆**：先统一 `degraded()` 通道（写 `state/degraded.jsonl` + 在 `make ci` 里可见），再逐处接入。
+- **将来怎么拆**：先统一 `degraded()` 通道（写 状态目录下的 degraded.jsonl（计划中，尚未创建） + 在 `make ci` 里可见），再逐处接入。
 
 ## KL-04 `legacy_xcopy_backup.main` 223 行 / CCN 23
 
@@ -44,25 +44,25 @@
 - **现状**：入口 `_scan` 需要外部 `GATE_SCRIPT`，本机路径下扫不到 ⇒ 基线冻结的是「扫描不可用→None」的降级路径。
 - **风险**：该包 golden 只证明「不崩」，不证明判据。
 - **暂不拆**：造一个假 GATE_SCRIPT 需要先定义其输出契约，属新工作量。
-- **将来怎么拆**：写 `tests/fixtures/fake_claim_gate.py`（固定输出），把 golden 打到 `_scan` 的真实解析分支上。
+- **将来怎么拆**：写 仓内 tests/fixtures/ 下的假 GATE_SCRIPT（计划中），把 golden 打到 `_scan` 的真实解析分支上。
 
 ## KL-07 无第三方包环境下 legacy 3 条红
 
-- **现状**：`legacy_gw002_doc_mentions`（直接用 yaml）、`legacy_v8_log_sanitize` / `legacy_nas_gate`（读 `/home/user/.hermes/plugins` 生产路径）。
+- **现状**：`legacy_gw002_doc_mentions`（直接用 yaml）、`legacy_v8_log_sanitize` / `legacy_nas_gate`（读本机 Hermes 插件安装目录，即 `<HERMES_HOME>/plugins`，非仓内路径）。
 - **风险**：干净机器上 `make test` 会有 3 红，看起来像仓库坏了。
 - **暂不拆**：这 3 条本质是「生产环境观测」夹具，不是产品判据。
 - **将来怎么拆**：改成读 `HERMES_PLUGINS_DIR` 环境变量（默认跳过并打印 SKIP），用 rc=77 走 skip 计数。
 
 ## KL-08 `fixture_transcribe_retry` 反例 2 仍红
 
-- **现状**：`merge` 写入把 `decision='no_text'` 行覆盖（`raw='SHOULD-NOT-LAND'`），RC=1；`transcribe.py` L889-917 那条 UPDATE 带 `AND decision='error'`，说明该写入走的是另一条路径。
+- **现状**：`merge` 写入把 `decision='no_text'` 行覆盖（`raw='SHOULD-NOT-LAND'`），RC=1；私有工具 transcribe 的 L889-917 那条 UPDATE 带 `AND decision='error'`，说明该写入走的是另一条路径。
 - **风险**：重试可能覆盖已成功识别的记录，丢正文。
 - **暂不拆**：属 `~/hermes-local/<user>/journey/tools` 的私有工具，不在本仓；且需先读清 merge 全链。
 - **将来怎么拆**：定位真正写入点（疑似 `INSERT OR REPLACE`），改成「仅覆盖 decision='error' 的行」，夹具转绿。
 
 ## KL-09 mode-gate R2 簇 9 条未定位
 
-- **现状**：`~/.hermes/scripts/fixtures/mode_gate/` 只有 `verify_auth_words.py`（20/20 pass、rc=0），R2 簇不在该目录。
+- **现状**：`~/.hermes/scripts/fixtures/mode_gate/` 只有 外部夹具 verify_auth_words（位于本机脚本目录，不在本仓）（20/20 pass、rc=0），R2 簇不在该目录。
 - **风险**：9 条红/绿状态不明。
 - **暂不拆**：缺夹具路径，无法判定环境还是回归。
 - **将来怎么拆**：由小D 提供夹具名/复跑命令后逐条判定。
