@@ -398,6 +398,7 @@ def _parse_l2_verdict(raw: str):
         if isinstance(parsed, dict):
             return parsed
     except Exception:  # noqa: BLE001
+    # reason: meta 解析失败视为「没有 meta」：判据退回文本规则，偏严不偏松
         pass
     m = re.search(r'"risk"\s*:\s*"(block|warn|pass)"', raw)
     if not m:
@@ -713,6 +714,7 @@ def _is_whitelisted(tool_name: str, args: dict) -> bool:
         try:
             base_real = os.path.realpath(os.path.expanduser(base))
         except Exception:  # noqa: BLE001
+        # reason: realpath 解析失败就跳过这条豁免路径：少一条豁免＝更严，不会放过本该拦的路径
             continue
         if entry.endswith("/*"):
             if real == base_real or real.startswith(base_real + os.sep):

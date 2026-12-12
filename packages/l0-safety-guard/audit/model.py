@@ -194,8 +194,10 @@ def _get_session_state(session_id):
                         if (now - tree_time).total_seconds() > 1800:
                             state["tree_stale"] = True
                     except Exception:
+                    # reason: tree 时间戳读取失败不改 tree_stale：状态位维持上一次结论，避免用异常推出「新鲜」
                         pass
     except Exception:
+    # reason: 同上：stale 标记写入失败时不动状态，巡检下次重试
         pass
 
     return state
@@ -240,6 +242,7 @@ def _get_latest_user_message(session_id):
             try:
                 db.close()
             except Exception:
+            # reason: 关闭 db 句柄失败不抛：句柄由进程退出回收，异常抛出会污染巡检结果
                 pass
 
 
@@ -363,4 +366,5 @@ def _log_scan(session_id, outcome, triggered, tags, scan_model="pro"):
         with open(LOG_PATH, "a") as f:
             f.write(entry + "\n")
     except Exception:
+    # reason: 写 audit 日志失败不抛：审计写盘属旁路，失败只在下次巡检补
         pass

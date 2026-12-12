@@ -91,6 +91,7 @@ def _apply_constraint_guard(summary):
             
             uncovered.append((pri, ft))
         except Exception:
+        # reason: 单条约束解析失败只跳过该条：其余条目继续，避免一条脏数据让整份摘要失守
             continue  # 单条损坏不影响其余
     
     if not uncovered:
@@ -354,6 +355,7 @@ def _inject_summary(**kwargs):
         with open(STATE_FILE, "w") as f:
             f.write(time.strftime("%Y-%m-%d %H:%M:%S"))
     except Exception:
+    # reason: 写 state 时间戳失败不抛：时间戳只用于节流判断，缺失只导致下次多跑一次
         pass
 
     # ── R5 门（2026-11-28）：白名单静态块已随 system prompt 注入，这里只补本轮命中条目
