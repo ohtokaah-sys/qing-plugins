@@ -146,6 +146,7 @@ check("scanner_alive", scanner_alive)
 check("declarations", declarations)
 check("repo_hygiene", repo_hygiene)
 check("except_reason", lambda: _run("tools/check_except_reason.py"))
+check("declaration_consistency", lambda: _run("tools/check_declaration_consistency.py"))
 
 print(f"SUMMARY pass={len(runs) - len(fails)} fail={len(fails)} of {len(runs)} checks")
 sys.exit(1 if fails else 0)
