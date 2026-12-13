@@ -15,7 +15,7 @@ AI 参与后风险放大：模型倾向于「顺手优化」，一次整文件�
 
 | 谁 | 做什么 |
 |---|---|
-| 机器（确定性工具） | 按**顶层语句边界**把原文切成 N 段，逐字节复制（不 reformat、不排序 import、不加空行），生成 `_partN.py` + header 注释 + `split_manifest.json`（每段 sha256） |
+| 机器（确定性工具） | 按**顶层语句边界**把原文切成 N 段，逐字节复制（不 reformat、不排序 import、不加空行），生成 _partN.py（分段文件）+ header 注释 + split_manifest.json（每段 sha256）；两者都是切片临时产物，不入库 |
 | 机器（校验） | 重组后 sha256 必须等于原文件 sha256；不等 = 拆分工具坏了，整批回退 |
 | AI | 只允许输出「指定行号范围内的**最小补丁**」（unified diff hunk），由系统 `git apply` 嵌入 |
 | AI 禁止 | 整文件 `Write`、跨文件顺手改、格式化、改名、删「看起来没用」的代码、重排 import |

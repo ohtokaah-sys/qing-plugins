@@ -19,7 +19,7 @@
 
 ## 配置
 
-- 规则表在 `POLICY` 常量与可选 `policy.yaml`
+- 规则表在 `POLICY` 常量与可选 policy.yaml（用户自备，仓内不提供；包根另有随包发布的 patterns.yaml）
 - 成本阈值：`COST_THRESHOLD`（默认 20）
 
 ## 测试
