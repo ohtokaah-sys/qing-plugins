@@ -13,8 +13,11 @@
 包根仅 `from ... import` 不可变符号与函数，状态共享语义不变。
 """
 import hashlib
+import re
 
 from typing import Any, Optional
+
+from .._degraded import degraded
 
 from ..rules.cost_table import (
     _COST_DEFAULTS,
@@ -36,6 +39,15 @@ from .cost import (
     _cost_readonly,
     _cost_scale,
 )
+
+# 2026-12-13（KL-02）：规则读不出来时的**静态付费信号表**。用途只有一个——判断「这条命令有没有
+# 可能产生外部付费」。有信号 ⇒ fail-closed 拦（判不了就别猜）；无信号 ⇒ 放行但出声（否则闸自身
+# 故障会锁死本地只读/修补命令，连修 policy 的 terminal 都执行不了）。它不是第二套判据：不参与
+# 计价、不决定金额，只在「判据不可用」这一个状态下做粗筛。
+_COST_RULE_SIGNAL_RE = re.compile(
+    # 只认「协议/形状」特征，不认厂商名：① 本仓隐私扫描禁止在树内写厂商标识；
+    # ② 写死厂商表会让新增 provider 逃过粗筛。URL 一律算信号（判不了时宁拦）。
+    r"(--model\b|--api[-_]?key|/v1/|/chat/completions|sk-[A-Za-z0-9]{8,}|https?://)", re.I)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -312,6 +324,10 @@ def _cost_gate_check_inner(tool_name: str, args: Any, session_id: str, turn_id: 
     text = _cost_cmd_text(tool_name, args)
     if not text.strip():
         return None
+    rule_err = pol.get("_rule_error")
+    if rule_err:
+        # reason: 规则读不出来就不能假装判据正常（2026-12-13 KL-02 修）：带付费信号 ⇒ fail-closed
+        return _cost_rule_error_verdict(tool_name, args, text, str(rule_err))
     lib = _cost_lib()
     if lib is None:
         return None
@@ -370,17 +386,74 @@ def _cost_record(lib, mode: str, verdict: str, reason: str, marker: str, cls: st
         _cost_say(f"[COST-001] 台账写入失败：{type(exc).__name__}: {exc}")
 
 
+def _cost_rule_error_verdict(tool_name: str, args: Any, text: str, err: str) -> Optional[dict]:
+    """规则/代码自身异常时的唯一出口（2026-12-13 KL-02 修）。
+
+    原实现：异常 → 出声 + 放行（fail-open），等于计价故障期间支出闸整体失效。
+    现在：
+      - mode=off（人工一键停判）→ 放行，但出声（不是静默）；
+      - 命令有静态付费信号 → 返回明确的「判不了」block（fail-closed，阈值一个没改）；
+      - 命令无任何付费信号 → 放行 + 出声：不锁死本地只读/修补命令（否则连修 policy 都做不到）。
+    任何分支都落一条 degraded 留痕，且 stderr 出声——「拦」和「放」都必须可被复核。
+    """
+    try:
+        pol = _COST_LAST_POL
+        if not pol:
+            try:
+                pol = _cost_policy()
+            except Exception:  # reason: 连策略都读不出 ⇒ 用空字典走默认 mode（默认 shadow ≠ off，仍会拦）
+                pol = {}
+        mode = _cost_mode(pol or {})
+    except Exception:  # reason: 连 mode 都读不出来 ⇒ 按最严处理（fail-closed），不回落 shadow
+        mode = "block"
+    if mode == "off":
+        _cost_say(f"[COST-001] mode=off（人工一键停判）⇒ 本次放行；规则异常仍需修：{err}")
+        _cost_degraded("cost.rule_error.off", f"{tool_name}: {err}")
+        return None
+    if not text or not _COST_RULE_SIGNAL_RE.search(text):
+        # reason: 无付费信号 ⇒ 放行但出声（KL-02 取舍）：规则坏了不能锁死本地命令，否则修不了规则
+        _cost_say(f"[COST-001] 规则异常但命令无付费信号 ⇒ 放行（仍需修）：{err}")
+        _cost_degraded("cost.rule_error.unpriced_cmd", f"{tool_name}: {err}")
+        return None
+    msg = ("COST-001 判不了（支出闸规则自身异常，按 fail-closed 拦截）\n"
+           f"原因：{err}\n"
+           "处置：修 policy/价目/闸代码后重试。**本条拦截不构成支出授权**。\n"
+           "人工一键停判：policy.cost.mode=off（会出声留痕，事后仍须修）")
+    try:
+        lib = _cost_lib()
+        if lib is not None:
+            _cost_record(lib, mode or "?", "block", "rule_error", "", "rule_error", "?",
+                         "", "", "")
+    except Exception:  # reason: 台账写不进不得掩盖拦截（旁路降级）
+        pass
+    _cost_degraded("cost.rule_error", f"{tool_name}: {err}")
+    _cost_say("[COST-001] " + msg.replace("\n", " | "))
+    return {"action": "block", "message": msg}
+
+
+def _cost_degraded(where: str, detail: str) -> None:
+    """降级留痕包装：写盘失败绝不影响拦截结论（旁路降级）。"""
+    try:
+        degraded(where, detail)
+    except Exception:  # reason: 留痕自身失败不得把「拦」降级成「崩」（旁路降级）
+        pass
+
+
 def cost_gate_check(tool_name: str = "", args: Any = None, **kwargs: Any) -> Optional[dict]:
     """COST-001 对外入口：返回 None=放行（可能只记账）/ dict=block。
 
-    自身异常一律放行并出声（闸自身故障不得阻断主链）；「拿不到授权台账」不算自身异常，
-    按 fail-closed 判为未授权（见 _cost_authz）。
+    2026-12-13（KL-02 修）：自身异常不再 fail-open。规则/价目/代码异常一律走
+    `_cost_rule_error_verdict`——有付费信号就返回「判不了」的 block，无信号才放行且出声。
+    「拿不到授权台账」不算自身异常，按 fail-closed 判为未授权（见 _cost_authz）。
     """
     try:
         session_id = str(kwargs.get("session_id") or kwargs.get("session") or "")
         turn_id = str(kwargs.get("turn_id") or kwargs.get("turn") or "")
         return _cost_gate_check_inner(tool_name, args, session_id, turn_id)
     except Exception as exc:
-    # reason: 已知 fail-open（见 KNOWN_LIMITS）：COST-001 规则自身异常时本次放行，避免计价故障误伤用户；已出告警日志，列为待修
-        _cost_say(f"[COST-001] 规则自身异常（本次放行，需修）：{type(exc).__name__}: {exc}")
-        return None
+    # reason: 判不了 ⇒ 拦（KL-02 已修）：原实现异常时放行，等于计价故障期间支出闸整体失效
+        try:
+            text = _cost_cmd_text(tool_name, args)
+        except Exception:  # reason: 连命令文本都取不出 ⇒ 按「有信号」处理，宁可拦一次
+            text = "unreadable"
+        return _cost_rule_error_verdict(tool_name, args, text, f"{type(exc).__name__}: {exc}")
