@@ -100,36 +100,50 @@ def check_packages(readme_text, tracked_files, fails):
                 fails.append(f"包索引声称 `{name}`，但 packages/{name}/ 不存在")
 
 
-def find_missing_paths(files, tracked_files):
-    """返回 [(md 相对路径, 引用)]：文档反引号引用但仓内查无此物"""
-    missing = []
+def _collect_dirs(tracked_files):
     known_dirs = set()
     for t in tracked_files:
         parts = t.split("/")
         for i in range(1, len(parts)):
             known_dirs.add("/".join(parts[:i]))
+    return known_dirs
+
+
+def _normalize_ref(ref):
+    """反引号引用归一；返回 None 表示按规则跳过（外部路径/占位/非路径词）。"""
+    if ref.startswith("qing-plugins/"):   # 文档以仓名打头时按仓根解析
+        ref = ref[len("qing-plugins/"):]
+    ref = ref.rstrip("/")
+    if ref.startswith(EXTERNAL_PREFIX) or ref.startswith("."):
+        return None
+    if "<" in ref or ref in (".py", ".sh", ".md"):
+        return None
+    if "/" not in ref and not ref.endswith((".py", ".sh", ".md", ".yaml", ".yml", ".json")):
+        return None
+    return ref
+
+
+def _ref_resolves(ref, tracked_files, known_dirs):
+    if ref in tracked_files:
+        return True
+    # 允许「文件名在仓内任意位置存在」这种简写引用
+    if any(t.endswith("/" + ref) for t in tracked_files):
+        return True
+    return any(d.endswith("/" + ref) for d in known_dirs)
+
+
+def find_missing_paths(files, tracked_files):
+    """返回 [(md 相对路径, 引用)]：文档反引号引用但仓内查无此物"""
+    missing = []
+    known_dirs = _collect_dirs(tracked_files)
     for f in files:
         rel = str(f.relative_to(ROOT))
         for m in PATH_RE.finditer(f.read_text(encoding="utf-8", errors="replace")):
-            ref = m.group(1)
-            if ref.startswith("qing-plugins/"):   # 文档以仓名打头时按仓根解析
-                ref = ref[len("qing-plugins/"):]
-            ref = ref.rstrip("/")
-            if ref.startswith(EXTERNAL_PREFIX) or ref in known_dirs:
+            ref = _normalize_ref(m.group(1))
+            if ref is None or ref in known_dirs:
                 continue
-            if ref.startswith(".") or "<" in ref or ref in (".py", ".sh", ".md"):
-                continue
-            looks_path = ("/" in ref) or ref.endswith((".py", ".sh", ".md", ".yaml", ".yml", ".json"))
-            if not looks_path:
-                continue
-            if ref in tracked_files:
-                continue
-            # 允许「文件名在仓内任意位置存在」这种简写引用
-            if any(t.endswith("/" + ref) for t in tracked_files):
-                continue
-            if any(d.endswith("/" + ref) for d in known_dirs):
-                continue
-            missing.append((rel, ref))
+            if not _ref_resolves(ref, tracked_files, known_dirs):
+                missing.append((rel, ref))
     return missing
 
 
@@ -148,18 +162,7 @@ def check_reverse(tracked_files):
     return warns
 
 
-def main():
-    tracked_files = tracked()
-    files = md_files()
-    readme = (ROOT / "README.md")
-    fails = []
-    if readme.exists():
-        check_packages(readme.read_text(encoding="utf-8"), tracked_files, fails)
-
-    missing = find_missing_paths(files, tracked_files)
-    entries, cap = load_grandfather()
-    missing_set = set(missing)
-
+def _audit_entries(entries, missing, missing_set, fails):
     # 1) grandfather 每行必须有第三列（理由 + 失效判据）
     for (doc, ref), reason in entries.items():
         if not reason:
@@ -179,6 +182,8 @@ def main():
                 f"（引用已存在或文档已不再引用；请删除条目并把 ENTRY_CAP 下调）"
             )
 
+
+def _audit_cap(entries, cap, fails):
     # 4) 条目数 <= ENTRY_CAP
     if cap is None:
         fails.append("grandfather 缺 `# ENTRY_CAP=<n>` 声明（条目数只许下降，必须有上限）")
@@ -190,7 +195,8 @@ def main():
     if prev is not None and cap is not None and cap > prev:
         fails.append(f"grandfather ENTRY_CAP {prev} → {cap}：上限只许下降不许上升")
 
-    warns = check_reverse(tracked_files)
+
+def _report(files, tracked_files, entries, cap, missing, warns, fails):
     print(f"md 文件 {len(files)} 个，跟踪文件 {len(tracked_files)} 个")
     print(f"grandfather {len(entries)} 条，ENTRY_CAP {cap}，失效引用 {len(missing)} 条")
     for w in warns[:10]:
@@ -203,6 +209,24 @@ def main():
         return 2
     print(f"OK 声明与实际一致（FAIL 0，WARN {len(warns)}）")
     return 0
+
+
+def main():
+    tracked_files = tracked()
+    files = md_files()
+    readme = (ROOT / "README.md")
+    fails = []
+    if readme.exists():
+        check_packages(readme.read_text(encoding="utf-8"), tracked_files, fails)
+
+    missing = find_missing_paths(files, tracked_files)
+    entries, cap = load_grandfather()
+    missing_set = set(missing)
+
+    _audit_entries(entries, missing, missing_set, fails)
+    _audit_cap(entries, cap, fails)
+    warns = check_reverse(tracked_files)
+    return _report(files, tracked_files, entries, cap, missing, warns, fails)
 
 
 if __name__ == "__main__":
