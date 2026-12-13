@@ -2,10 +2,14 @@
  "args": [
   [
    "ssh",
-   "gem12",
+   "prod-host",
    "uptime"
   ]
  ],
  "fn": "_check_terminal_targets",
- "id": "L2_ssh_local"
+ "id": "L2_ssh_local",
+ "set": {
+  "PROD_HOST": "prod-host",
+  "PROD_IP": "192.0.2.10"
+ }
 }

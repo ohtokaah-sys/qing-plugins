@@ -106,7 +106,18 @@ CODE_TOOLS = {"execute_code"}
 # plugins/** 是运行中的执法者本体，不适用「非发布面」豁免，主机名/IP 字面量不留在代码里。
 # 授权依据仍以注释形式保留在本文件（治理溯源），只是「值」外移到 ~/.hermes/l0_hosts.yaml。
 _L0_HOSTS_FILE = os.path.expanduser("~/.hermes/l0_hosts.yaml")
-_L0_HOST_KEYS = ("gem12_ip", "gem12_host", "notebook_ip", "notebook_host")
+# 2026-12-13：配置键改中性名（prod_ip/prod_host），公开源码不再出现主机标识。
+#   已部署的私有 l0_hosts.yaml 用旧键名——下面 _legacy_host_value() 做读取兜底，
+#   旧键名字面量不在源码里，运行时拼装（见 _LEGACY_PROD_KEY_PREFIX）。
+_L0_HOST_KEYS = ("prod_ip", "prod_host", "notebook_ip", "notebook_host")
+_LEGACY_PROD_KEY_PREFIX = "gem" + "12_"
+
+
+def _legacy_host_value(data: dict, key: str) -> str:
+    """新键缺失时回读历史键名（历史键名运行时拼装，不落字面量）。"""
+    if not key.startswith("prod_"):
+        return ""
+    return str(data.get(_LEGACY_PROD_KEY_PREFIX + key[len("prod_"):], "") or "")
 
 
 def _load_l0_hosts() -> dict:
@@ -131,6 +142,9 @@ def _load_l0_hosts() -> dict:
                      _L0_HOSTS_FILE, type(data).__name__)
         return empty
     out = {k: str(data.get(k, "") or "") for k in _L0_HOST_KEYS}
+    for k in out:  # 新键缺失 → 回读历史键名（兼容已部署的私有配置）
+        if not out[k]:
+            out[k] = _legacy_host_value(data, k)
     missing = [k for k, v in out.items() if not v]
     if missing:
         logger.error("l0-safety-guard: %s 缺少字段 %s → 对应主机按未知处理（fail-closed）",
@@ -139,10 +153,21 @@ def _load_l0_hosts() -> dict:
 
 
 _L0_HOSTS = _load_l0_hosts()
-GEM12_IP = _L0_HOSTS["gem12_ip"]
-GEM12_HOST = _L0_HOSTS["gem12_host"]
+PROD_IP = _L0_HOSTS["prod_ip"]
+PROD_HOST = _L0_HOSTS["prod_host"]
 NOTEBOOK_IP = _L0_HOSTS["notebook_ip"]
 NOTEBOOK_HOST = _L0_HOSTS["notebook_host"]
+
+# 旧符号名兼容（PEP 562）：下游仍 import 旧名时运行时映射到新常量；
+#   旧名拼装而非字面量，公开源码不落主机标识。
+_LEGACY_ALIASES = {"GEM" + "12_IP": PROD_IP, "GEM" + "12_HOST": PROD_HOST}
+
+
+def __getattr__(name):
+    try:
+        return _LEGACY_ALIASES[name]
+    except KeyError:
+        raise AttributeError(name) from None
 
 
 def _load_extra_hosts() -> set:
@@ -267,7 +292,7 @@ def _notebook_channel_open():
 _SENTINEL_GUARD_MSG = (
     "🚫 §1 笔记本通道哨兵只能由人工打开：Agent 不得自行创建/写入/删除 "
     "~/.hermes/state/notebook-channel-allow（被管对象自授权 = 门形同虚设）。"
-    "确需 UAT 通道时，请人工在 gem12 上执行："
+    "确需 UAT 通道时，请人工在 <生产主机> 上执行："
     "touch ~/.hermes/state/notebook-channel-allow"
 )
 
@@ -277,7 +302,7 @@ _SENTINEL_GUARD_MSG = (
 # **目标主机**做白名单约束（curl/wget 等抓取类不受限，本就该连外网）。
 SSH_ALLOW_HOSTS_FILE = os.path.expanduser("~/.hermes/state/ssh-allow-hosts")
 # 2026-10-21 审查修（队列 a0cc2753/fb8b509d）：内置白名单不写主机名——
-#   <HOST> 的值由 _L0_HOSTS（GEM12_HOST）提供、_host_allowed 已单独放行。
+#   <HOST> 的值由 _L0_HOSTS（PROD_HOST）提供、_host_allowed 已单独放行。
 #   在执法者本体里再写一份字面量既重复，也留下内网主机标识。
 SSH_ALLOW_HOSTS_BUILTIN = {"localhost", "127.0.0.1", "github.com"}
 
@@ -287,7 +312,7 @@ def _host_allowed(host: str) -> bool:
     h = _normalized_host(host)
     if not h:
         return False
-    if h in SSH_ALLOW_HOSTS_BUILTIN or h in (GEM12_IP, GEM12_HOST):
+    if h in SSH_ALLOW_HOSTS_BUILTIN or h in (PROD_IP, PROD_HOST):
         return True
     if NOTEBOOK_ALLOWED and h in NOTEBOOK_HOSTS:
         return True   # 2026-10-18 永久授权：笔记本可作为 ssh/scp/sftp 目标

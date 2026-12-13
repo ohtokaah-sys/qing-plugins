@@ -41,6 +41,7 @@ import hashlib
 import importlib.util
 import logging
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -89,7 +90,9 @@ EXT_ROOT = _pick_ext_root()
 AUTO_ROOT = os.environ.get("DG_AUTO_ROOT", "/mnt/external-disk")   # 示例外挂盘（自动发现用）
 AUTO_FIX = os.path.join(AUTO_ROOT, f".dgxcopy-fixture-{TAG}")
 
-RESULTS = []
+RESULTS = []   # (name, status, detail)；status ∈ {pass, fail, skip}
+EXPECTED_CASES = 21   # 用例清单长度（docstring 那一串）。改夹具必须同步改这里——
+                      # 「只跑一半」防线：漏执行/被裁掉的用例会让分母悄悄变小。
 
 
 def load():
@@ -101,8 +104,41 @@ def load():
 
 
 def rec(name, ok, detail=""):
-    RESULTS.append((name, bool(ok), detail))
+    RESULTS.append((name, "pass" if ok else "fail", detail))
     print(f"{name:<34} {'PASS' if ok else 'FAIL'}  {detail}")
+
+
+def skip(name, detail=""):
+    """环境前置缺失导致该用例不可判定 ⇒ 显式 SKIP：只进 skip 计数，绝不折算成 PASS。"""
+    RESULTS.append((name, "skip", detail))
+    print(f"{name:<34} SKIP  {detail}")
+    print(f"SKIP-DETAIL {name} · {detail}")
+
+
+def s2d_judge_path(m):
+    """同目录 .bak 的『放行』要走 s2d_gate.py 的 is-valid-backup 归因判据。
+
+    该脚本是宿主机 §2D 执法者（$HERMES_HOME/scripts/s2d_gate.py），不在本仓库里。
+    路径直接从门禁模块自身取，避免夹具另抄一份解析规则导致漂移。
+    """
+    return getattr(getattr(getattr(m, "state", None), "backup", None), "_S2D_GATE_SCRIPT", None)
+
+
+def _mask(s):
+    """SKIP 明细会进已提交的 TEST_BASELINE.md：绝对路径一律抹掉，避免把作者本机路径写进仓库
+    （ci_checks 的 repo_clean 会因此判红）。"""
+    return " ".join(re.sub(r"/[^\s'\"]*", "<path>", s).split())[:70]
+
+
+def judge_verdict(name, act, msg, judge_ok, judge):
+    """放行→PASS；判据脚本缺失且没放行→SKIP（本环境不可判定）；其余→FAIL。"""
+    if act == "pass":
+        rec(name, True, f"act={act} msg={msg[:90]!r}")
+    elif not judge_ok:
+        skip(name, f"act={act} 归因判据不可用（$HERMES_HOME/scripts/s2d_gate.py 缺）⇒ 本环境不可判定；"
+                   f"msg={_mask(msg)!r}")
+    else:
+        rec(name, False, f"act={act} msg={msg[:90]!r}")
 
 
 def sha(path):
@@ -250,12 +286,18 @@ def main():
         f"act={act} 数字在文案中={'4' in msg_n4 and '3' in msg_n4}")
 
     # ── N5 同目录 .bak.<ts> 一致 ⇒ 放行（回归）──────────────────────────
+    # 能不能放行取决于宿主机 s2d_gate.py 的归因判据（is-valid-backup）；该脚本属 §2D 运行时
+    # 执法者、不在本仓库。干净 runner / 空 HOME 上它不存在 ⇒ 门禁 fail-closed 拦。
+    # 此时这两条不是「实现坏了」而是「本环境判不了」：显式 SKIP 并计入 SUMMARY，既不谎报
+    # PASS，也不把环境差异算成 fail（KL-11 的处置）。
+    judge = s2d_judge_path(m)
+    judge_ok = bool(judge) and os.path.isfile(judge)
     os.environ.pop("HERMES_DG_XCOPY_ROOTS", None)
     act, msg = scan(m, f"rm -rf {f_bakts}")
-    rec("N5 同目录 .bak.s2d-<ts>→放行", act == "pass", f"act={act} msg={msg[:90]!r}")
+    judge_verdict("N5 同目录 .bak.s2d-<ts>→放行", act, msg, judge_ok, judge)
 
     act, msg = scan(m, f"rm -rf {f_bakplain}")
-    rec("N5b 同目录 .bak(mtime)→放行", act == "pass", f"act={act} msg={msg[:90]!r}")
+    judge_verdict("N5b 同目录 .bak(mtime)→放行", act, msg, judge_ok, judge)
 
     act, msg = scan(m, f"rm -rf {f_artifact}")
     rec("N5c 目标是备份产物→放行", act == "pass", f"act={act} msg={msg[:90]!r}")
@@ -285,7 +327,7 @@ def main():
         os.environ["HERMES_DG_XCOPY_AUTOROOTS"] = "0"
         shutil.rmtree(AUTO_FIX, ignore_errors=True)
     else:
-        rec("C15 自动发现根→放行", True, f"SKIP: {AUTO_ROOT} 不可写")
+        skip("C15 自动发现根→放行", f"{AUTO_ROOT} 不存在/不可写（示例外挂盘缺失）⇒ 本环境不可判定")
 
     # ── C16 目录无备份无副本 ⇒ BLOCK（原有语义）─────────────────────────
     act, msg = scan(m, f"rm -rf {d_bare}")
@@ -340,8 +382,12 @@ def main():
     if os.environ.get("XCOPY_DUMP") == "1":
         for i, (cmd, act, msg) in enumerate(MSGS, 1):
             print(f"\n=== MSG#{i} act={act} cmd={cmd}\n{msg}\n=== END#{i} ===")
-    ok = sum(1 for _, v, _ in RESULTS if v)
-    print(f"\nTOTAL {ok}/{len(RESULTS)} pass  ext_root={EXT_ROOT}")
+    ok = sum(1 for _, v, _ in RESULTS if v == "pass")
+    bad = sum(1 for _, v, _ in RESULTS if v == "fail")
+    skp = sum(1 for _, v, _ in RESULTS if v == "skip")
+    print(f"\nTOTAL {ok}/{len(RESULTS)} pass  skip={skp}  ext_root={EXT_ROOT}")
+    # 用例级计数单列一行，供 runner 汇总进 SUMMARY：SKIP 不折算成 PASS，也不会消失。
+    print(f"CASES pass={ok} fail={bad} skip={skp} of {len(RESULTS)}")
     # 顺序有意：CLEANUP 先打，FAIL-DETAIL 最后——runner 只保留末行，失败时必须让末行是原因。
     shutil.rmtree(TGT_ROOT, ignore_errors=True)
     shutil.rmtree(EXT_ROOT, ignore_errors=True)
@@ -349,9 +395,18 @@ def main():
     print(f"CLEANUP tgt_exists={os.path.exists(TGT_ROOT)} ext_exists={os.path.exists(EXT_ROOT)} "
           f"auto_exists={os.path.exists(AUTO_FIX)}")
     for name, v, detail in RESULTS:
-        if not v:
+        if v == "fail":
             print(f"FAIL-DETAIL {name!r} {detail}")
-    return 0 if ok == len(RESULTS) else 1
+    if len(RESULTS) != EXPECTED_CASES:
+        print(f"FATAL 实际执行 {len(RESULTS)} 条用例 ≠ 清单 {EXPECTED_CASES}：夹具被裁剪或漏执行，不得算绿")
+        return 1
+    if bad:
+        return 1
+    if ok == 0:
+        # 退化输入：全部用例都被 SKIP ⇒ 一条行为都没判定过，按失败处理（不得纸门）。
+        print("FATAL 全部用例 SKIP——没有判定过任何行为，不得算绿")
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
