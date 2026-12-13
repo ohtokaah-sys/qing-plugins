@@ -12,8 +12,8 @@ import ast
 import os
 import re
 import shlex
-import sys
 
+from .host_imports import load_host_module
 from ..paths.nas import (
     NETWORK_TOOLS,
     _check_api_key_in_content,
@@ -289,11 +289,7 @@ def _gate_lib():
         return gate_lib
     except ImportError:
         try:
-            _scripts = os.path.expanduser("~/.hermes/scripts")
-            if _scripts not in sys.path:
-                sys.path.append(_scripts)
-            import gate_lib
-            return gate_lib
+            return load_host_module("gate_lib", "~/.hermes/scripts")  # 2026-12-13：不改 sys.path
         except ImportError:
             return None
 
