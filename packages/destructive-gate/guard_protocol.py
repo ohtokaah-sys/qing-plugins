@@ -71,7 +71,10 @@ def evaluate(tool, args):
         return _normalize(_on_pre_tool_call(tool, args), tool, args)
     except Exception as exc:  # noqa: BLE001 — 适配层崩了必须拦，不许静默放行
         # reason: 适配器异常 fail-closed 返回 block：协议 §4.5 明文要求，不许静默放行
+        # 2026-12-13（KL 反证 / Kimi A1）：异常分支同样走 _evidence，保证 spec §2「有命令入参时
+        # evidence.command 必填」在任何分支都成立（原先这里手写 evidence、漏了 command）
+        ev = _evidence(tool, "ADAPTER-ERROR", args)
+        ev["error"] = repr(exc)
+        ev["raw_message_len"] = 0
         return GuardVerdict("block", f"适配器异常，按 fail-closed 处理：{exc}",
-                            {"surface": "tool_call", "tool": tool, "rule_id": "ADAPTER-ERROR",
-                             "error": repr(exc)},
-                            "ADAPTER-ERROR", PRIORITY, OWNER)
+                            ev, "ADAPTER-ERROR", PRIORITY, OWNER)
