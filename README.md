@@ -89,6 +89,8 @@ cp qing-plugins/config.env.example ~/.hermes/.env.plugins   # 填自己的端点
 
 **注意**：脱敏版不能开箱跑通。插件需要你自己的模型端点；未配置时，涉及模型的检查会退化（部分插件会明确告警，部分直接跳过该维度）。
 
+**本仓不作为 Python 包分发**：`pip install .` 只会装入元数据（`qing_plugins-*.dist-info`），不会产生任何可导入模块——`import qing_plugins` 不存在，`pyproject.toml` 仅用于声明元数据。安装方式只有一个：把 `packages/<pkg>/` 整个目录拷进 `~/.hermes/plugins/`（如上面的 `cp -r`）。
+
 ## 配置
 
 | 变量 | 用途 | 默认 |
@@ -108,6 +110,7 @@ make test          # 回归层：三个入口（tools/run_tests.py legacy 回归
 
 `make test` 的真实行为（此前文档写成「逐个跑 `packages/*/tests/*.py`」，与代码不符，已更正）：
 `Makefile` 的 `test` 目标依次跑三条：`tools/run_tests.py` 递归执行 `legacy/*/*.py` 回归脚本，`tests/pkg/test_package_contracts.py` 跑 9 包契约，`tools/run_pkg_tests.py` 跑包冒烟；
+**三段各自独立执行**——第一段红不会让后两段静默跳过（此前走 make 的逐行 fail-fast），末尾打一行 `SUMMARY make-test segments=3 rc1_legacy=… rc2_contracts=… rc3_pkg_tests=…` 说明三段各跑了什么，并按汇总 RC 退出；
 测试形态是脚本 + fixture + 期望输出，不需要 mock 框架；涉及模型的用例在未配置环境变量时跳过。
 
 测试基线的数字**不手写**：由 `make baseline`（`tools/gen_baseline.py`）在本机 HOME 与空白 HOME 两个口径下
