@@ -168,22 +168,28 @@ def _net_jump_hosts(seg: list) -> list:
     """取 ssh/sftp 段里的跳板机主机（`-J a@h1,h2` 与 `-o ProxyJump=a@h`）。"""
     out = []
     for k, t in enumerate(seg):
-        val = None
-        if t == "-J" and k + 1 < len(seg):
-            val = seg[k + 1]
-        elif t.startswith("-J") and len(t) > 2:
-            # 2026-10-31 修（存量审查）：`-Jevil.example.com` 连写形式原来不识别 ⇒ 外联跳板可绕过。
-            val = t[2:]
-        elif t.startswith("-o") and "ProxyJump" in t:
-            if "=" in t:
-                val = t.split("=", 1)[1]
-            elif k + 1 < len(seg) and "=" in seg[k + 1]:
-                val = seg[k + 1].split("=", 1)[1]
-        elif t == "-o" and k + 1 < len(seg) and seg[k + 1].startswith("ProxyJump="):
-            val = seg[k + 1].split("=", 1)[1]
+        val = _jump_value(seg, k, t)
         if val:
             out.extend(_host_of(p) for p in val.split(",") if p.strip())
     return out
+
+
+def _jump_value(seg: list, k: int, t: str):
+    """单个 token 携带的跳板机值（没有则 None）。分支顺序即语义。"""
+    if t == "-J" and k + 1 < len(seg):
+        return seg[k + 1]
+    if t.startswith("-J") and len(t) > 2:
+        # 2026-10-31 修（存量审查）：`-Jevil.example.com` 连写形式原来不识别 ⇒ 外联跳板可绕过。
+        return t[2:]
+    if t.startswith("-o") and "ProxyJump" in t:
+        if "=" in t:
+            return t.split("=", 1)[1]
+        if k + 1 < len(seg) and "=" in seg[k + 1]:
+            return seg[k + 1].split("=", 1)[1]
+        return None
+    if t == "-o" and k + 1 < len(seg) and seg[k + 1].startswith("ProxyJump="):
+        return seg[k + 1].split("=", 1)[1]
+    return None
 
 
 def _net_hosts(text: str) -> list:
