@@ -6,9 +6,8 @@ L452-453 `_COST_CACHE`；L457-682 `_cost_scripts_dir` / `_cost_lib` / `_cost_led
 `_cost_cmd_text` / `_cost_price_table` / `_cost_pricer` / `_COST_INTERNAL_SIGNAL_RE` /
 `_cost_markers` / `_cost_marker_in_call`。
 
-逐字节照搬，唯一例外已就地注明：`_cost_scripts_dir` 的 `parents[2]` → `parents[3]`
-（本文件深一层，解析目标不变，仍是 <repo>/scripts）。
-本模块只依赖标准库、不反向 import 包根 ⇒ 无循环导入；`_COST_CACHE` 经 `from ... import`
+逐字节照搬，唯一例外已就地注明：`_cost_scripts_dir` 的 `parents[2]` → `parents[3]`（深一层，解析目标不变）。
+本模块只依赖标准库 + 同目录 host_imports（不反向 import 包根）⇒ 无循环导入；`_COST_CACHE` 经 `from ... import`
 回填后与包根仍是同一个 dict 对象，状态共享语义不变。
 """
 import os
@@ -16,6 +15,7 @@ import re
 import sys
 from pathlib import Path
 from typing import Any
+from .host_imports import load_host_module
 
 # ---- 以下为自 __init__.py 逐字节搬移的原文（除 _cost_scripts_dir 深度一行外不改写）----
 
@@ -60,10 +60,10 @@ def _cost_lib(loud: bool = True):
     if _COST_CACHE["lib_err"]:
         return None
     try:
-        sd = _cost_scripts_dir()
-        if sd not in sys.path:
-            sys.path.append(sd)
-        import gate_lib as _gl  # noqa: WPS433
+        try:
+            import gate_lib as _gl  # noqa: WPS433
+        except ImportError:
+            _gl = load_host_module("gate_lib")
         _COST_CACHE["lib"] = _gl
         return _gl
     except Exception as exc:  # 出声，不静默
@@ -81,10 +81,10 @@ def _cost_ledger_mod():
     if _COST_CACHE.get("ledger_err"):
         return None
     try:
-        sd = _cost_scripts_dir()
-        if sd not in sys.path:
-            sys.path.append(sd)
-        import cost_ledger as _cl  # noqa: WPS433
+        try:
+            import cost_ledger as _cl  # noqa: WPS433
+        except ImportError:
+            _cl = load_host_module("cost_ledger")
         _COST_CACHE["ledger_mod"] = _cl
         return _cl
     except Exception as exc:

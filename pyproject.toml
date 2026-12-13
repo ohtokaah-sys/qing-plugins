@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qing-plugins"
+version = "0.1.0"
+description = "Hermes 网关层机械门禁插件集（脱敏公开版）：注入防护、破坏性操作拦截、成本/授权/声明一致性等 hook 插件"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+keywords = ["hermes", "plugins", "guardrails", "gate", "prompt-injection"]
+classifiers = [
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+]
+
+# 现有 9 个插件包 + 其子包（目录名含连字符，用 find 而非显式清单：显式清单会被
+# setuptools 的 python-module-name 校验拒绝；find 只要求有 __init__.py）
+[tool.setuptools]
+package-dir = { "" = "packages" }
+
+[tool.setuptools.packages.find]
+where = ["packages"]
+namespaces = false
+
+# 插件运行期需要的数据文件（插件目录被整体拷入 ~/.hermes/plugins 时同样需要）
+[tool.setuptools.package-data]
+"*" = ["plugin.yaml", "*.yaml", "*.md", "*.json"]

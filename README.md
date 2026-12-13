@@ -7,20 +7,23 @@
 > **路径均为示例值**：`NAS_ROOT`、`DG_AUTO_ROOT`、`SEND_GUARD_SCRIPT` 等指向本机路径的变量
 > 一律从环境变量读取（见 `config.env.example`），仓库内出现的 `/mnt/data`、`/home/user` 是占位，按自己机器改。
 
+> **本仓部分插件是 advisory，不阻断**：包索引的「类型」列写的是每个包**实际**做什么，不是设计意图——
+> `拦截` 返回 block 阻止工具调用；`改写`/`提醒` 只改动注入给模型的内容或往回复末尾追加警告；`建议`/`观测` 只写日志，不阻止任何操作。
+> 判断某个包能不能挡住某类操作，看这一列，不看包名。
+
 ## 测试分层
 
-- ``make ci` 是本仓**唯一权威门禁**：12 项检查含 `golden`、`conformance`、`except_reason`、`degradation`，
-绿＝全部绿（外部 `quality_selfcheck` 的 `wide_except` 是更严的外部视角，口径差异见 `KNOWN_LIMITS.md` KL-01）。
-
-make ci`（= `tools/ci_checks.py`，零第三方依赖）：语法、包结构、hook 声明、隐私扫描、声明完整性。**CI 只跑这一层**。
-- `make test`（= `tools/run_tests.py`）：`legacy/` 下的回归脚本，需要真实部署环境（第三方依赖、本机路径、真实网关），
-  公开版不保证在干净环境跑通；改动门禁逻辑前应先在本机跑通。
+- `` `make ci` `` 是本仓**唯一权威门禁**：13 项检查含 `golden`、`conformance`、`except_reason`、`degradation`，
+  绿＝全部绿（外部 `quality_selfcheck` 的 `wide_except` 是更严的外部视角，口径差异见 `KNOWN_LIMITS.md` KL-01）。
+  实现是 `tools/ci_checks.py`，零第三方依赖：语法、包结构、hook 声明、隐私扫描、声明完整性。**CI 只跑这一层**。
+- `make test`（= `tools/run_tests.py`）：`legacy/` 回归脚本 + `packages/*/tests` 契约与冒烟。具体数字不写在这里，
+  跑下方「复跑命令」看 SUMMARY 末行——文档里的 pass 数总会过期，以命令输出为准。
 
 ## 一句话
 
 **文本存在 ≠ 被遵守。能机械化的规则，一律下沉到网关代码里执行。**
 
-这一组插件装在一个真实运行的个人 Agent 网关（Hermes）上。它们不在提示词里，在 hook 里：模型读不到、改不了、绕不过。每条插件对应一条已经出过事的规则，用代码而不是嘱咐来执法。
+这一组插件装在一个真实运行的个人 Agent 网关（Hermes）上。它们不在提示词里，在 hook 里：模型读不到、改不了。每条插件对应一条已经出过事的规则，用代码而不是嘱咐来执法——能拦的直接拦；拦不了的那几条降级成改写/提醒/日志，并在包索引「类型」列写明，不留静默放行。
 
 ## 设计命题
 
@@ -38,17 +41,17 @@ make ci`（= `tools/ci_checks.py`，零第三方依赖）：语法、包结构�
 
 ## 包索引
 
-| 包 | hook | 拦什么 | 出处 |
-|:--|:--|:--|:--|
-| `l0-safety-guard` | pre_llm / pre_tool / post_tool | 唯一生产主机约束、禁止写外挂盘、文件名安全、备份目录只读、MEDIA 发送前校验 | 事故复盘 + 4 条 Iron Law |
-| `destructive-gate` | pre_tool_call | `DELETE FROM` / `DROP TABLE` / 索引覆盖 / 生产文件覆盖 / 批量脚本缺 checkpoint | batch-gate 审计 |
-| `injection-guard` | transform_tool_result / pre_tool_call | 提示词注入（L1 正则 + L2 语义审查双层） | 外部网页/文件投毒 |
-| `claim-verify-gate` | transform_llm_output | 回复里声称「已验证/已修复」但没贴验证输出 | 反复出现的口头完成 |
-| `conclusion-anchor` | （异步侧） | 结论与长期记忆矛盾 | 结论漂移 |
-| `cron-create-gate` | pre_tool_call | 创建定时任务时不带失败告警/后置钩子 | cron 静默失败 |
-| `intent-drift-guard` | pre_llm_call | 新指令与刚完成任务冲突时的隐式覆盖 | 意图漂移 |
-| `memory_summary_hook` | pre_llm_call | 新会话首轮摘要陈旧 | 上下文预算 |
-| `system_prompt_stability` | pre_llm_call | 系统提示字节漂移导致缓存击穿 | 缓存命中率下降 |
+| 包 | hook | 类型 | 检查什么 | 出处 |
+|:--|:--|:--|:--|:--|
+| `l0-safety-guard` | pre_llm / pre_tool / post_tool | 拦截 | 唯一生产主机约束、禁止写外挂盘、文件名安全、备份目录只读、MEDIA 发送前校验 | 事故复盘 + 4 条 Iron Law |
+| `destructive-gate` | pre_tool_call | 拦截 | `DELETE FROM` / `DROP TABLE` / 索引覆盖 / 生产文件覆盖 / 批量脚本缺 checkpoint | batch-gate 审计 |
+| `injection-guard` | pre_tool_call / transform_tool_result | 拦截（L1）+ 改写（标注） | 提示词注入（L1 正则命中即 block，L2 语义审查在工具结果上加标注） | 外部网页/文件投毒 |
+| `claim-verify-gate` | transform_llm_output | 改写（追加警告，不阻断） | 回复里声称「已验证/已修复」但没贴验证输出 → 在回复末尾追加 ⚠️ 提示 | 反复出现的口头完成 |
+| `conclusion-anchor` | （已退役，不注册 hook） | 观测（当前未启用） | 结论与长期记忆矛盾（hook 注册行已注释，职责移交 output-orchestrator） | 结论漂移 |
+| `cron-create-gate` | pre_tool_call | 建议（只记日志，不阻断） | 创建定时任务时不带失败告警/后置钩子 → 写一条 advisory 日志 | cron 静默失败 |
+| `intent-drift-guard` | pre_llm_call | 提醒（注入上下文） | 新指令与刚完成任务冲突时的隐式覆盖 | 意图漂移 |
+| `memory_summary_hook` | pre_llm_call | 改写（注入摘要） | 新会话首轮摘要陈旧 | 上下文预算 |
+| `system_prompt_stability` | pre_llm_call | 观测（只写告警/事件日志） | 系统提示字节漂移导致缓存击穿 | 缓存命中率下降 |
 
 ## 架构
 
@@ -94,19 +97,59 @@ cp qing-plugins/config.env.example ~/.hermes/.env.plugins   # 填自己的端点
 
 ```bash
 make ci            # 权威门禁（13 项）：语法/包结构/hook 声明/隐私扫描/声明完整性/宽 except 纪律/golden/conformance/降级留痕
-make test          # 回归层：执行 legacy/*/*.py 全部脚本，任一非零即失败；一个都没找到也算失败
+make test          # 回归层：legacy 回归脚本 + packages/*/tests 契约与冒烟，任一非零即失败；一个脚本都没找到也算失败
 ```
 
 `make test` 的真实行为（此前文档写成「逐个跑 `packages/*/tests/*.py`」，与代码不符，已更正）：
-`tools/run_tests.py` 递归执行 `legacy/` 下的**回归脚本**，测试形态是脚本 + fixture + 期望输出，
-不需要 mock 框架；涉及模型的用例在未配置环境变量时跳过。
+`tools/run_tests.py` 递归执行 `legacy/` 下的**回归脚本**，再跑 `packages/*/tests` 的契约与冒烟；
+测试形态是脚本 + fixture + 期望输出，不需要 mock 框架；涉及模型的用例在未配置环境变量时跳过。
 
-干净 clone 的实测基线（2026-12-13，`make test`）：legacy 回归 `SUMMARY pass=9 fail=0 skip=0`，
-包级契约 `pass=9 fail=0 of 9`、包冒烟 `pass=18 fail=0 of 9`，`make` 退出码 **0**。
-（供对照：2026-12-12 曾为 `pass=6 fail=3`、`make` 退出码 2；三条失败项 `legacy_v7_intent_matrix.py`
-（缺 `dg_v7` 模块）、`legacy_wrapper_norm_20261112.py`（`time -p` / `sudo --user root` 等命令包装器未归一化）、
-`legacy_ephemeral_batch_20261114.py`（批量去重与子进程计数不符）**均为测试脚手架 bug、非判据回归**，
-已于 2026-12-13 修完并复测为上表基线。）
+实测基线（2026-12-13 12:14 复测，**本表实测 HEAD = `1ce44f1`**，用它 `git archive` 导出的干净树跑，
+不是本仓脏工作树；两套 HOME 各跑一次）：
+
+| 环境 | legacy 回归 | 包级契约 | 包冒烟 | `make` RC |
+|:--|:--|:--|:--|:--|
+| 本机 HOME（已部署的 `~/.hermes`） | `pass=9 fail=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9` | 0 |
+| 空白 HOME（`HOME=$(mktemp -d)`，无任何预置） | `pass=9 fail=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9` | 0 |
+
+公开边界（隔离口径的真实前提——不是缺陷，也不是「已全绿」的例外清单）：
+
+- 夹具会在 `$HOME/.hermes/cache/scratch/` 下建临时树 ⇒ `$HOME` **必须可写**。实测：把 `HOME` 指到只读目录
+  （`chmod 555`），`make test` RC=1。
+- `legacy_xcopy_backup_20261122.py` 用绝对路径拼 shell 命令，**路径含空格**会被词法切开。实测
+  `HOME="…/sp ace_xxx"` 时该脚本 `4/21`、rc=1；`mktemp -d` 不产空格，故常规隔离口径 21/21 通过。
+- 它**不依赖本机备份区**：夹具自造 `.bak.s2d-<ts>` 与 s2d 中央库条目（`TGT_ROOT=~/.hermes/cache/scratch/dgxcopy-tgt-*`），
+  空 HOME 下实测 21/21 pass。`state/s2d_bak` 是被测逻辑的路径约定，不需要预置状态。
+  （外部复核在 `ac68b62` 上量到 `pass=8 fail=1` 属实，但那唯一的红是 `legacy_wrapper_norm_20261112.py`；
+  同一棵干净树里 xcopy 是 `21/21 pass`。）
+
+复现命令（两条都跑，不要只跑一条）：
+
+```bash
+D=$(mktemp -d) && git archive 253393c | tar -x -C "$D" && cd "$D" && make test   # 本机 HOME
+T=$(mktemp -d) && HOME=$T make test                                               # 空白 HOME
+```
+
+sha 口径（2026-12-13 12:02 改）：**本表不再把 sha 写死成「基线」**——每提交一次 HEAD 就变，硬写的 sha
+必在几分钟内过期，上一版就是这么写出「只在别的树成立」的假基线。改为：数字以**复跑命令 + 期望输出**为准，
+最近一次核过的树写在下面，任何人都能在当前 HEAD 上 3 分钟复现。
+
+- 已核通过的树（同一组数字逐字复现）：`253393c`、`1ea32f2`、`3bd514a`、`e6417d5`、`0d6142e`、`1ce44f1`，
+  都是用 `git archive` 导出的干净树、两套 HOME 各跑一次，`RC=0`、三条 SUMMARY 与上表一致。
+- 复核当前 HEAD：把上面两条命令里的 `253393c` 换成 `$(git rev-parse HEAD)` 再跑；输出与上表不符 ⇒ 本表过期，
+  改表而不是改命令。
+- 代码修复出处：`253393c`（wrapper_norm 自建 scratch 目录）。撤掉该行会立刻复现 `FileNotFoundError`（变异验证过）。
+
+历史更正（2026-12-13 12:00）：11:39 版此表写的基线 HEAD `1851732` 属分支 `release/iso-home-20261213`，
+**不在 main 线**（`git merge-base --is-ancestor 1851732 <当时 main>` 为假），当时 main 的 `ac68b62` 仍缺该
+修复——对 `ac68b62` 做 `git archive` 后跑空白 HOME，实测 `pass=8 fail=1`、RC=2，唯一红是
+`legacy_wrapper_norm_20261112.py` 的 `FileNotFoundError: .../.hermes/cache/scratch/dg-wrappernorm-*`
+（脚本 `mkdtemp(dir=$HOME/.hermes/cache/scratch)` 却没自建目录，属脚手架前提，非判据回归）。
+`253393c` 已把该修复落到 main 线并复测，上表即复测结果；把这一行修法撤掉会立刻复现同一条红（已做变异验证）。
+另：外部复核报「`legacy_xcopy_backup_20261122.py` 在隔离 HOME 下 rc=1」在 `253393c` 干净树未复现
+（同一棵树 `PASS legacy_xcopy_backup_20261122.py rc=0`，21/21）；若仍红，请贴该脚本的 `FAIL` 行原文再定位。
+再往前 2026-12-12 基线曾为 `pass=6 fail=3`、RC=2，三条失败项 `legacy_v7_intent_matrix.py`、
+`legacy_wrapper_norm_20261112.py`、`legacy_ephemeral_batch_20261114.py` 也全属脚手架 bug、非判据回归。）
 
 ## 从旧仓库迁移
 
@@ -135,7 +178,7 @@ make test          # 回归层：执行 legacy/*/*.py 全部脚本，任一非�
 
 ## 许可
 
-见 `LICENSE-TODO.md`（尚未选型）。
+MIT，见 `LICENSE`（`Copyright (c) 2026 ohtokaah-sys`）。选型过程留档在 `LICENSE-TODO.md`。
 
 每个包另有合成冒烟测试：`packages/<包名>/tests/test_smoke.py`（stdlib-only、无网络、不读生产状态），
 由 `make pkgtest` 统一执行。
