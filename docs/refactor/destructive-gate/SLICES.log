@@ -137,7 +137,7 @@ legacy：`legacy_failclosed_20261107.py` PASS（全部用例通过）。既存�
 里的 `_NO_EXPIRY_LOGGED` 在 HEAD 根级即不可 import（S20 起可变全局不进包根），留待清单收口时一并处理。
 BLUEPRINT 表 S21 之后无剩余切片；root 现 400 行 = 纯 re-export 面。
 
-## S22 完成：函数级质量拆分（quality_selfcheck 结构违规 → 0）
+## §17 / S22 完成：函数级质量拆分（destructive-gate 结构违规 31 → 0）
 
 口径与判据：`python3 ~/DSH_kaah/xq_monitor/xd_audit/quality_selfcheck.py --root packages/destructive-gate`
 （函数 ≤80 行 / CCN ≤15 / 嵌套 ≤4 / 文件 ≤600 行）。**未动 `wide_except` 类**（另有人统一口径）。
@@ -197,3 +197,20 @@ b2bcc50（_verify_override）。
 
 **范围外（只记账不修）**：`legacy/destructive-gate/` 现存 3 条 func_lines（main 104/85/224）、
 1 条 func_ccn（23）、2 条 wide_except —— 历史快照，按杨旸 2026-12-13 口径不修。
+
+**最终验收（杨旸 2026-12-13 实测确认，原文）**
+```
+PASS B1 make test        RC=0
+PASS B2 make golden      RC=0
+PASS B3 make ci          RC=0
+PASS B4 conformance      RC=0
+PASS B5 结构债(定制代码)  非 legacy 违规=0（legacy 记账不修）
+PASS B6 release_gate     RC=0
+PASS B7 脱敏扫描          RC=0
+== 结论: ALL_GREEN
+```
+- before / after（本包口径 `quality_selfcheck --except-policy=reasoned`）：**44（结构 31 + wide_except 13）→ 0**。
+  wide_except 13 条因带 reason 不计数，且本轮未改动其中任何一条。
+- 整仓：非 legacy 违规 0；legacy 侧 6 条（3 func_lines + 1 func_ccn + 2 wide_except）只记账不修。
+- 提交：19 个重构 commit + 1 个台账 commit，**全部本地，未 push**（清单见本节上方）。
+- 收工状态：不再开工、不 push、不开新任务。
