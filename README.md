@@ -15,7 +15,7 @@
 
 - `` `make ci` `` 是本仓**唯一权威门禁**：13 项检查含 `golden`、`conformance`、`except_reason`、`degradation`，
   绿＝全部绿（外部 `quality_selfcheck` 的 `wide_except` 是更严的外部视角，口径差异见 `KNOWN_LIMITS.md` KL-01）。
-  实现是 `tools/ci_checks.py`，零第三方依赖：语法、包结构、hook 声明、隐私扫描、声明完整性。**CI 不止这一层**：`.github/workflows/ci.yml` 同时跑 `make quality`（复杂度/安全/AST 拆分）与 gitleaks 密钥扫描，三项任一红都算 CI 红。
+  实现是 `tools/ci_checks.py`，零第三方依赖：语法、包结构、hook 声明、隐私扫描、声明完整性。**CI 不止这一层**：`.github/workflows/ci.yml` 同时跑 `make quality`（规模/复杂度/结构基线）与 gitleaks 密钥扫描，三项任一红都算 CI 红。
 - `make test`（= `tools/run_tests.py`）：`legacy/` 回归脚本 + `packages/*/tests` 契约与冒烟。具体数字不写在这里，
   跑下方「复跑命令」看 SUMMARY 末行——文档里的 pass 数总会过期，以命令输出为准。
 
@@ -104,13 +104,24 @@ make test          # 回归层：legacy 回归脚本 + packages/*/tests 契约�
 `tools/run_tests.py` 递归执行 `legacy/` 下的**回归脚本**，再跑 `packages/*/tests` 的契约与冒烟；
 测试形态是脚本 + fixture + 期望输出，不需要 mock 框架；涉及模型的用例在未配置环境变量时跳过。
 
-实测基线（2026-12-13 12:14 复测，**本表实测 HEAD = `1ce44f1`**，用它 `git archive` 导出的干净树跑，
-不是本仓脏工作树；两套 HOME 各跑一次）：
+实测基线（2026-12-13 12:48 复测，**本表实测 HEAD = `af5162c`**，用它 `git archive` 导出的干净树跑，
+不是本仓脏工作树）：
 
 | 环境 | legacy 回归 | 包级契约 | 包冒烟 | `make` RC |
 |:--|:--|:--|:--|:--|
 | 本机 HOME（已部署的 `~/.hermes`） | `pass=9 fail=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9` | 0 |
-| 空白 HOME（`HOME=$(mktemp -d)`，无任何预置） | `pass=9 fail=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9` | 0 |
+| 空白 HOME（`HOME=$(mktemp -d)`）· **外部复核实测** | **`pass=8 fail=1`**（`legacy_xcopy_backup` 的 N5/N5b 被门禁判「无最近备份」→ block） | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9` | **2** |
+| 空白 HOME（`HOME=$(mktemp -d)`）· 本机复核 | `pass=9 fail=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9` | 0 |
+
+**这两行空白 HOME 不一致，按最差口径对外声明（8/1、RC=2）**：同一 HEAD 的导出树上，外部复核
+（DSH）稳定复现 N5/N5b 被 block，本机 8 次复跑（`/tmp` 空目录与 `~/.hermes` 下空目录两种路径、
+`HERMES_ROOT` 有/无、外挂盘根有/无）全部 21/21 通过。差异未定位，记录见 `KNOWN_LIMITS.md` KL-11。
+复跑命令（两条都跑）：
+
+```bash
+D=$(mktemp -d) && git archive HEAD | tar -x -C "$D" && cd "$D" && make test   # 本机 HOME
+T=$(mktemp -d) && HOME=$T make test                                          # 空白 HOME
+```
 
 公开边界（隔离口径的真实前提——不是缺陷，也不是「已全绿」的例外清单）：
 
@@ -118,28 +129,26 @@ make test          # 回归层：legacy 回归脚本 + packages/*/tests 契约�
   （`chmod 555`），`make test` RC=1。
 - `legacy_xcopy_backup_20261122.py` 用绝对路径拼 shell 命令，**路径含空格**会被词法切开。实测
   `HOME="…/sp ace_xxx"` 时该脚本只有 4/21 例通过、rc=1；`mktemp -d` 不产空格，故常规隔离口径 21/21 通过。
-- 它不读本机备份区状态：夹具自造 `.bak.s2d-<ts>` 与 s2d 中央库条目（`TGT_ROOT=~/.hermes/cache/scratch/dgxcopy-tgt-*`），
-  空 HOME 下本机实测 21/21 pass。它真正的环境前提是**外挂盘夹具根**：原来写死 `/dev/shm`，容器/精简环境没有
-  该 tmpfs 时 `makedirs` 抛异常（2026-12-13 外部复核报的 `xcopy rc=1 0.2s` 就是这一形态，而 runner 只留末行、
-  把 `CLEANUP …` 当成了失败原因）。现改为 `DG_EXT_ROOT` → `/dev/shm` → `TMPDIR` 逐级回退，同设备时打
-  `NOTE` 继续跑（同设备口径下 21 条断言实测仍全成立），并且 `tools/run_tests.py` 失败时改印
-  `FAIL-DETAIL / FATAL / Traceback` 首行而不是末行。
-- **复现不一致的处理**：本机在 8 棵干净树上复跑均为两口径 9/0；如果你的环境仍出 `fail=1`，现在 `make test`
-  会直接打出该用例的 `FAIL-DETAIL`/`FATAL` 首行——把那一行贴出来即可定位，不要再从 `CLEANUP …` 行猜原因。
-
-复现命令（两条都跑，不要只跑一条）：
-
-```bash
-D=$(mktemp -d) && git archive 253393c | tar -x -C "$D" && cd "$D" && make test   # 本机 HOME
-T=$(mktemp -d) && HOME=$T make test                                               # 空白 HOME
-```
+- **已知差异（KL-11）**：`legacy_xcopy_backup_20261122.py` 的 `N5 同目录 .bak.s2d-<ts>→放行` 与
+  `N5b 同目录 .bak(mtime)→放行` 两条，在外部复核环境（空 HOME）里门禁判「无最近备份」→ block，夹具期望 pass。
+  本机同 HEAD 空 HOME 复跑为 pass（8 次，含 `/tmp` 与 `~/.hermes` 下两种路径、`HERMES_ROOT` 有/无），
+  差异原因未定位。夹具确实自造 `.bak.s2d-<ts>` 与 s2d 中央库条目（`TGT_ROOT=~/.hermes/cache/scratch/dgxcopy-tgt-*`），
+  所以问题在「门禁怎么认这份自造备份」，不在「夹具依赖了你的真实备份区」。
+- 外挂盘夹具根：原来写死 `/dev/shm`，容器/精简环境没有该 tmpfs 时 `makedirs` 抛异常（早期外部复核报的
+  `xcopy rc=1 0.2s` 是这一形态，而旧 runner 只留末行、把 `CLEANUP …` 当成了失败原因）。现为
+  `DG_EXT_ROOT` → `/dev/shm` → `TMPDIR` 逐级回退，同设备时打 `NOTE` 继续跑；`tools/run_tests.py`
+  失败时印 `FAIL-DETAIL / FATAL / Traceback` 首行而不是末行。
+- **复现不一致的处理**：以最差口径对外声明；你那侧跑出 `fail=1` 时，把 `FAIL-DETAIL` 首行连同
+  `echo $HOME; echo $TMPDIR; env | grep -E 'HERMES|DG_'` 一起贴出来即可定位。
 
 sha 口径（2026-12-13 12:02 改）：**本表不再把 sha 写死成「基线」**——每提交一次 HEAD 就变，硬写的 sha
 必在几分钟内过期，上一版就是这么写出「只在别的树成立」的假基线。改为：数字以**复跑命令 + 期望输出**为准，
 最近一次核过的树写在下面，任何人都能在当前 HEAD 上 3 分钟复现。
 
-- 已核通过的树（同一组数字逐字复现）：`253393c`、`1ea32f2`、`3bd514a`、`e6417d5`、`0d6142e`、`1ce44f1`，
-  都是用 `git archive` 导出的干净树、两套 HOME 各跑一次，`RC=0`、三条 SUMMARY 与上表一致。
+- 已核通过的树与**口径**（同一 HEAD 上分别跑本机 HOME / 空白 HOME）：
+  `253393c`、`1ea32f2`、`3bd514a`、`e6417d5`、`0d6142e`、`1ce44f1`、`c595854`、`af5162c` —— 这 8 棵在
+  **本机两口径**均 `RC=0`、三条 SUMMARY 与上表一致；其中空白 HOME 口径为**本机实测** 9/0，
+  外部复核同口径为 8/1（见 KL-11）。没有「只在有状态环境下核过」的树。
 - 复核当前 HEAD：把上面两条命令里的 `253393c` 换成 `$(git rev-parse HEAD)` 再跑；输出与上表不符 ⇒ 本表过期，
   改表而不是改命令。
 - 代码修复出处：`253393c`（wrapper_norm 自建 scratch 目录）。撤掉该行会立刻复现 `FileNotFoundError`（变异验证过）。
@@ -150,8 +159,8 @@ sha 口径（2026-12-13 12:02 改）：**本表不再把 sha 写死成「基线�
 `legacy_wrapper_norm_20261112.py` 的 `FileNotFoundError: .../.hermes/cache/scratch/dg-wrappernorm-*`
 （脚本 `mkdtemp(dir=$HOME/.hermes/cache/scratch)` 却没自建目录，属脚手架前提，非判据回归）。
 `253393c` 已把该修复落到 main 线并复测，上表即复测结果；把这一行修法撤掉会立刻复现同一条红（已做变异验证）。
-另：外部复核报「`legacy_xcopy_backup_20261122.py` 在隔离 HOME 下 rc=1」在 `253393c` 干净树未复现
-（同一棵树 `PASS legacy_xcopy_backup_20261122.py rc=0`，21/21）；若仍红，请贴该脚本的 `FAIL` 行原文再定位。
+另：外部复核报「`legacy_xcopy_backup_20261122.py` 在隔离 HOME 下 rc=1」本机多棵树未复现（本机该脚本
+21/21 pass），差异按 KL-11 以最差口径声明——上表空白 HOME 行已改为外部复核的 `pass=8 fail=1` / RC=2。
 再往前 2026-12-12 基线曾为 `pass=6 fail=3`、RC=2，三条失败项 `legacy_v7_intent_matrix.py`、
 `legacy_wrapper_norm_20261112.py`、`legacy_ephemeral_batch_20261114.py` 也全属脚手架 bug、非判据回归。）
 
