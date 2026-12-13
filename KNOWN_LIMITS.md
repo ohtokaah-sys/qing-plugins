@@ -25,11 +25,19 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 **可执行反证（2026-12-13 增补：把「不采纳」变成可复核的取舍）**
 
 `python3 tools/kl01_wide_except_diff.py`（已接线 `make ci` 的 `kl01_counterproof`，同源复用
-`except_reason` 的宽 except 定义，不另立一套口径）。2026-12-13 实测（88 个 .py）：
+`except_reason` 的宽 except 定义，不另立一套口径）。
 
-- 权威口径：未注明 `reason` 的宽 except = **0 处**（绿）；
-- 外部口径（`wide_except` 必须为 0）：全仓宽 except = **140 处** ⇒ 外部口径下**判红 140 处**；
-- 差异里 X 类 = 4 处，其中**协议 §4.5 强制**的 2 处：
+**三套计数、三套规则，数字一律以命令当场输出为准（不在本文写死）：**
+
+| 口径 | 规则 | 怎么看当前值 |
+|---|---|---|
+| 权威：`tools/check_except_reason.py` | 只查「宽 except 是否带 `# reason:`」；不带即红 | `python3 tools/check_except_reason.py`（末行给处数） |
+| 外部：`quality_selfcheck`（外部工具，不在本仓） | 任何宽 except 都计数，必须为 0 | 外部 quality_selfcheck（不在本仓）跑 `--root . --baseline .quality_baseline.json`，看 `wide_except` 行 |
+| 逐条分类：`tools/kl01_wide_except_diff.py` | 把外部口径命中的每一条按「协议强制 / 旁路降级 / 应修」分类 | 直接跑，末行给 X 类条数 |
+
+- 权威口径：未注明 `reason` 的宽 except = **0 处**（绿）——这条由 `make ci` 机械执法。
+- 外部口径的绝对条数会随代码变动（2026-12-14 实测 49 处；更早的 126/140 是不同时期的旧值，**已不引用**）。
+- 其中**协议 §4.5 强制**的 2 处（X 类里最硬的两条）：
   `packages/destructive-gate/guard_protocol.py:72`、`packages/l0-safety-guard/guard_protocol.py:64`
   （原文见 `docs/ARCH-guard-protocol.md:75`：任何包抛异常 ⇒ block（fail-closed），`rule_id=ADAPTER-ERROR`）。
   把这 2 处收窄成具体异常类型 = 让非预期异常冒到 hook 外层 = 协议要求的安全兜底失效。
