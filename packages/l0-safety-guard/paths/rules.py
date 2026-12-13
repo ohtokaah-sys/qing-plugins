@@ -107,17 +107,23 @@ CODE_TOOLS = {"execute_code"}
 # 授权依据仍以注释形式保留在本文件（治理溯源），只是「值」外移到 ~/.hermes/l0_hosts.yaml。
 _L0_HOSTS_FILE = os.path.expanduser("~/.hermes/l0_hosts.yaml")
 # 2026-12-13：配置键改中性名（prod_ip/prod_host），公开源码不再出现主机标识。
-#   已部署的私有 l0_hosts.yaml 用旧键名——下面 _legacy_host_value() 做读取兜底，
-#   旧键名字面量不在源码里，运行时拼装（见 _LEGACY_PROD_KEY_PREFIX）。
+#   已部署的私有 l0_hosts.yaml 若仍用旧键名，prod_* 缺失时按通用规则回读：
+#   从同一份配置里按 key 排序，取第一个非空的 *_ip / *_host（排除 neutral 键）。
 _L0_HOST_KEYS = ("prod_ip", "prod_host", "notebook_ip", "notebook_host")
-_LEGACY_PROD_KEY_PREFIX = "gem" + "12_"
 
 
-def _legacy_host_value(data: dict, key: str) -> str:
-    """新键缺失时回读历史键名（历史键名运行时拼装，不落字面量）。"""
-    if not key.startswith("prod_"):
-        return ""
-    return str(data.get(_LEGACY_PROD_KEY_PREFIX + key[len("prod_"):], "") or "")
+def _generic_host_fallback(data: dict, suffix: str) -> str:
+    """prod 键缺失时，取同后缀的第一个非空旧键值（不依赖具体主机名）。
+
+    排除中性配置键 prod_* / notebook_*；按 key 排序保证 YAML 键序不同也不漂移。
+    """
+    for key in sorted(k for k in data if isinstance(k, str)):
+        if not key.endswith(suffix) or key.startswith(("prod_", "notebook_")):
+            continue
+        value = data.get(key, "")
+        if value:
+            return str(value)
+    return ""
 
 
 def _load_l0_hosts() -> dict:
@@ -142,9 +148,9 @@ def _load_l0_hosts() -> dict:
                      _L0_HOSTS_FILE, type(data).__name__)
         return empty
     out = {k: str(data.get(k, "") or "") for k in _L0_HOST_KEYS}
-    for k in out:  # 新键缺失 → 回读历史键名（兼容已部署的私有配置）
-        if not out[k]:
-            out[k] = _legacy_host_value(data, k)
+    for key, suffix in (("prod_ip", "_ip"), ("prod_host", "_host")):
+        if not out[key]:  # 中性键缺失 → 通用旧键兜底（兼容已部署的私有配置）
+            out[key] = _generic_host_fallback(data, suffix)
     missing = [k for k, v in out.items() if not v]
     if missing:
         logger.error("l0-safety-guard: %s 缺少字段 %s → 对应主机按未知处理（fail-closed）",
