@@ -152,11 +152,8 @@
    "id": "N1_foreign_ssh",
    "file": "tools/golden/destructive-gate/cases/N1_foreign_ssh.json",
    "sha256": "f3e69576807fab701ec81b2b1e607f994a202cd8a04d8a4c6960670a169c6cc3",
-   "env_deps": [
-    "/etc/hermes/destructive-gate/patterns.yaml#NET-001.guide",
-    "~/.hermes/l0_hosts.yaml#host-token-normalize"
-   ],
-   "env_dep_reason": "逐字基线冻结部署判据库的引导文案；干净主机上该句不同（判定不变）。可执行判据见 manifest.portability 与 tools/golden/README.md"
+   "env_deps": [],
+   "env_dep_reason": "2026-12-13 密闭化后无环境依赖：判据源固定为仓内 patterns.yaml（部署库指针指到沙箱空目录），主机名占位由沙箱内缺失的 l0_hosts.yaml 决定"
   },
   {
    "id": "N1b_net_offenders",
@@ -182,10 +179,8 @@
    "id": "S3_tmp_output",
    "file": "tools/golden/destructive-gate/cases/S3_tmp_output.json",
    "sha256": "f0d6bb2864abfa48f2605dcca707126deac1b3e298b1c5b2d165357f47a76488",
-   "env_deps": [
-    "HOME 单段路径（/home/<user> 或 /root）"
-   ],
-   "env_dep_reason": "输出重定向改写为 <HOME>/hermes-local/产出区/…；嵌套 HOME 时行内归一化只吃一段会残留"
+   "env_deps": [],
+   "env_dep_reason": "2026-12-13 密闭化后无环境依赖：重定向目标按 HOME→<HOME> 先替、TMP→<TMP> 后替，嵌套 HOME 不再残留"
   },
   {
    "id": "O1_redirect_fn",
@@ -195,16 +190,21 @@
  ],
  "baseline": {
   "file": "tools/golden/destructive-gate/baseline.json",
-  "sha256": "f8a18ec06f3c4cdf1c788c1c43a0c2dbac73782ee39dc0d9db33d01710bbfd3d"
+  "sha256": "42906264721b977d07d0bef8760dbabee0e4aef60fd05b86edfc2ab32b0e4c2d"
  },
  "portability": {
+  "hermetic": true,
   "verified_at": "2026-12-13",
-  "reference_env": "gem12 生产机（/etc/hermes/destructive-gate/patterns.yaml 在位；~/.hermes/l0_hosts.yaml 在位）",
-  "clean_env_expected_diff": [
-   "N1_foreign_ssh"
+  "reference_env": "任意 Linux：本机 + python:3.11-slim 容器，两次 stdout 逐字节相同（sha256 见 README §5）",
+  "clean_env_expected_diff": [],
+  "how": "tests/golden/run_matrix.py 的 prepare_sandbox()/pin_deployment_pointers() 把环境钉成一套：①沙箱父目录排除 /tmp（/var/tmp 优先，GOLDEN_SANDBOX_BASE 可覆盖）②HOME=<TMP>/home ③TMPDIR=<TMP>/tmp ④HERMES_*/DG_*/DESTRUCTIVE_GATE_* 部署指针清零 ⑤根域判据库指针指到沙箱空目录并刷新 _patterns 缓存（等价『未部署根域』）⑥显式给 HERMES_OUTPUT_SLUG=golden，让 _output_slug() 的第①条解析路径命中、不再依赖配置/目录名推导",
+  "why_clean_env_differs": "已消灭：原 N1 文案来自部署库 /etc/hermes/destructive-gate/patterns.yaml、且主机名经 l0_hosts.yaml 归一；原 S3 产出区路径按录制机 HOME 展开，旧归一化只认单段家目录字面量。现在判据源固定为仓内 patterns.yaml，归一化按 HOME→<HOME> 先替、TMP→<TMP> 后替。",
+  "deployment_mode": "GOLDEN_DEPLOYMENT=1 跳过根域指针钉死，供人工比对部署库口径（此时 N1 预期 diff）；CI 与 make golden 不设置该变量",
+  "verified_commands": [
+   "python3 tests/golden/run_matrix.py destructive-gate  # 本机 → OK 36 cases, 0 diff",
+   "docker run --rm -v \"$PWD\":/w -w /w -e HOME=/tmp/h python:3.11-slim bash -lc 'mkdir -p /tmp/h; python3 -m pip install -q pyyaml; python3 tests/golden/run_matrix.py destructive-gate'  # 容器 → 同输出",
+   "make golden && make ci  # → packages=9 ran=9 cases=77 fail=0 / pass=14 fail=0"
   ],
-  "why_clean_env_differs": "N1 断言 NET-001 的逐字文案，该文案由部署判据库 /etc/hermes/destructive-gate/patterns.yaml 提供（本机定制为『禁止 SSH 外联（<HOST> 唯一主机约束）』）；干净主机落到仓内 patterns.json 文案，只有这一句不同，判定仍是 block。其余 34 例文案 /etc 与仓内一致（已逐条比对 guide）。",
-  "method": "cp -a 仓库到 scratch；把 packages/destructive-gate/rules/patterns.py 的 ROOT_DIR 改指 /nonexistent；跑 tests/golden/run_matrix.py destructive-gate → 实测 DIFF 1/35，id 恰为 N1_foreign_ssh",
-  "portable_companion": "N1b_net_offenders 覆盖同一判定逻辑（外部 SSH 目标识别），不依赖判据库文案"
+  "history": "2026-12-13 PR #13 CI 红：容器 HOME=/tmp/h ⇒ 沙箱落地 /tmp ⇒ _TMP_PREFIXES 命中临时目录重定向，S1/S2/S3 翻转、N1 文案随部署库变。四条根因与修法见 tools/golden/README.md §3"
  }
 }
