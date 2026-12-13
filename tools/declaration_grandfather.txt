@@ -10,3 +10,4 @@ docs/refactor/destructive-gate/BLUEPRINT.md	packages/destructive-gate/__init__.p
 docs/refactor/destructive-gate/BLUEPRINT.md	rules/patterns.yaml
 docs/refactor/loader-evidence.md	plugins/plugin_loader.py
 packages/destructive-gate/README.md	policy.yaml
+README.md	state/s2d_bak
