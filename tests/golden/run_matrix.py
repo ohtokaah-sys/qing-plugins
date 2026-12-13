@@ -135,7 +135,10 @@ def main():
         saved = apply_sets(mods, case.get("set"))
         try:
             out = fn(*case.get("args", []))
-        except Exception as exc:  # 夹具必须看见崩溃，不能吞
+        # reason: golden 夹具要把插件崩溃当「数据」记进基线（baseline 里确有 __exception__ 用例），
+        # 但只兜业务异常；SystemExit/KeyboardInterrupt 这类系统级异常照旧直接炸。
+        except (AttributeError, TypeError, ValueError, KeyError, IndexError, LookupError,
+                ArithmeticError, AssertionError, RuntimeError, OSError, ImportError) as exc:
             out = {"__exception__": type(exc).__name__ + ": " + str(exc)}
         finally:
             for m, key, value in saved:
