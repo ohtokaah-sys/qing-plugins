@@ -346,25 +346,35 @@ def _net_proxy_hosts(seg) -> list:
         return []
     out = []
     for tok in seg:
-        tok = tok.strip("'\"")
-        # `ProxyCommand=nc evil.example.com 22` 是一个 token：取等号右边再按空格/逗号拆
-        if "=" in tok:
-            tok = tok.split("=", 1)[1]
-        for part in re.split(r"[\s,]+", tok):
-            p = part.strip("'\"")
-            if not p or p.startswith("-"):
-                continue
-            if p.startswith("%") or any(x in p for x in ("%h", "%p", "%r", "%n")):
-                continue
-            if p.isdigit() or "/" in p or "~" in p:
-                continue
-            low = p.lower()
-            if low in _PROXY_CMD_NAMES or low.endswith(_PROXY_NON_HOST_SUFFIX):
-                continue
-            h = _host_of(p)
+        for part in _proxy_parts(tok):
+            h = _proxy_host_of(part)
             if h:
                 out.append(h)
     return list(dict.fromkeys(h for h in out if h))
+
+
+def _proxy_parts(tok: str) -> list:
+    """把一个 token 拆成候选片段：去引号 → 取等号右边 → 按空格/逗号切。"""
+    tok = tok.strip("'\"")
+    # `ProxyCommand=nc evil.example.com 22` 是一个 token：取等号右边再按空格/逗号拆
+    if "=" in tok:
+        tok = tok.split("=", 1)[1]
+    return re.split(r"[\s,]+", tok)
+
+
+def _proxy_host_of(part: str):
+    """候选片段 → 主机名；不是主机名则 None（判据见 _net_proxy_hosts 文档 D3）。"""
+    p = part.strip("'\"")
+    if not p or p.startswith("-"):
+        return None
+    if p.startswith("%") or any(x in p for x in ("%h", "%p", "%r", "%n")):
+        return None
+    if p.isdigit() or "/" in p or "~" in p:
+        return None
+    low = p.lower()
+    if low in _PROXY_CMD_NAMES or low.endswith(_PROXY_NON_HOST_SUFFIX):
+        return None
+    return _host_of(p)
 
 
 def _net_offenders(text: str) -> list:
