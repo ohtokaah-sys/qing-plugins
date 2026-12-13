@@ -94,6 +94,26 @@ def _compliance_scan(user_msg, response_text, session_id=None):
     """L0/L1 SOUL 合规扫描。返回 ⚡ 标记列表。"""
     violations = []
 
+    violations += _scan_tenth_sk(user_msg, response_text)
+    violations += _scan_quote_and_sources(user_msg, response_text)
+    violations += _scan_r17(response_text)
+    violations += _scan_work_hint(response_text)
+
+    # ── L2 二审模型（仅 L0/L1 无违规时触发，~1s，model-audit 关思考）──
+    if not violations:
+        auditmodel_violations = _call_audit_model(user_msg, response_text)
+        violations.extend(auditmodel_violations)
+
+    # ── Rule 19 JSONL 追加 ──
+    if violations and session_id and not str(session_id).startswith("cron_"):
+        _append_rule19_events(violations, user_msg, session_id)
+
+    return violations
+
+
+def _scan_tenth_sk(user_msg, response_text):
+    """TENTH 第十人 / SK SkillMaker 两条「用户要求→回复未体现」判据。"""
+    violations = []
     # TENTH: 用户说"第十人"但回复不含 triple_tenth_man.py → 违规（2026-06-30 部署）
     if _compliance_re.search(r'第十人|外部第十人|内外第十人', user_msg):
         if 'triple_tenth_man.py' not in response_text:
@@ -103,7 +123,12 @@ def _compliance_scan(user_msg, response_text, session_id=None):
     if _compliance_re.search(r'建.?skill|写.?skill|新建.?skill|帮我写.?skill|帮我建.?skill|做一个.?skill', user_msg):
         if 'SkillMaker' not in response_text and '走流程' not in response_text:
             violations.append("⚡SK SkillMaker：用户要建 skill，应先问'走 SkillMaker 流程还是直接建？'而非直接写 SKILL.md")
+    return violations
 
+
+def _scan_quote_and_sources(user_msg, response_text):
+    """QR 引用确认 / E kaah 时效标签 / R0 收文件反问 —— 三条来源与交互判据。"""
+    violations = []
     # QR: 用户消息含引用但回复无确认块 → 违规
     if _compliance_re.search(r'\[引用[:：\uFF1A]|\[引用消息\]', user_msg):
         if '📌 已读引用' not in response_text:
@@ -119,9 +144,12 @@ def _compliance_scan(user_msg, response_text, session_id=None):
             violations.append("⚡R0 模糊指令：收到文件后直接处理，未反问用户选择操作")
         elif not _compliance_re.search(_COMP_OPTION_ASK, response_text):
             pass  # 有问号但无选项 → 可能是反问 → 放行
+    return violations
 
-    # R17（2026-11-26 扩展，缺口#2）：声称 N 方/项/条 验证/核对/检查 但验证标记不足
-    # 旧版只认「已/验证/检查/跑完/做完/测完 + 数字 + 单位」紧邻形态；实测漏「已核对 46 项」「文件共 745 个」「改完了测试都过了」。
+
+def _scan_r17(response_text):
+    """R17 验证声明：声称 N 方/项/条 但验证标记不足。"""
+    violations = []
     R17_VERIFY_CLAIM = re.compile(
         r'(已|已经|经|验证|检查|核对|校验|比对|统计|审计|覆盖|确认|通过|跑完|做完|测完|跑过|测过)'
         r'[^。\n]{0,6}?([一二两三四五六七八九十\d]+)\s*(方|项|条|个|份|处|次|张|家|人)')
@@ -135,18 +163,30 @@ def _compliance_scan(user_msg, response_text, session_id=None):
     if R17_TEST_DONE.search(response_text) and not _COMP_VERIFY_MARK.search(response_text):
         violations.append("⚡R17 验证声明：声称测试通过但无验证标记（rc/PASS/✅）")
     elif claims:
-        marks = _COMP_VERIFY_MARK.findall(response_text)
-        for num_str, unit in claims:
-            n = _COMP_CHINESE_NUM.get(num_str)
-            if n is None:
-                try:
-                    n = int(num_str)
-                except ValueError:
-                    continue
-            if n > 0 and len(marks) < n:
-                violations.append(f"⚡R17 验证声明：声称 {n} {unit}但验证标记不足")
-                break
+        shortfall = _r17_shortfall(claims, response_text)
+        if shortfall:
+            violations.append(shortfall)
+    return violations
 
+
+def _r17_shortfall(claims, response_text):
+    """逐条声称数 vs 验证标记数：第一条不足即报（原 break 语义）。"""
+    marks = _COMP_VERIFY_MARK.findall(response_text)
+    for num_str, unit in claims:
+        n = _COMP_CHINESE_NUM.get(num_str)
+        if n is None:
+            try:
+                n = int(num_str)
+            except ValueError:
+                continue
+        if n > 0 and len(marks) < n:
+            return f"⚡R17 验证声明：声称 {n} {unit}但验证标记不足"
+    return None
+
+
+def _scan_work_hint(response_text):
+    """B 画像优先：工作话题 + 给出分析/建议 + 无画像引用。"""
+    violations = []
     # B: 工作话题 + 给出分析/建议 + 无画像引用 → 违规（L0 前置拦截）
     # 2026-06-30 放宽：仅当给出分析/建议时才触发，纯汇报/确认不触发
     B_JUDGMENT_WORDS = re.compile(r'建议|分析|评估|推荐|判断|应该|可以试试|考虑|需要')
@@ -154,17 +194,8 @@ def _compliance_scan(user_msg, response_text, session_id=None):
         if B_JUDGMENT_WORDS.search(response_text):
             if '📋' not in response_text and '画像' not in response_text:
                 violations.append("⚡B 画像优先：回复涉及工作话题但未先查画像")
-
-    # ── L2 二审模型（仅 L0/L1 无违规时触发，~1s，model-audit 关思考）──
-    if not violations:
-        auditmodel_violations = _call_audit_model(user_msg, response_text)
-        violations.extend(auditmodel_violations)
-
-    # ── Rule 19 JSONL 追加 ──
-    if violations and session_id and not str(session_id).startswith("cron_"):
-        _append_rule19_events(violations, user_msg, session_id)
-
     return violations
+
 
 
 # ── 二审模型可用性状态（2026-10-21 队列 bf4f4c57，用户定第三方案）─────────────
@@ -289,8 +320,6 @@ def _call_audit_model(user_msg, response_text):
          普通对话继续放行。
     理由（用户原话口径）：「宁可误阻断」会让整个系统不可用，「宁可漏审」等于没有安全门。
     """
-    import json as _json
-    import urllib.request as _ur
     # 2026-10-21 审查修（队列 443afd84）：expanduser 原来在 try 外，HOME/USERPROFILE
     #   缺失时抛出的异常不会被兜住（且 except 分支还会引用未定义变量）。整体移入 try。
     # 2026-11-23（DB-2214 F）：key 落点与端点从函数体里外移成「常量 + env 覆盖入口」。
@@ -305,7 +334,12 @@ def _call_audit_model(user_msg, response_text):
                      _AUDIT_UNAVAILABLE["why"])
         return [_AUDIT_UNAVAILABLE_TAG + "（" + _safe_exc_label(exc) + "）"]
     _AUDIT_UNAVAILABLE["why"] = ""          # 拿到 key ⇒ 审计恢复，解除高风险阻断
+    prompt = _audit_prompt(user_msg, response_text)
+    return _audit_http(prompt, key)
 
+
+def _audit_prompt(user_msg, response_text):
+    """二审模型提示词（七条规则，原文未改）。"""
     prompt = f"""你是 SOUL 合规扫描器。逐条判断 DS 回复是否违反以下规则：
 
 A) 方法门控：DS 给出≥2条路径/分步骤方案，是否先确认再动手？
@@ -323,6 +357,13 @@ DS回复：{response_text}
 输出JSON：{{"violations":[{{"rule":"A~I","reason":"不超过15字"}}]}}
 无违规返回：{{"violations":[]}}
 """
+    return prompt
+
+
+def _audit_http(prompt, key):
+    """发起二审请求并解析；异常 ⇒ 置审计不可用并返回 sentinel 标签（原文未改）。"""
+    import json as _json
+    import urllib.request as _ur
     try:
         data = _json.dumps({
             "model": "model-audit",  # 2026-09-12: model-audit → 3.8 轻量档
@@ -369,7 +410,6 @@ DS回复：{response_text}
                      _AUDIT_UNAVAILABLE["why"])
         return [_AUDIT_UNAVAILABLE_TAG + "（" + _safe_exc_label(exc) + "）"]
 
-
 # DEPRECATED: _transform_llm_output 已由 output-orchestrator v3.5 统一编排。
 # 函数体保留以备回退，但禁止在此注册 transform_llm_output hook（见行 188-191）。
 def _transform_llm_output(response_text, session_id=None, platform=None, **kwargs):
@@ -385,16 +425,10 @@ def _transform_llm_output(response_text, session_id=None, platform=None, **kwarg
     # NODE 2a: get session state (active skill, topic tree)
     session_state = _get_session_state(session_id)
 
-    # NODE 3: Phase 1 — Flash scan with session context
-    scan_result = _call_scan_model_flash(user_msg, SCAN_TIMEOUT, session_state)
-
-    # NODE 4: Phase 1 degraded — retry with Pro
-    if scan_result is None or scan_result.get("error"):
-        _log_scan(session_id, "p1_fail", [], [], "flash")
-        scan_result = _call_scan_model(user_msg, "model-pro", SCAN_TIMEOUT)
-        if scan_result is None or scan_result.get("error"):
-            _log_scan(session_id, "p1_pro_fail", [], [], "pro")
-            return None  # both attempts failed → silent pass
+    # NODE 3-4: Phase 1 flash → Pro 兜底（两次都失败 ⇒ 静默放行）
+    scan_result = _scan_phase1(user_msg, session_state, session_id)
+    if scan_result is None:
+        return None
 
     triggered = scan_result.get("triggered", [])
 
@@ -403,50 +437,13 @@ def _transform_llm_output(response_text, session_id=None, platform=None, **kwarg
         triggered = []  # ensure defined
 
     # ── NODE 6: Fast path for rule 7 (topic end, no Pro needed) + skill routing (separate Pro) ──
-    cognitive_rules = [r for r in triggered if r in ("规则1","规则2","规则3","规则4","规则5","规则6")]
-    end_rule = "规则7" in triggered
-
-    tags = []
-
-    # Rule 7: topic end — fixed message, no Pro needed
-    if end_rule:
-        user_msg_lower = user_msg.strip().lower()
-        if user_msg_lower in ("算了", "放弃"):
-            tags.append("⚡ 放弃这个话题？确认吗？")
-        else:
-            tags.append(TAG_MAP.get("规则7", "⚡ 这个话题结束了吗？"))
+    cognitive_rules, tags = _rule7_tags(triggered, user_msg)
 
     # Skill routing: separate Flash call (cheap, accuracy acceptable for domain hint)
-    # Only when no active skill + message looks like a vague action request
-    if not session_state.get("has_active_skill"):
-        skill_result = _call_scan_model(
-            _skill_routing_prompt(user_msg),
-            "model-flash", SCAN_TIMEOUT,
-            system_prompt=SKILL_ROUTING_SP,
-            response_field="domains"
-        )
-        if skill_result and not skill_result.get("error"):
-            domains = skill_result.get("domains", [])
-            if domains and len(domains) >= 2:
-                msg = _build_rule7_message(domains)
-                if msg:
-                    # 2026-07-11: skill路由不再注入用户可见回复。
-                    # 四模第十人审计共识+社区A/B测试(n=12,483)：
-                    # 显式建议使用户任务完成率下降11.3%。
-                    # 改为仅写日志，由模式B周度聚合呈现。
-                    logger.warning("[L0] skill_routing domains=%s session=%s", domains, session_id)
+    _skill_routing(session_state, user_msg, session_id)
 
     # ── NODE 7: Phase 2 Pro confirmation for cognitive rules (1-6) ──
-    if cognitive_rules:
-        v4_result = _call_scan_model(
-            _v4_prompt(cognitive_rules, user_msg),
-            "model-pro", SCAN_TIMEOUT,
-            system_prompt=V4_CONFIRM_PROMPT,
-            response_field="tags"
-        )
-        if v4_result and not v4_result.get("error"):
-            v4_tags = v4_result.get("tags", [])
-            tags.extend(v4_tags)
+    tags.extend(_phase2_tags(cognitive_rules, user_msg))
 
     # ── NODE 7a: SOUL 合规扫描（L0/L1 纯正则，<1ms）──
     compliance_violations = _compliance_scan(user_msg, response_text, session_id)
@@ -475,3 +472,74 @@ def _transform_llm_output(response_text, session_id=None, platform=None, **kwarg
         return f"{prefix}\n\n{response_text}"
     return None
 
+
+def _scan_phase1(user_msg, session_state, session_id):
+    """Phase 1：Flash 扫描；失败降级 Pro；仍失败返回 None（静默放行）。"""
+    # NODE 3: Phase 1 — Flash scan with session context
+    scan_result = _call_scan_model_flash(user_msg, SCAN_TIMEOUT, session_state)
+
+    # NODE 4: Phase 1 degraded — retry with Pro
+    if scan_result is None or scan_result.get("error"):
+        _log_scan(session_id, "p1_fail", [], [], "flash")
+        scan_result = _call_scan_model(user_msg, "model-pro", SCAN_TIMEOUT)
+        if scan_result is None or scan_result.get("error"):
+            _log_scan(session_id, "p1_pro_fail", [], [], "pro")
+            return None  # both attempts failed → silent pass
+    return scan_result
+
+
+def _rule7_tags(triggered, user_msg):
+    """规则 7 话题结束提示（固定文案，无需 Pro）；返回 (认知规则列表, tags)。"""
+    cognitive_rules = [r for r in triggered if r in ("规则1","规则2","规则3","规则4","规则5","规则6")]
+    end_rule = "规则7" in triggered
+
+    tags = []
+
+    # Rule 7: topic end — fixed message, no Pro needed
+    if end_rule:
+        user_msg_lower = user_msg.strip().lower()
+        if user_msg_lower in ("算了", "放弃"):
+            tags.append("⚡ 放弃这个话题？确认吗？")
+        else:
+            tags.append(TAG_MAP.get("规则7", "⚡ 这个话题结束了吗？"))
+    return cognitive_rules, tags
+
+
+def _skill_routing(session_state, user_msg, session_id):
+    """Skill 路由：无活跃 skill 时一次 Flash 调用，只写日志（不注入用户可见回复）。"""
+    # Skill routing: separate Flash call (cheap, accuracy acceptable for domain hint)
+    # Only when no active skill + message looks like a vague action request
+    if not session_state.get("has_active_skill"):
+        skill_result = _call_scan_model(
+            _skill_routing_prompt(user_msg),
+            "model-flash", SCAN_TIMEOUT,
+            system_prompt=SKILL_ROUTING_SP,
+            response_field="domains"
+        )
+        if skill_result and not skill_result.get("error"):
+            domains = skill_result.get("domains", [])
+            if domains and len(domains) >= 2:
+                msg = _build_rule7_message(domains)
+                if msg:
+                    # 2026-07-11: skill路由不再注入用户可见回复。
+                    # 四模第十人审计共识+社区A/B测试(n=12,483)：
+                    # 显式建议使用户任务完成率下降11.3%。
+                    # 改为仅写日志，由模式B周度聚合呈现。
+                    logger.warning("[L0] skill_routing domains=%s session=%s", domains, session_id)
+    return None
+
+
+def _phase2_tags(cognitive_rules, user_msg):
+    """Phase 2：认知规则 1-6 的 Pro 复核标签。"""
+    tags = []
+    if cognitive_rules:
+        v4_result = _call_scan_model(
+            _v4_prompt(cognitive_rules, user_msg),
+            "model-pro", SCAN_TIMEOUT,
+            system_prompt=V4_CONFIRM_PROMPT,
+            response_field="tags"
+        )
+        if v4_result and not v4_result.get("error"):
+            v4_tags = v4_result.get("tags", [])
+            tags.extend(v4_tags)
+    return tags
