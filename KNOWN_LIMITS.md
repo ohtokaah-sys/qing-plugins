@@ -11,8 +11,8 @@
 ## KL-01 `wide_except` 两套口径：权威是谁（外部评审 B-新-1）
 
 - **权威口径＝`make ci` 的 `except_reason`**（`tools/check_except_reason.py`）：规则是「宽 except 必须带 `# reason:` 说明为什么可以吞」；
-  条数以脚本末行为准（2026-12-13 实测：`宽 except 无 reason 合计 0 处，覆盖 0 个文件（扫过 87 个 .py）；grandfather 记账 0 处`，
-  `--strict` 通过）。总数不在文档里手抄，跑命令看。**2026-12-14 复测：同一命令末行 `扫过 88 个 .py`、`0 处`**（多出的 1 个是本轮新增的反证脚本 kl01_wide_except_diff.py，见下方复跑行；分母随脚本增长，不是回归）。
+  条数以脚本末行为准（跑命令看末行：形如 `宽 except 无 reason 合计 N 处，覆盖 M 个文件（扫过 K 个 .py）；grandfather 记账 0 处`，
+  `--strict` 通过）。总数不在文档里手抄，跑命令看。**末行的 N/M/K 每次可能不同（新增/删除文件都会变），以当场输出为准**（多出的 1 个是本轮新增的反证脚本 kl01_wide_except_diff.py，见下方复跑行；分母随脚本增长，不是回归）。
 - 外部工具 `quality_selfcheck` 用另一套口径（`wide_except` 必须为 0），本仓**不采纳为阻断项**，原因：把全部
   兜底 except 收窄成具体异常类型，会让「非预期异常类型」直接冒到 hook 外层——那是更差的工程实践
   （等于用更脆的代码换一个更好看的数字）。
@@ -94,7 +94,7 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 ## KL-04 `legacy_xcopy_backup.main` 行数随时间变化（历史手抄 223 → 2026-12-14 实测 245）/ CCN 未测
 
 **口径声明（2026-12-13 增补）**：`legacy/` 是**历史行为快照**，只用于回归基线，不参与本仓的结构/判据/复杂度口径——
-`make ci` 的 `except_reason` 只扫 `packages/`（实测 `扫过 87 个 .py`，不含 legacy；2026-12-14 复测同为该检查、分母 `88`），`make evidence` 的计数口径同样**排除
+`make ci` 的 `except_reason` 只扫 `packages/`（末行会打印扫过多少个 .py，不含 legacy；分母以当场输出为准 `88`），`make evidence` 的计数口径同样**排除
 `legacy/`**（由 evidence 工具侧实现排除，本仓库代码不为此改动）。评审看到 `legacy/` 里的行数/CCN，请按「冻结快照」而非
 「待重构生产代码」计分；把 `legacy/` 的重构计入产能或质量趋势，与本仓口径不一致。
 
