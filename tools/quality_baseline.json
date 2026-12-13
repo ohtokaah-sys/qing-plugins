@@ -1,7 +1,7 @@
 {
   "_note": "旧代码豁免账本：只许降不许升；新增文件不得入账",
   "debt_totals": {
-    "violations": 85
+    "violations": 78
   },
   "files": {
     "packages/claim-verify-gate/__init__.py": {
@@ -105,12 +105,6 @@
       "file_lines": 207,
       "func_max": 92,
       "wide_except": 0
-    },
-    "packages/injection-guard/__init__.py": {
-      "debt": "P1-REFACTOR",
-      "file_lines": 974,
-      "func_max": 102,
-      "wide_except": 24
     },
     "packages/intent-drift-guard/__init__.py": {
       "debt": "P1-REFACTOR",
