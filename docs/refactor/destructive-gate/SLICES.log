@@ -24,7 +24,7 @@
 > S16 归属核对：蓝图行范围 3109-3283 原文含 `_restart_intent` + handoff 区块；` _restart_intent` 已在台账 S11 搬进 `state/atq.py`（`__init__.py` 现由 `.state.atq` import），**未重搬**。`handoff_dispatch|handoff_replay|_HANDOFF_TIMEOUT_S` 全仓 grep 无命中（不存在）。push_guard.py 内 handoff 相关符号 0 命中——上轮「3 符号在 push_guard」的说法不成立，handoff 区块一直在 `__init__.py`。
 > S16 依赖偏差：`_log_handoff_restart` 需要 `_cmd_hash`，现居 `state/backup.py` ⇒ 新增 state→state 边；与既有 `state/override.py`、`state/store.py` 的 `from .backup import _cmd_hash` 同向（蓝图 §2 白名单未列该方向，属沿用既有实践，未新增环形）。
 
-> S12 符号（蓝图 §4.1 无 xcopy 清单，按 __init__.py grep `_xcopy*` 提取，维护者 2026-12-10 授权）：
+> S12 符号（蓝图 §4.1 无 xcopy 清单，按 __init__.py grep `_xcopy*` 提取，用户 2026-12-10 授权）：
 > 常量 `_XCOPY_SHALLOW_DEPTH` `_XCOPY_MAX_DEPTH` `_XCOPY_FIND_TIMEOUT` `_XCOPY_SEARCH_BUDGET`
 > `_XCOPY_VERIFY_BUDGET` `_XCOPY_AUTO_FSTYPES` `_XCOPY_VOLATILE_FSTYPES` `_XCOPY_SKIP_PREFIX_EXCEPTIONS`
 > `_XCOPY_AUTO_SKIP_PREFIX`；函数 `_xcopy_kind` `_xcopy_shape` `_xcopy_mount_of` `_xcopy_volatile_note`
@@ -34,7 +34,7 @@
 
 > S8–S10 完成时未补台账行，本轮 S11 一并补录；证据取自各自 commit message 原文（本轮未复跑那三片）。
 
-## 编号偏差说明（2026-12-10 维护者裁定：以本台账为准，蓝图编号作废、不重排）
+## 编号偏差说明（2026-12-10 用户裁定：以本台账为准，蓝图编号作废、不重排）
 
 蓝图 `BLUEPRINT.md §4` 的 S 编号是**按原文件行号顺序**排的；实际施工按「依赖方向 + 单片 ≤400 行 + 是否已有模块」重排，并多出蓝图里没有的 `state/store.py` 片。**偏移不是常数（−5…+1），禁止用加减推算，逐条查下表。**
 
@@ -192,13 +192,13 @@ b2bcc50（_verify_override）。
 **遗留（未修，需裁定）**：仓库自有棘轮 `make quality` 现 hard_fail=3，均为 **file_lines 增长**（拆函数必然多行）：
 `state/backup.py` 196→207、`state/dirwide.py` 384→442、`evaluators/push_guard.py` 310→329。
 三者均远低于 600 行上限，且 func_max 全部下降。修法二选一：①按台账既有做法更新
-`tools/quality_baseline.json` 这三个条目（属放宽阈值 ⇒ 需维护者裁定）②把新增 helper 再下沉到兄弟模块
+`tools/quality_baseline.json` 这三个条目（属放宽阈值 ⇒ 需用户裁定）②把新增 helper 再下沉到兄弟模块
 （不改基线，但模块数 +N）。未擅自改基线。
 
 **范围外（只记账不修）**：`legacy/destructive-gate/` 现存 3 条 func_lines（main 104/85/224）、
-1 条 func_ccn（23）、2 条 wide_except —— 历史快照，按维护者 2026-12-13 口径不修。
+1 条 func_ccn（23）、2 条 wide_except —— 历史快照，按用户 2026-12-13 口径不修。
 
-**最终验收（维护者 2026-12-13 实测确认，原文）**
+**最终验收（用户 2026-12-13 实测确认，原文）**
 ```
 PASS B1 make test        RC=0
 PASS B2 make golden      RC=0

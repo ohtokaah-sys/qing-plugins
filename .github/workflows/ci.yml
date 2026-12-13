@@ -29,6 +29,7 @@ jobs:
     # --check（本机 HOME 与空白 HOME 两口径）。干净 runner 上必须绿——任何偷偷依赖作者本机
     # ~/.hermes 的用例都会在这里暴露（处置见 docs/TEST_BASELINE.md「历史差异」与 KNOWN_LIMITS KL-11）；
     # 确实本环境判不了的用例显式 SKIP 并计入 SUMMARY，不折算成 PASS。
+    # 为什么不再单列 baseline job：make ci 已含 gen_baseline --check，单列会重复跑两遍 make test。
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
