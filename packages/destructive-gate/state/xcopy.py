@@ -252,50 +252,75 @@ def _xcopy_search(target: str, roots: list, is_ok=None):
     if not name or name in ('.', '..') or name == '/':
         return found, failures, blind
     deadline = time.time() + _XCOPY_SEARCH_BUDGET
+    tgt_abs = os.path.abspath(os.path.expanduser(target))
     for depth in (_XCOPY_SHALLOW_DEPTH, _XCOPY_MAX_DEPTH):
-        if found and depth == _XCOPY_MAX_DEPTH:
-            if is_ok is None or any(is_ok(c) for c in list(found)):
-                break                                # 浅层已有合格候选，不再往深里扫（省时间）
+        if _xcopy_search_done(found, depth, is_ok):
+            break                                # 浅层已有合格候选，不再往深里扫（省时间）
         for root in roots:
             if time.time() > deadline:
                 failures.append(f"{root}: 搜索总预算 {_XCOPY_SEARCH_BUDGET:.0f}s 用尽，该根未能扫完")
                 return found, failures, blind
-            try:
-                r = subprocess.run(
-                    ["find", root, "-maxdepth", str(depth), "-xdev",
-                     "(", "-name", _xcopy_find_pattern(name),
-                     # 2026-11-23 v15.1：改名副本（dir_copy / dir.bak / dir-20261123）也算候选。
-                     # 名字只用来「找候选」，放不放行一律由 _xcopy_verify 的内容比对说了算，
-                     # 所以放宽名字不会放宽判据，只是少一次「副本存在却报没副本」的误拦。
-                     "-o", "-name", "*" + _xcopy_find_pattern(name) + "*", ")",
-                     "-print"],
-                    capture_output=True, text=True, timeout=_XCOPY_FIND_TIMEOUT)
-            except subprocess.TimeoutExpired:
-                failures.append(f"{root}: find 超时 {_XCOPY_FIND_TIMEOUT}s（depth={depth}），"
-                                f"该根内有无副本 = 无法判定")
+            r, _find_fail = _xcopy_find(root, depth, name)
+            if _find_fail:
+                failures.append(_find_fail)
                 continue
-            except Exception as e:   # OSError/ValueError/UnicodeEncodeError… 一律记「判不了」
-            # reason: find 起不来记入 failures：最终计入失败清单影响退出码，属出声
-                failures.append(f"{root}: find 起不来（{type(e).__name__}）")
-                continue
+
             err = (r.stderr or '').strip()
             if r.returncode not in (0, 1):
                 failures.append(f"{root}: find rc={r.returncode} {err[:80]}")
                 continue
             if r.returncode == 1:
                 blind.append(f"{root}(depth{depth}) {err.splitlines()[0][:70] if err else 'rc=1'}")
-            for line in (r.stdout or '').splitlines():
-                cand = line.strip()
-                if not cand:
-                    continue
-                try:
-                    if os.path.samefile(cand, target):        # 就是目标自己（软链/挂载别名）
-                        continue
-                except OSError:
-                    pass
-                tgt_abs = os.path.abspath(os.path.expanduser(target))
-                if tgt_abs.startswith(cand.rstrip('/') + '/'):
-                    continue                                   # 候选是目标的祖先目录，不是副本
-                if cand != tgt_abs and cand not in found:
-                    found.append(cand)
+            _xcopy_collect(found, r.stdout, target, tgt_abs)
     return found, failures, blind
+
+
+def _xcopy_search_done(found: list, depth: int, is_ok) -> bool:
+    """浅层已有内容合格的候选时不再往深里扫（省时间）；否则继续下一趟。"""
+    if found and depth == _XCOPY_MAX_DEPTH:
+        return is_ok is None or any(is_ok(c) for c in list(found))
+    return False
+
+
+def _xcopy_find(root: str, depth: int, name: str):
+    """跑一次 find。返回 (CompletedProcess, None) 或 (None, 失败说明)。"""
+    try:
+
+        r = subprocess.run(
+            ["find", root, "-maxdepth", str(depth), "-xdev",
+             "(", "-name", _xcopy_find_pattern(name),
+             # 2026-11-23 v15.1：改名副本（dir_copy / dir.bak / dir-20261123）也算候选。
+             # 名字只用来「找候选」，放不放行一律由 _xcopy_verify 的内容比对说了算，
+             # 所以放宽名字不会放宽判据，只是少一次「副本存在却报没副本」的误拦。
+             "-o", "-name", "*" + _xcopy_find_pattern(name) + "*", ")",
+             "-print"],
+            capture_output=True, text=True, timeout=_XCOPY_FIND_TIMEOUT)
+    except subprocess.TimeoutExpired:
+
+        return None, (f"{root}: find 超时 {_XCOPY_FIND_TIMEOUT}s（depth={depth}），"
+                        f"该根内有无副本 = 无法判定")
+    except Exception as e:   # OSError/ValueError/UnicodeEncodeError… 一律记「判不了」
+    # reason: find 起不来记入 failures：最终计入失败清单影响退出码，属出声
+
+        return None, f"{root}: find 起不来（{type(e).__name__}）"
+    return r, None
+
+
+def _xcopy_collect(found: list, stdout: str, target: str, tgt_abs: str) -> None:
+    """把 find 输出里真正的「副本」候选并入 found（排除自身、祖先目录、重复）。"""
+
+    for line in (stdout or '').splitlines():
+        cand = line.strip()
+        if not cand:
+            continue
+        try:
+            if os.path.samefile(cand, target):        # 就是目标自己（软链/挂载别名）
+                continue
+        except OSError:
+            pass
+        tgt_abs = os.path.abspath(os.path.expanduser(target))
+        if tgt_abs.startswith(cand.rstrip('/') + '/'):
+            continue                                   # 候选是目标的祖先目录，不是副本
+        if cand != tgt_abs and cand not in found:
+            found.append(cand)
+
