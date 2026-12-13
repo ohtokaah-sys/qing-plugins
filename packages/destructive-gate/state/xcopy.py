@@ -183,35 +183,48 @@ def _xcopy_declared_copies(target: str, scan_text: str) -> list:
         if not pos:
             continue
         # -t <dir> / --target-directory=<dir>：落点在选项里，不在末尾位置参数
-        tdest = ""
-        args = argv[1:]
-        for i, a in enumerate(args):
-            if a in ("-t", "--target-directory") and i + 1 < len(args):
-                tdest = args[i + 1]
-            elif a.startswith("--target-directory="):
-                tdest = a.split("=", 1)[1]
-            elif a.startswith("-t") and len(a) > 2 and not a.startswith("--"):
-                tdest = a[2:]
-        if tdest:
-            srcs = [a for a in pos if os.path.abspath(os.path.expanduser(a)) !=
-                    os.path.abspath(os.path.expanduser(tdest))]
-            dest = tdest
-        else:
-            if len(pos) < 2:
-                continue
-            srcs, dest = pos[:-1], pos[-1]
+        tdest = _declared_target_dir(argv[1:])
+        srcs, dest = _declared_srcs_dest(pos, tdest)
         if not dest or not srcs:
             continue
-        if not any(os.path.abspath(os.path.expanduser(s)) == tgt for s in srcs):
-            continue
-        # 源以「/」或「/.」结尾 = 拷「内容」：落点是 dest 本身，不是 dest/basename
-        contents = any(s.endswith("/") or s.endswith("/.") for s in srcs)
-        d = os.path.abspath(os.path.expanduser(dest))
-        if contents:
-            out.append(d)
-        else:
-            out.append(os.path.join(d, os.path.basename(tgt)) if os.path.isdir(d) else d)
+        out.extend(_declared_dest_paths(srcs, dest, tgt))
     return out
+
+
+def _declared_target_dir(args: list) -> str:
+    """`-t <dir>` / `--target-directory=<dir>` / `-t<dir>` → 目标目录（无则空串）。"""
+    tdest = ""
+    for i, a in enumerate(args):
+        if a in ("-t", "--target-directory") and i + 1 < len(args):
+            tdest = args[i + 1]
+        elif a.startswith("--target-directory="):
+            tdest = a.split("=", 1)[1]
+        elif a.startswith("-t") and len(a) > 2 and not a.startswith("--"):
+            tdest = a[2:]
+    return tdest
+
+
+def _declared_srcs_dest(pos: list, tdest: str):
+    """位置参数 → (源列表, 落点)。落点走 -t 时源列表要排除落点自身。"""
+    if tdest:
+        srcs = [a for a in pos if os.path.abspath(os.path.expanduser(a)) !=
+                os.path.abspath(os.path.expanduser(tdest))]
+        return srcs, tdest
+    if len(pos) < 2:
+        return [], ""
+    return pos[:-1], pos[-1]
+
+
+def _declared_dest_paths(srcs: list, dest: str, tgt: str) -> list:
+    """本次拷贝类命令真正落到磁盘上的路径（源不是本目标 → 空列表）。"""
+    if not any(os.path.abspath(os.path.expanduser(s)) == tgt for s in srcs):
+        return []
+    # 源以「/」或「/.」结尾 = 拷「内容」：落点是 dest 本身，不是 dest/basename
+    contents = any(s.endswith("/") or s.endswith("/.") for s in srcs)
+    d = os.path.abspath(os.path.expanduser(dest))
+    if contents:
+        return [d]
+    return [os.path.join(d, os.path.basename(tgt)) if os.path.isdir(d) else d]
 
 
 def _xcopy_find_pattern(name: str) -> str:
