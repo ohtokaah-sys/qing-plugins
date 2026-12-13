@@ -24,11 +24,8 @@ conformance:  ## 两包统一 Guard 协议一致性（10 条合成命令，spec:
 pkgtest:  ## 9 个包的包级合成冒烟测试（stdlib-only）
 	python3 tools/run_pkg_tests.py
 
-golden:  ## golden 矩阵：9 个包逐条回归（全合成输入，冻结行为）
-	@fail=0; for p in $$(ls tools/golden | grep -v api_manifest | grep -v '\.json$$'); do \
-	  printf '%-26s ' $$p; \
-	  python3 tests/golden/run_matrix.py $$p || fail=1; \
-	done; exit $$fail
+golden:  ## golden 矩阵：9 个包逐条回归（单入口 tools/run_golden_all.py；全 SKIP / 空清单 / 清单被删 直接红）
+	python3 tools/run_golden_all.py
 
 quality:
 	python3 tools/quality_checks.py --root . --baseline tools/quality_baseline.json --thresholds tools/quality_thresholds.json --assert-debt
