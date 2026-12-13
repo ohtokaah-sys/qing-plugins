@@ -34,6 +34,9 @@ def main():
         tail = line[-1][:80] if line else ""
         print(f"{pkg:26s} {'OK ' if r.returncode == 0 else 'FAIL'} {tail}")
         if r.returncode != 0:
+            for line in line[-6:]:
+                print("    |", line[:160])
+        if r.returncode != 0:
             bad.append(pkg)
     print(f"SUMMARY golden packages={len(pkgs)} ran={len(pkgs)-len(skipped)} "
           f"skip_env={len(skipped)} fail={len(bad)}")
