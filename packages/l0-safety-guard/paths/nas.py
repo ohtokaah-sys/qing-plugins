@@ -132,44 +132,71 @@ def _nas_read_only_source(seg) -> bool:
     cmd = os.path.basename(toks[i])
     args = toks[i + 1:]
     if cmd in ("cp", "install"):
-        # DB-2050（2026-11-18）：`cp -t DIR src` / `--target-directory=DIR` 的**目的地是 DIR**，
-        # 不是「第一个操作数」。原实现把 `-t` 本身过滤掉、把它的值留成 operands[0]，
-        # 于是 `cp -t NAS_ROOT/dest src` 被判「从 NAS 读」放行——实际是往 NAS 写。
-        tdirs, rest = _split_target_dir(args)
-        if tdirs:
-            return not any(_NAS in t for t in tdirs)
-        operands = [a for a in rest if not a.startswith("-")]
-        return (len(operands) >= 2 and _NAS in operands[0]
-                and not any(_NAS in a for a in operands[1:]))
+        return _nas_cp_read_only(args)
     if cmd == "rsync":
-        # rsync 的 `-t` 是 preserve-times（无参），**不能**套 _split_target_dir。
-        # 2026-11-18 附带发现（与 DB-2050 同族，改前就存在）：_NAS_WRITE_SIGNAL_RE 只列了
-        # `sync`、没有 `rsync` ⇒ `rsync -a /local/ $NAS_ROOT/dir/` **从来没被拦过**（漏拦）。
-        # 信号集已补 `rsync`；dry-run 不写盘 ⇒ 直接判读，避免新增假红。
-        if "--dry-run" in args or "-n" in args:
-            return True
-        operands = [a for a in args if not a.startswith("-")]
-        return (len(operands) >= 2 and _NAS in operands[0]
-                and not any(_NAS in a for a in operands[1:]))
+        return _nas_rsync_read_only(args)
     if cmd == "ln":
-        # DB-2091（2026-11-18）：`ln -s <NAS 目标> <本地落点>` 只在本地建链接，**不写 NAS**；
-        # 原实现见 `ln` 一律判写（误拦）。判据改为「新建的链接落在哪」：
-        # 有 -t DIR 看 DIR，否则看最后一个操作数（ln 的落点）。
-        tdirs, rest = _split_target_dir(args)
-        if tdirs:
-            return not any(_NAS in t for t in tdirs)
-        operands = [a for a in rest if not a.startswith("-")]
-        if len(operands) >= 2:
-            return _NAS not in operands[-1]
-        return False
+        return _nas_ln_read_only(args)
     if cmd == "dd":
-        src_nas = any(a.startswith("if=") and _NAS in a for a in args)
-        dst_nas = any(a.startswith("of=") and _NAS in a for a in args)
-        return src_nas and not dst_nas
+        return _nas_dd_read_only(args)
     if cmd == "tar":
-        cdirs = [args[k + 1] for k, a in enumerate(args[:-1]) if a == "-C"]
-        return bool(cdirs) and not any(_NAS in c for c in cdirs)
+        return _nas_tar_read_only(args)
     return False
+
+
+def _nas_cp_read_only(args):
+    """cp/install：-t DIR 时 DIR 是目的地；否则第一个操作数是 NAS、其余都不是 ⇒ 读。"""
+    # DB-2050（2026-11-18）：`cp -t DIR src` / `--target-directory=DIR` 的**目的地是 DIR**，
+    # 不是「第一个操作数」。原实现把 `-t` 本身过滤掉、把它的值留成 operands[0]，
+    # 于是 `cp -t NAS_ROOT/dest src` 被判「从 NAS 读」放行——实际是往 NAS 写。
+    tdirs, rest = _split_target_dir(args)
+    if tdirs:
+        return not any(_NAS in t for t in tdirs)
+    operands = [a for a in rest if not a.startswith("-")]
+    return (len(operands) >= 2 and _NAS in operands[0]
+            and not any(_NAS in a for a in operands[1:]))
+
+
+def _nas_rsync_read_only(args):
+    """rsync：同 cp，但 `-t` 是 preserve-times（无参），不解析 -t。"""
+    # rsync 的 `-t` 是 preserve-times（无参），**不能**套 _split_target_dir。
+    # 2026-11-18 附带发现（与 DB-2050 同族，改前就存在）：_NAS_WRITE_SIGNAL_RE 只列了
+    # `sync`、没有 `rsync` ⇒ `rsync -a /local/ $NAS_ROOT/dir/` **从来没被拦过**（漏拦）。
+    # 信号集已补 `rsync`；dry-run 不写盘 ⇒ 直接判读，避免新增假红。
+    if "--dry-run" in args or "-n" in args:
+        return True
+    operands = [a for a in args if not a.startswith("-")]
+    return (len(operands) >= 2 and _NAS in operands[0]
+            and not any(_NAS in a for a in operands[1:]))
+
+
+def _nas_ln_read_only(args):
+    """ln：新建的链接落在哪——-t DIR 看 DIR，否则看最后一个操作数；落点非 NAS ⇒ 不写 NAS。"""
+    # DB-2091（2026-11-18）：`ln -s <NAS 目标> <本地落点>` 只在本地建链接，**不写 NAS**；
+    # 原实现见 `ln` 一律判写（误拦）。判据改为「新建的链接落在哪」：
+    # 有 -t DIR 看 DIR，否则看最后一个操作数（ln 的落点）。
+    tdirs, rest = _split_target_dir(args)
+    if tdirs:
+        return not any(_NAS in t for t in tdirs)
+    operands = [a for a in rest if not a.startswith("-")]
+    if len(operands) >= 2:
+        return _NAS not in operands[-1]
+    return False
+
+
+def _nas_dd_read_only(args):
+    """dd：NAS 只在 if= ⇒ 读；of= 指向 NAS ⇒ 写。"""
+    src_nas = any(a.startswith("if=") and _NAS in a for a in args)
+    dst_nas = any(a.startswith("of=") and _NAS in a for a in args)
+    return src_nas and not dst_nas
+
+
+def _nas_tar_read_only(args):
+    """tar：-C 目录不在 NAS ⇒ 读（解包到 SSD）；无 -C ⇒ 判不了方向，按写处理（保守）。"""
+    cdirs = [args[k + 1] for k, a in enumerate(args[:-1]) if a == "-C"]
+    return bool(cdirs) and not any(_NAS in c for c in cdirs)
+
+
 
 
 def _nas_write_in_shell(text) -> bool:
@@ -427,5 +454,4 @@ _DELEG_PREFIX = re.compile(
     r'\[(?:ASYNC|SYNC)\s+DELEGATION\s+(?:BATCH\s+)?COMPLETE.*?(deleg_[a-f0-9]+)\]',
     re.IGNORECASE
 )
-
 

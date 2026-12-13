@@ -223,6 +223,24 @@ def _protected_repo_push_guard(args: Any) -> str:
     """
     if not isinstance(args, dict):
         return ""
+    texts, repo_hint = _push_guard_texts(args)
+    _hint_repo = _protected_repo_hit(repo_hint)
+    for _key, t in texts:
+        _repo = _protected_repo_hit(t) or _hint_repo
+        if not _repo:
+            continue
+        cwd_hint = None if re.search(r"\bgit\s+-C\b", t) else (repo_hint or None)
+        if _contents_api_master_push(t):
+            return _protected_master_msg(_repo)
+        if _key in ("content", "new_string"):
+            continue          # 文件正文不判 push：写脚本 ≠ 执行脚本，避免误伤正常文档
+        if _git_push_master(t, cwd_hint):
+            return _protected_master_msg(_repo)
+    return ""
+
+
+def _push_guard_texts(args: dict):
+    """被扫描的 (字段名, 文本) 列表 + workdir 提示（非 dict 的 args 不会走到这里）。"""
     texts = []
     for key in ("command", "code", "content", "new_string", "workdir"):
         val = args.get(key, "")
@@ -230,32 +248,33 @@ def _protected_repo_push_guard(args: Any) -> str:
             texts.append((key, val))
     workdir = args.get("workdir", "")
     repo_hint = workdir if isinstance(workdir, str) else ""
-    _hint_repo = _protected_repo_hit(repo_hint)
-    for _key, t in texts:
-        _repo = _protected_repo_hit(t) or _hint_repo
-        if not _repo:
-            continue
-        cwd_hint = None if re.search(r"\bgit\s+-C\b", t) else (repo_hint or None)
-        # A) Gitea contents API 写入；branch 缺省 = 默认分支（master）
-        # 2026-11-12（D11）：原来正则里写死仓名；仓名命中的判定已上移到 _protected_repo_hit
-        if re.search(r"/repos/[^\s\"']+/contents", t, re.I):
-            if re.search(r"/pulls\b", t, re.I):
-                continue
-            # 2026-10-31 修（存量审查）：原来只认 PUT/POST/-d —— `-XDELETE` 删 master 文件不拦。
-            is_write = bool(re.search(r"(-X|--request)\s*['\"]?(PUT|POST|DELETE|PATCH)|(-d\s|--data)", t, re.I))
-            if not is_write:
-                continue
-            m = re.search(r"[\"']branch[\"']\s*:\s*[\"']([^\"']+)[\"']", t)
-            if (m is None) or (m.group(1).strip().lower() == "master"):
-                return _protected_master_msg(_repo)
-        if _key in ("content", "new_string"):
-            continue          # 文件正文不判 push：写脚本 ≠ 执行脚本，避免误伤正常文档
-        # B) git push 到 master（同一段命令里既有 push 又有 master）
-        # 2026-10-31 修（存量审查）：`\bmaster\b` 会把 `feature/master`、`master-backup` 也算进来
-        #   ⇒ 误拦正常推送。改成「分支名整体等于 master」：前边界不能是 / 或 - 之类的名字字符。
-        if re.search(r"\bgit\b[^;\n]*\bpush\b", t) and _push_targets_master(t, cwd=cwd_hint):
-            return _protected_master_msg(_repo)
-    return ""
+    return texts, repo_hint
+
+
+def _contents_api_master_push(t: str) -> bool:
+    """A) Gitea contents API 写入；branch 缺省 = 默认分支（master）。
+
+    2026-11-12（D11）：原来正则里写死仓名；仓名命中的判定已上移到 _protected_repo_hit。
+    """
+    if not re.search(r"/repos/[^\s\"']+/contents", t, re.I):
+        return False
+    if re.search(r"/pulls\b", t, re.I):
+        return False
+    # 2026-10-31 修（存量审查）：原来只认 PUT/POST/-d —— `-XDELETE` 删 master 文件不拦。
+    is_write = bool(re.search(r"(-X|--request)\s*['\"]?(PUT|POST|DELETE|PATCH)|(-d\s|--data)", t, re.I))
+    if not is_write:
+        return False
+    m = re.search(r"[\"']branch[\"']\s*:\s*[\"']([^\"']+)[\"']", t)
+    return (m is None) or (m.group(1).strip().lower() == "master")
+
+
+def _git_push_master(t: str, cwd_hint) -> bool:
+    """B) git push 到 master（同一段命令里既有 push 又有 master）。
+
+    2026-10-31 修（存量审查）：`\\bmaster\\b` 会把 `feature/master`、`master-backup` 也算进来
+      ⇒ 误拦正常推送。改成「分支名整体等于 master」：前边界不能是 / 或 - 之类的名字字符。
+    """
+    return bool(re.search(r"\bgit\b[^;\n]*\bpush\b", t)) and _push_targets_master(t, cwd=cwd_hint)
 
 
 def _output_redirect(tool_name: str, args: Any) -> tuple[Optional[str], Optional[str]]:

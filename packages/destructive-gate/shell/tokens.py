@@ -254,41 +254,55 @@ def _unparsed_delete_prefix_segments(text: str) -> list[str]:
         seg_raw = raw.strip()
         if not seg_raw:
             continue
-        # 先看**原始**段首 token：`/opt/x/bin/tool -R /p`、`./deploy.sh -r /p` 的命令路径会被
-        #   `_strip_prefix` 剥成 `tool /deploy.sh`，之后就没法区分「原本就是路径」和
-        #   「路径被吞剩的残渣」——所以这条判据必须拿原始 token 说话。
-        raw_toks = _shell_tokens(_REDIR_RE.sub(" ", seg_raw))
-        # 引号不闭合时 _shell_tokens 退回 split()，token 会带残引号（`'./x.sh`）——
-        #   判路径前先剥引号，否则「含 / 」误判成命令路径从而漏拦（2026-11-12 双模型自审 hn_ds 指出）。
-        _raw_head = raw_toks[0].strip("'\"") if raw_toks else ""
-        # 引号不闭合 = 这一段本来就没解析准 ⇒ 不享受「命令路径」豁免，一律进最坏解释
-        #   （`'./deploy.sh -r /backup` 这种残段曾因剥引号后含 `/` 被跳过；2026-11-12 终版自审 hn_ds）。
-        _balanced = (seg_raw.count("'") % 2 == 0) and (seg_raw.count('"') % 2 == 0)
-        if _balanced and _raw_head and "/" in _raw_head and not _raw_head.startswith("-"):
-            continue            # 明确的命令路径 —— 不是被 wrapper 吞掉的前缀
-        seg = _strip_prefix(seg_raw)
-        if not seg or _CD_SEG_RE.match(seg):
-            continue
-        seg_noredir = _REDIR_RE.sub(" ", seg)
-        toks = _shell_tokens(seg_noredir)
-        if not toks:
-            continue
-        head = toks[0].rsplit("/", 1)[-1]
-        if head in _KNOWN_CMD_HEADS:
-            continue
-        if _RSYNC_DELETE_SEG_RE.match(seg_noredir):
-            continue
-        flags, operands = [], []
-        for t in toks[1:]:
-            if t == "--":
-                break
-            (flags if t.startswith("-") else operands).append(t)
-        if not any(_RECURSIVE_FLAG_RE.match(t) for t in flags):
-            continue
-        if not any(_looks_like_path(t) for t in operands):
-            continue
-        out.append(seg_raw)
+        if _unparsed_seg_hit(seg_raw):
+            out.append(seg_raw)
     return out
+
+
+def _unparsed_seg_hit(seg_raw: str) -> bool:
+    """单个**原始段**是否命中「解析不出命令名 + 递归删除 + 路径」形态（最坏解释兜底）。"""
+
+    # 先看**原始**段首 token：`/opt/x/bin/tool -R /p`、`./deploy.sh -r /p` 的命令路径会被
+    #   `_strip_prefix` 剥成 `tool /deploy.sh`，之后就没法区分「原本就是路径」和
+    #   「路径被吞剩的残渣」——所以这条判据必须拿原始 token 说话。
+    raw_toks = _shell_tokens(_REDIR_RE.sub(" ", seg_raw))
+    # 引号不闭合时 _shell_tokens 退回 split()，token 会带残引号（`'./x.sh`）——
+    #   判路径前先剥引号，否则「含 / 」误判成命令路径从而漏拦（2026-11-12 双模型自审 hn_ds 指出）。
+    _raw_head = raw_toks[0].strip("'\"") if raw_toks else ""
+    # 引号不闭合 = 这一段本来就没解析准 ⇒ 不享受「命令路径」豁免，一律进最坏解释
+    #   （`'./deploy.sh -r /backup` 这种残段曾因剥引号后含 `/` 被跳过；2026-11-12 终版自审 hn_ds）。
+    _balanced = (seg_raw.count("'") % 2 == 0) and (seg_raw.count('"') % 2 == 0)
+    if _balanced and _raw_head and "/" in _raw_head and not _raw_head.startswith("-"):
+        return False            # 明确的命令路径 —— 不是被 wrapper 吞掉的前缀
+    seg = _strip_prefix(seg_raw)
+    if not seg or _CD_SEG_RE.match(seg):
+        return False
+    seg_noredir = _REDIR_RE.sub(" ", seg)
+    toks = _shell_tokens(seg_noredir)
+    if not toks:
+        return False
+    head = toks[0].rsplit("/", 1)[-1]
+    if head in _KNOWN_CMD_HEADS:
+        return False
+    if _RSYNC_DELETE_SEG_RE.match(seg_noredir):
+        return False
+    return _unparsed_write_shape(toks)
+
+
+def _unparsed_write_shape(toks: list) -> bool:
+    """有递归删除选项 + 至少一个像路径的操作数（`--` 之后不算操作数）。"""
+
+    flags, operands = [], []
+    for t in toks[1:]:
+        if t == "--":
+            break
+        (flags if t.startswith("-") else operands).append(t)
+    if not any(_RECURSIVE_FLAG_RE.match(t) for t in flags):
+        return False
+    if not any(_looks_like_path(t) for t in operands):
+        return False
+    return True
+
 
 _SHELL_TAIL_SEP_CHARS = ';&|'
 
@@ -342,4 +356,5 @@ _KNOWN_CMD_HEADS = frozenset({
 })
 
 _RECURSIVE_FLAG_RE = re.compile(r"^(?:-[A-Za-z]*[rR][A-Za-z]*|--recursive)$")
+
 

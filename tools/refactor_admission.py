@@ -64,25 +64,29 @@ def span(cell):
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
-def check(blueprint, root):
-    errs = []
-    text = open(blueprint, encoding="utf-8").read()
+def _check_sections(text, errs):
     for sec in SECTIONS:
         if not re.search(r"^##+\s*.*" + sec, text, re.M):
             errs.append(f"A1 缺章节「{sec}」")
+
+
+def _load_source(text, root, errs):
+    """A2 源文件声明与可读性；拿到 (源文本, 总行数, 顶层语句起点) 或 None（原逻辑就地早退）。"""
     src_rel = re.search(r"^源文件:\s*(\S+)\s*$", text, re.M)
     if not src_rel:
         errs.append("A2 缺「源文件: <相对路径>」声明")
-        return errs
+        return None
     src = os.path.join(root, src_rel.group(1))
     if not os.path.isfile(src):
         errs.append(f"A2 源文件不存在 {src_rel.group(1)}")
-        return errs
+        return None
     stext = open(src, encoding="utf-8").read()
     total = len(stext.splitlines())
     starts = {1} | {n.lineno for n in ast.parse(stext).body}
+    return stext, total, starts
 
-    mods = table_rows(text, "模块职责")
+
+def _check_coverage(mods, total, errs):
     if len(mods) < 3:
         errs.append(f"A2 模块职责表只有 {len(mods)} 行（要求 ≥3）")
     cover, expect = [], 1
@@ -98,7 +102,10 @@ def check(blueprint, root):
         expect = b + 1
     if cover and expect != total + 1:
         errs.append(f"A2 职责区间未覆盖全文：最后 {expect - 1}，文件 {total} 行")
+    return cover
 
+
+def _check_slices(text, cover, starts, root, errs):
     slices = table_rows(text, "切片清单")
     if not slices:
         errs.append("A3 切片清单为空")
@@ -122,6 +129,8 @@ def check(blueprint, root):
     if slices and cover and len(slices) != len(cover):
         errs.append(f"A3 切片数 {len(slices)} != 职责模块数 {len(cover)}（蓝图自相矛盾）")
 
+
+def _check_approval(blueprint, text, errs):
     appr = re.search(r"^-\s*批准人:\s*(\S.*)$", text, re.M)
     date = re.search(r"^-\s*批准日期:\s*(\S+)$", text, re.M)
     sha_line = SHA_LINE.search(text)
@@ -141,24 +150,40 @@ def check(blueprint, root):
         if cur != sha_line.group(1):
             errs.append(f"A5 蓝图改过但没重批：sha 记录 {sha_line.group(1)[:12]} != 现值 {cur[:12]}")
 
+
+def _check_golden(text, root, errs):
     pkg = re.search(r"^包名:\s*(\S+)\s*$", text, re.M)
     if not pkg:
         errs.append("A6 缺「包名: <pkg>」声明")
-        return errs
+        return
     gm = os.path.join(root, "tools", "golden", pkg.group(1), "manifest.json")
     if not os.path.isfile(gm):
         errs.append(f"A6 golden 矩阵基线缺失: tools/golden/{pkg.group(1)}/manifest.json")
-    else:
-        data = json.load(open(gm, encoding="utf-8"))
-        cases = data.get("cases", [])
-        if len(cases) < 3:
-            errs.append(f"A6 golden 用例只有 {len(cases)} 个（要求 ≥3）")
-        for c in cases:
-            f = os.path.join(root, c.get("file", ""))
-            if not c.get("file") or not os.path.isfile(f):
-                errs.append(f"A6 golden 用例文件不存在: {c.get('file')}")
-            elif c.get("sha256") and hashlib.sha256(open(f, "rb").read()).hexdigest() != c["sha256"]:
-                errs.append(f"A6 golden 用例被改过（sha 不符）: {c['file']}")
+        return
+    data = json.load(open(gm, encoding="utf-8"))
+    cases = data.get("cases", [])
+    if len(cases) < 3:
+        errs.append(f"A6 golden 用例只有 {len(cases)} 个（要求 ≥3）")
+    for c in cases:
+        f = os.path.join(root, c.get("file", ""))
+        if not c.get("file") or not os.path.isfile(f):
+            errs.append(f"A6 golden 用例文件不存在: {c.get('file')}")
+        elif c.get("sha256") and hashlib.sha256(open(f, "rb").read()).hexdigest() != c["sha256"]:
+            errs.append(f"A6 golden 用例被改过（sha 不符）: {c['file']}")
+
+
+def check(blueprint, root):
+    errs = []
+    text = open(blueprint, encoding="utf-8").read()
+    _check_sections(text, errs)
+    loaded = _load_source(text, root, errs)
+    if loaded is None:
+        return errs
+    _stext, total, starts = loaded
+    cover = _check_coverage(table_rows(text, "模块职责"), total, errs)
+    _check_slices(text, cover, starts, root, errs)
+    _check_approval(blueprint, text, errs)
+    _check_golden(text, root, errs)
     return errs
 
 
