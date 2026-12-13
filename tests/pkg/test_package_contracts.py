@@ -42,7 +42,10 @@ def main():
         try:
             load(pkg)
             importable = True
-        except Exception as exc:
+        # reason: 这里只兜「包 import 失败」这类可预期故障并记 FAIL；
+        # 未列出的异常（如系统级/第三方崩）照旧冒泡，红得更明显，不吞。
+        except (ImportError, OSError, SyntaxError, AttributeError,
+                NameError, TypeError, ValueError) as exc:
             importable = False
             fails.append(f"{pkg}: import 失败 {type(exc).__name__}: {exc}")
         outs = []
