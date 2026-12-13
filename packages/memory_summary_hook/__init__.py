@@ -255,9 +255,9 @@ MEMORY.md 原文：
         
         # ── 落盘闸门（2026-10-12 覆盖事故后加；与 cron 脚本共用同一判据）──
         try:
-            import sys as _sys, os as _os2
-            _sys.path.append(_os2.path.join(_HERMES_HOME, "scripts", "lib"))
-            import summary_write_gate as _gate
+            from .host_imports import load_host_module
+            _gate = load_host_module("summary_write_gate",
+                                     os.path.join(_HERMES_HOME, "scripts", "lib"))  # 2026-12-13：不改 sys.path
             _ok, _why = _gate.evaluate(summary, SUMMARY_FILE)
             if not _ok:
                 logger.error(f"memory-summary-hook: 拒绝落盘 —— {_why}")
