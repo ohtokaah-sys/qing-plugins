@@ -26,7 +26,28 @@ import sys
 import tempfile
 from pathlib import Path
 
-PLUGIN = os.path.expanduser("~/.hermes/plugins/destructive-gate/__init__.py")
+def _plugin_path(pkg: str) -> str:
+    """定位被测包：HERMES_ROOT → 本仓 packages/ → 本机安装（~/.hermes/plugins）。
+
+    隔离 HOME（HOME=/tmp/isolated_home make test）下不得依赖 ~/.hermes/plugins 真实路径；
+    仓内 packages/<pkg> 已是自包含副本，默认跑它。位置可用 HERMES_ROOT 覆盖
+    （变异验收：HERMES_ROOT=<改坏副本根> 跑本夹具必须 FAIL）。
+    """
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    cands = []
+    root = os.environ.get("HERMES_ROOT")
+    if root:
+        cands += [os.path.join(root, "packages", pkg, "__init__.py"),
+                  os.path.join(root, "plugins", pkg, "__init__.py")]
+    cands += [os.path.join(repo, "packages", pkg, "__init__.py"),
+              os.path.expanduser(f"~/.hermes/plugins/{pkg}/__init__.py")]
+    for c in cands:
+        if os.path.isfile(c):
+            return c
+    raise SystemExit("找不到被测包 %s，试过：%s" % (pkg, cands))
+
+
+PLUGIN = _plugin_path("destructive-gate")
 NL = chr(10)
 TAB = chr(9)
 
