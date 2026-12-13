@@ -209,6 +209,8 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
   退化判据：若 N5/N5b 又变回 `fail`（而不是 `skip`），或 `RC≠0`，本条「已关闭」即失效。
 - **2026-12-14 复跑核对（②快口径）**：`env -i … python3 legacy/destructive-gate/legacy_xcopy_backup_20261122.py` ⇒ `C17/C18 PASS` → `TOTAL 18/21 pass skip=3` → `CASES pass=18 fail=0 skip=3 of 21` → `CLEANUP tgt/ext/auto=False` → `RC=0`；N5/N5b 仍是 `skip` 不是 `fail`。
 
+- **复跑命令**：`grep -n "N5\|N5b" legacy/destructive-gate/legacy_xcopy_backup_20261122.py && HOME=$(mktemp -d) python3 legacy/destructive-gate/legacy_xcopy_backup_20261122.py; echo "RC=$?"`（隔离 HOME 下应全绿；若见 N5/N5b 被 block 说明该限制复现）
+
 ## KL-12 quality 棘轮按单指标比较，正向重构会误红（未改判据）
 
 - **现象**：`tools/quality_checks.py` 的红线是逐指标比的——`:220-227` 里 `file_lines` 或 `func_max` 任一大于基线就记 `WORSE`。拆分长函数会让 `func_max` 下降、`file_lines` 上升，整体变好的改动照样判红；合并小函数则反向误红。
