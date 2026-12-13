@@ -63,19 +63,50 @@ AWK_OLD = "$0 >= d { c++ } END { print c+0 }"
 
 
 def load_mod(path=PLUGIN):
-    """按文件路径加载模块 —— 兼容 .bak.xxx 这类无 .py 扩展名的副本。"""
-    loader = importlib.machinery.SourceFileLoader("dg_fixture_under_test", str(path))
-    spec = importlib.util.spec_from_loader("dg_fixture_under_test", loader)
+    """按文件路径加载模块 —— 兼容 .bak.xxx 这类无 .py 扩展名的副本，并按**包**加载。
+
+    插件 __init__.py 内含相对导入（from .rules.patterns import ...）：必须给
+    submodule_search_locations 并先登记 sys.modules，否则 ModuleNotFoundError。
+    """
+    path = str(path)
+    name = "dg_fixture_under_test"
+    loader = importlib.machinery.SourceFileLoader(name, path)
+    spec = importlib.util.spec_from_file_location(
+        name, path, loader=loader,
+        submodule_search_locations=[os.path.dirname(path)])
     m = importlib.util.module_from_spec(spec)
-    loader.exec_module(m)
+    sys.modules[name] = m
+    try:
+        loader.exec_module(m)
+    except BaseException:
+        for _k in [k for k in sys.modules if k == name or k.startswith(name + ".")]:
+            sys.modules.pop(_k, None)
+        raise
     return m
+
+
+def _bind_override_log(mod, path):
+    """把被测包**及其所有已加载子模块**的 OVERRIDE_LOG 绑定重定向到 path。
+
+    2026-12-13（迭代 2）：仓内插件已拆成 rules/ + state/ 子模块，写日志的 _log_override 住在
+    state/override.py，用的是**那个模块**的 OVERRIDE_LOG 全局 ⇒ 只改包级 re-export 不生效，
+    隔离 HOME 下会去写 ~/.hermes/state/risk_overrides.log。不依赖实现把常量留在哪一层。
+    """
+    pkg = mod.__name__
+    bound = [m for n, m in list(sys.modules.items())
+             if m is not None and (m is mod or n.startswith(pkg + "."))
+             and hasattr(m, "OVERRIDE_LOG")]
+    assert bound, "被测模块没暴露 OVERRIDE_LOG —— 夹具失配，应当 FAIL"
+    for m in bound:
+        setattr(m, "OVERRIDE_LOG", path)
+    return len(bound)
 
 
 def write_one(mod, command, session="sess-x"):
     """把 OVERRIDE_LOG 指向临时文件，真实调用 _log_override，返回原始文本。"""
     d = tempfile.mkdtemp(prefix="dgate_fixture_")
     p = Path(d) / "risk_overrides.log"
-    mod.OVERRIDE_LOG = p
+    _bind_override_log(mod, p)
     mod._log_override("ABC123", command, session)
     return p.read_text(encoding="utf-8")
 
@@ -144,7 +175,7 @@ def main():
     sanitized = (len(physical_lines(write_one(mod, "# c" + NL + "ls"))) == 1)
     d = tempfile.mkdtemp(prefix="dgate_contract_")
     p = Path(d) / "risk_overrides.log"
-    mod.OVERRIDE_LOG = p
+    _bind_override_log(mod, p)
     for i in range(3):
         mod._log_override("C%05d" % i, "# @checkpoint: 多行" + NL + "echo %d" % i + NL + "ls", "s")
     new_n = awk_count(p, AWK_NEW)
