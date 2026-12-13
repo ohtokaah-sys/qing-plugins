@@ -3,7 +3,7 @@
   "fn": "_check_terminal_targets",
   "id": "L1_ssh_foreign",
   "out": [
-   "root@203.0.113.7（非 host-a IP 且不在允许清单）"
+   "root@203.0.113.7（非 <生产主机> IP 且不在允许清单）"
   ]
  },
  {
@@ -15,21 +15,21 @@
   "fn": "_check_terminal_targets",
   "id": "L3_scp_out",
   "out": [
-   "root@203.0.113.7:/tmp/（非 host-a IP 且不在允许清单）"
+   "root@203.0.113.7:/tmp/（非 <生产主机> IP 且不在允许清单）"
   ]
  },
  {
   "fn": "_check_terminal_targets",
   "id": "L4_rsync",
   "out": [
-   "root@203.0.113.7:/tmp/（非 host-a IP 且不在允许清单）"
+   "root@203.0.113.7:/tmp/（非 <生产主机> IP 且不在允许清单）"
   ]
  },
  {
   "fn": "_code_argv_targets",
   "id": "L5_code_argv",
   "out": [
-   "root@203.0.113.7（非 host-a IP 且不在允许清单）"
+   "root@203.0.113.7（非 <生产主机> IP 且不在允许清单）"
   ]
  },
  {

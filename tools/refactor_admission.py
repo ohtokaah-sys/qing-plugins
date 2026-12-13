@@ -216,7 +216,7 @@ def selftest():
                 f"| S1 | 1-{slice_span[0]} | a.py | `python3 tools/verify_slice.py` |\n"
                 f"| S2 | {slice_span[0] + 1}-{slice_span[1]} | b.py | `python3 tools/verify_slice.py` |\n"
                 f"| S3 | {slice_span[1] + 1}-7 | c.py | `python3 tools/verify_slice.py` |\n\n"
-                "## 5 批准\n\n- 批准人: 维护者\n- 批准日期: 2026-12-10\n- 蓝图sha256: " + "0" * 64 + "\n")
+                "## 5 批准\n\n- 批准人: 用户\n- 批准日期: 2026-12-10\n- 蓝图sha256: " + "0" * 64 + "\n")
             p = os.path.join(tmp, "BLUEPRINT.md")
             open(p, "w").write(body)
             if with_sha:
