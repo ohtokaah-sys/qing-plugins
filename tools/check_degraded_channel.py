@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""A-新-1 的机械落点：降级必须留痕，而且这条纪律要能被变异打红。
+
+三条判据：
+  1) 三份 `_degraded.py` 必须逐字节相同（包间零依赖 ⇒ 只能靠一致性检查守）；
+  2) 真调用一次：写进临时 HERMES_HOME 的 degraded.jsonl 必须出现一行合法 JSON；
+  3) 三个已知静默退化点必须真的调用 `degraded(`（grep 命中，防「写了辅助没人用」）。
+"""
+
+import hashlib
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+PKGS = ["l0-safety-guard", "destructive-gate", "intent-drift-guard"]
+SITES = [
+    ("packages/intent-drift-guard/__init__.py", "intent-drift.chmod600"),
+    ("packages/l0-safety-guard/media/gate.py", "l0.flock_unlock"),
+    ("packages/destructive-gate/evaluators/cost_verify.py", "cost.alert_failed"),
+]
+
+
+def main():
+    fails = []
+
+    # 1) 三份助手一致
+    digests = {}
+    for pkg in PKGS:
+        p = ROOT / "packages" / pkg / "_degraded.py"
+        if not p.exists():
+            fails.append(f"{pkg}: 缺 _degraded.py")
+            continue
+        digests[pkg] = hashlib.sha256(p.read_bytes()).hexdigest()[:12]
+    if len(set(digests.values())) > 1:
+        fails.append(f"三份 _degraded.py 不一致：{digests}")
+
+    # 2) 真调用一次
+    tmp = tempfile.mkdtemp(prefix="degraded-selftest-")
+    code = (
+        "import sys; sys.path.insert(0, r'%s/packages/l0-safety-guard');"
+        "import _degraded; _degraded.degraded('selftest', 'ok')" % ROOT
+    )
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                       env={**os.environ, "HERMES_HOME": tmp})
+    log = pathlib.Path(tmp) / "state" / "degraded.jsonl"
+    if r.returncode != 0:
+        fails.append(f"助手指入失败 rc={r.returncode}: {(r.stderr or '')[:120]}")
+    elif not log.exists() or not log.read_text(encoding="utf-8").strip():
+        fails.append("调用 degraded() 后没有写出留痕")
+    else:
+        try:
+            rec = json.loads(log.read_text(encoding="utf-8").splitlines()[0])
+            assert {"ts", "where", "detail"} <= set(rec)
+        except Exception as exc:  # noqa: BLE001
+            fails.append(f"留痕不是合法 JSON：{exc}")
+
+    # 3) 三个站点真的接线
+    for rel, tag in SITES:
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        if tag not in text or "degraded(" not in text:
+            fails.append(f"{rel}: 未见 degraded({tag}) 调用")
+
+    if fails:
+        for f in fails:
+            print("FAIL", f)
+        return 2
+    print(f"OK 降级留痕通道正常（3 份助手一致、真调用留痕、3 个站点已接线）")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
