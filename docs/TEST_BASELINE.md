@@ -1,25 +1,39 @@
 # 测试基线（自动生成，勿手改）
 
-> 由 `make baseline`（`tools/gen_baseline.py`）生成：分别在本机 HOME 与空白 HOME 下跑一次
-> `make test`，数字直接取自 SUMMARY 行。README 只链接本文件，不再手写 pass/fail/RC。
-> `make ci` 会跑 `gen_baseline.py --check` 重算并比对下表，对不上就红。
+> **本文件随每次 `make baseline` 更新；引用方以 `--check` 为准**（`make ci` 会跑
+> `python3 tools/gen_baseline.py --check`，数字与实测对不上即红）。
+>
+> 由 `make baseline`（`tools/gen_baseline.py`）生成：分别在本机 HOME 与空白 HOME（清空
+> `HERMES_*`/`DG_*` 部署指针的干净口径）下跑一次 `make test`，数字直接取自 SUMMARY 行。
+> README 只链接本文件，不再手写 pass/fail/RC。
 
-- 生成时间：2026-12-13 13:49:46 CST
-- 生成时 HEAD：`8c6fb9d`（`8c6fb9d54dde6a6e4158d2f0c7b27c32bd0dfa74`），工作树：有未提交改动
+- 生成时间：2026-12-13 21:49:20 CST
+- 生成时 HEAD：`c29ff79`（`c29ff79725931cf2f577842e14b1cdb3efcc5681`），工作树：干净
   （本文件自身提交后 HEAD 会前移一次，故 sha 可能落后一格；数字与代码同源，--check 只比数字）
 - 命令：`make baseline`；单口径超时 900s
 
 | 环境 | legacy 回归 | 包级契约 | 包冒烟 | `make test` RC | 耗时 |
 |:--|:--|:--|:--|:--|:--|
-| 本机 HOME（继承 $HOME） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9 packages` | **0** | 39.1s |
-| 空白 HOME（mktemp -d，无预置） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9 packages` | **0** | 41.4s |
-| 空白 HOME · 外部观测（DSH 环境） | `pass=8 fail=1 skip=0` | —（外部未报） | —（外部未报） | **2** | — |
+| 本机 HOME（继承 $HOME） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9 packages` | **0** | 37.6s |
+| 空白 HOME（mktemp -d + 清空部署指针） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9 packages` | **0** | 2.6s |
 
-**门禁口径**：`--check` 只强制 **本机 HOME** 那一行；空白 HOME 的两行（本机观测 / 外部观测）都如实写进本文件，但**不参与 fail**——同一提交在不同环境结论不同时，不该让门禁被未定位的差异卡死。差异本身记在 `KNOWN_LIMITS.md` KL-11，定位清楚后再收紧。
+**用例级计数（SKIP 单列，不折算成 PASS）**：
 
-- 外部观测复现命令：`D=$(mktemp -d) && git archive HEAD | tar -x -C "$D" && cd "$D" && HOME=$(mktemp -d) make test`
-- 外部观测失败项：`legacy_xcopy_backup_20261122.py` 的 `N5 同目录 .bak.s2d-<ts>→放行` / `N5b 同目录 .bak(mtime)→放行` 被判 `act=block`（门禁理由「无最近备份」）
-- 该行**不作门禁**：同一提交在本机观测为 fail=0、外部为 fail=1，差异未定位，见 `KNOWN_LIMITS.md` KL-11
+- 本机 HOME（继承 $HOME）：`pass=20 fail=0 skip=1 of 21`
+- 空白 HOME（mktemp -d + 清空部署指针）：`pass=18 fail=0 skip=3 of 21`
+
+**门禁口径**：`--check` 同时强制 **本机 HOME** 与 **空白 HOME** 两行（pass/fail/skip 与 RC 都要一致）。空白口径已清掉 `HERMES_*`/`DG_*` 部署指针，等价于干净 runner；两行都绿才算绿。用例级 SKIP（例如宿主机归因判据脚本 `~/.hermes/scripts/s2d_gate.py` 不存在）单列在上一节并进 `SUMMARY cases`，不折算成 PASS，也不触发红。
+
+## 历史差异（已关闭）
+
+2026-12-13 外部复核（干净 runner 口径）曾观测到 `legacy_xcopy_backup_20261122.py` 的
+`N5 同目录 .bak.s2d-<ts>→放行` / `N5b 同目录 .bak(mtime)→放行` 判 `act=block`、`make test` RC=2。
+根因已定位：这两条的放行依赖宿主机 `~/.hermes/scripts/s2d_gate.py`（§2D 归因判据，不在本仓库），
+干净环境里该脚本不存在、门禁按 fail-closed 拦——不是实现坏了，是那个环境判不了这两条。
+现在判据脚本缺失时这两条**显式 SKIP**（`SKIP-DETAIL` 行 + `SUMMARY cases ... skip=N`），
+`make ci` 在 `env -i`（无 `HERMES_HOME`）下实测 RC=0；原登记的外部观测行随之撤销。
+
+处置记录见 `KNOWN_LIMITS.md` KL-11。
 
 ## 失败明细
 
@@ -35,15 +49,21 @@
 **本机 HOME（继承 $HOME）** rc=0
 
 ```
+SKIP-DETAIL legacy_xcopy_backup_20261122.py :: C15 自动发现根→放行 · /mnt/external-disk 不存在/不可写（示例外挂盘缺失）⇒ 本环境不可判定
 SUMMARY pass=9 fail=0 skip=0
+SUMMARY cases pass=20 fail=0 skip=1 of 21
 SUMMARY pkg_contracts pass=9 fail=0 of 9
 SUMMARY pkg_tests pass=18 fail=0 of 9 packages
 ```
 
-**空白 HOME（mktemp -d，无预置）** rc=0
+**空白 HOME（mktemp -d + 清空部署指针）** rc=0
 
 ```
+SKIP-DETAIL legacy_xcopy_backup_20261122.py :: N5 同目录 .bak.s2d-<ts>→放行 · act=block 归因判据不可用（$HERMES_HOME/scripts/s2d_gate.py 缺）⇒ 本环境不可判定；msg='🚫 破坏性操作门禁 · rm -rf 递归删除 n5-ts.txt 无最近备份。先执行： cp -a <path> <path> 然后重新执'
+SKIP-DETAIL legacy_xcopy_backup_20261122.py :: N5b 同目录 .bak(mtime)→放行 · act=block 归因判据不可用（$HERMES_HOME/scripts/s2d_gate.py 缺）⇒ 本环境不可判定；msg='🚫 破坏性操作门禁 · rm -rf 递归删除 n5b-plain.txt 无最近备份。先执行： cp -a <path> <path> 然'
+SKIP-DETAIL legacy_xcopy_backup_20261122.py :: C15 自动发现根→放行 · /mnt/external-disk 不存在/不可写（示例外挂盘缺失）⇒ 本环境不可判定
 SUMMARY pass=9 fail=0 skip=0
+SUMMARY cases pass=18 fail=0 skip=3 of 21
 SUMMARY pkg_contracts pass=9 fail=0 of 9
 SUMMARY pkg_tests pass=18 fail=0 of 9 packages
 ```
