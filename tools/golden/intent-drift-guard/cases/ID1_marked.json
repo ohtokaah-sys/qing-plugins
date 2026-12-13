@@ -1,0 +1,7 @@
+{
+ "id": "ID1_marked",
+ "fn": "_is_system_msg",
+ "args": [
+  "[SYS] 这是一条标记消息"
+ ]
+}

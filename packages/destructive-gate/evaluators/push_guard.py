@@ -57,6 +57,7 @@ def _output_slug() -> str:
         with open(cfg, encoding="utf-8") as fh:
             slugs = (yaml.safe_load(fh) or {}).get("slugs") or {}
     except Exception:
+    # reason: slug 白名单读不到视为空：没有放行项，推送判据全部照常走
         slugs = {}
     hh = os.environ.get("HERMES_HOME", "").rstrip("/")
     base = os.path.basename(hh) if hh else ""

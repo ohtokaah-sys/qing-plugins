@@ -1,0 +1,17 @@
+[
+ {
+  "fn": "_baseline_path",
+  "id": "SP1_path_a",
+  "out": "<TMP>/hermes_home/state/system_prompt_stability/sess-fixture-a.json"
+ },
+ {
+  "fn": "_baseline_path",
+  "id": "SP2_path_b",
+  "out": "<TMP>/hermes_home/state/system_prompt_stability/sess-fixture-b.json"
+ },
+ {
+  "fn": "_event_log_path",
+  "id": "SP3_event_log",
+  "out": "<TMP>/hermes_home/state/cache_break_events.log"
+ }
+]

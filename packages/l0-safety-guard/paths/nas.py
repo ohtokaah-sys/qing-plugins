@@ -10,7 +10,10 @@ import subprocess as _sp
 import threading
 import time as _time
 
-import yaml
+try:
+    import yaml  # optional: 零第三方依赖环境下由各调用点降级（patterns 走 fail-closed）
+except ImportError:  # pragma: no cover - 干净环境分支
+    yaml = None
 
 from .rules import (
     _NAS,
@@ -295,6 +298,7 @@ def _auto_connect_vpn():
                 _vpn_last_fail_time = _time.time()
                 logger.info(f"VPN auto-connect: unexpected output — {r.stdout[:100]}")
         except Exception as e:
+        # reason: VPN 输出异常时记失败时间戳触发退避：不重试风暴，且原因已 log
             _vpn_last_fail_time = _time.time()
             _vpn_consecutive_fails = getattr(_auto_connect_vpn, "_fail_count", 0) + 1
             _auto_connect_vpn._fail_count = _vpn_consecutive_fails
@@ -321,6 +325,7 @@ def _kick_auto_connect_vpn() -> None:
         try:
             _auto_connect_vpn()
         except Exception as e:     # 后台线程异常必须记录，绝不能静默吞掉
+        # reason: 仅记录日志，不改变后续流程（旁路降级）
             logger.warning("l0-safety-guard: 后台 VPN 连接异常: %s", e)
         finally:
             _vpn_connect_inflight.clear()
@@ -333,6 +338,7 @@ def _kick_auto_connect_vpn() -> None:
     try:
         _worker_thread.start()
     except Exception as _start_exc:
+    # reason: 沿用 DB-058 结论：先 start 再 set 会泄漏线程，异常路径记日志后放弃本次连接
         # DB-058（2026-11-15）：旧实现先 set 再 start，start() 抛异常（典型：线程数打满
         #   RuntimeError: can't start new thread）时 _worker 从未运行 ⇒ 它的 finally 永不
         #   执行 ⇒ 标志永久置位 ⇒ 此后所有网络工具静默跳过 VPN 自动连接。外部看一切正常，
@@ -377,6 +383,7 @@ def _load_subagent_output_dir() -> str:
                        _L0_PATHS_FILE, _DEFAULT_OUTPUT_DIR)
         return _DEFAULT_OUTPUT_DIR
     except Exception as _e:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("l0-safety-guard: 读取 %s 失败(%s) ⇒ 子Agent产出目录回退 %s",
                        _L0_PATHS_FILE, _e, _DEFAULT_OUTPUT_DIR)
         return _DEFAULT_OUTPUT_DIR

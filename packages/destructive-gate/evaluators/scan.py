@@ -29,7 +29,7 @@ from ..shell.bodies import (
 from ..shell.targets import _S2D_WRITE_ENABLED, _is_write_tool, _tool_name_candidates
 from ..state.atq import _restart_intent
 from ..state.backup import _extract_target_path, _has_recent_backup, _is_backup_artifact
-from ..state.dirwide import _relocate_s2d_block
+from ..state.dirwide import _relocate_s2d_block, _dirwide_s2d_block
 from ..state.handoff import _soft_confirm_gate
 from ..state.reprepare import _AUTO_REPREPARE_ENABLED, _auto_reprepare, _can_auto_reprepare
 from ..state.s2d import _S2D_FILE_RULES, _s2d_exempt, _s2d_ok, _s2d_prefetch_exempt
@@ -41,7 +41,19 @@ def _scan_tool_call(tool_name: str, args: Any) -> tuple[str, str]:
     """返回 (action, message)。action ∈ {'block', 'pass'}。
 
     注：'warn' 已弃用（框架层无 warn 通道，返回 warn = 放行）；派发层保留 warn→block 兜底。
+    **先于通用模式匹配**：目录级删除/替换会连带销毁未结案 §2D 活备份（v9b 2026-10-24）。
+    2026-12-13 修：`_dirwide_s2d_block` 曾被 __init__ 导入但**从未被调用** ⇒ 删备份目录命中的是通用
+    RM-001，用户看不到「这会连带销毁活回退点」，且 `rsync --delete` 形态完全漏拦（夹具 S3 变红）。
     """
+    _dw_text = ""
+    if isinstance(args, dict):
+        _dw_text = str(args.get("command") or args.get("code") or "")
+    if _dw_text:
+        _dw_msg = _dirwide_s2d_block(_dw_text)
+        if _dw_msg:
+            logger.warning("destructive-gate BLOCKED (dirwide s2d delete/replace)")
+            return 'block', _dw_msg
+
     # ── v5 产出区重定向前置分支（先于一切模式匹配）：临时目录+产出扩展名 → 机械提示 ──
     _redir_path, _redir_msg = _output_redirect(tool_name, args)
     if _redir_path is not None and _redir_msg:

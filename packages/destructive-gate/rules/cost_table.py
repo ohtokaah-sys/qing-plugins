@@ -67,6 +67,7 @@ def _cost_lib(loud: bool = True):
         _COST_CACHE["lib"] = _gl
         return _gl
     except Exception as exc:  # 出声，不静默
+    # reason: gate lib 导入失败记入 _COST_CACHE[lib_err] 供上层展示：错误外露，不吞
         _COST_CACHE["lib_err"] = f"{type(exc).__name__}: {exc}"
         if loud:
             sys.stderr.write(f"[COST-001] gate_lib 不可用（支出闸停判，非放行）：{_COST_CACHE['lib_err']}\n")
@@ -87,6 +88,7 @@ def _cost_ledger_mod():
         _COST_CACHE["ledger_mod"] = _cl
         return _cl
     except Exception as exc:
+    # reason: 账本接口失败记入 ledger_err 供上层展示：错误外露，不吞
         _COST_CACHE["ledger_err"] = f"{type(exc).__name__}: {exc}"
         sys.stderr.write(f"[COST-001] cost_ledger 不可用（价目不可得 ⇒ 按无法估算处理）："
                          f"{_COST_CACHE['ledger_err']}\n")
@@ -103,6 +105,7 @@ def _cost_say(msg: str) -> None:
     try:
         sys.stderr.write(msg.rstrip() + "\n")
     except Exception:
+    # reason: 写 stderr 失败（下游管道已关闭/SIGPIPE）与本次判定无关：成本表已算完，输出失败不改变裁决
         pass
 
 
@@ -125,6 +128,7 @@ def _cost_policy() -> dict:
             raw = full.get("cost") or {}
             gate_cfg = (full.get("gates") or {}).get(_COST_GATE) or {}
         except Exception as exc:
+        # reason: 仅记录日志，不改变后续流程（旁路降级）
             _cost_say(f"[COST-001] 读 policy 失败（用默认值）：{type(exc).__name__}: {exc}")
     for k, v in raw.items():
         if v is not None:
@@ -137,6 +141,7 @@ def _cost_policy() -> dict:
         if lib is not None and lib.global_switch_off():
             pol["mode"] = "off"
     except Exception:
+    # reason: 读全局开关失败时保持收费判定（不改 mode=off）：默认按更严的方向走，宁可多拦一次成本提示
         pass
     return pol
 
@@ -191,6 +196,7 @@ def _cost_price_table(pol: dict) -> dict:
         try:
             tbl = cl.load_table(path)
         except BaseException as exc:   # load_table 用 SystemExit 报错
+        # reason: 仅记录日志，不改变后续流程（旁路降级）
             _cost_say(f"[COST-001] 价目表读取失败（{path}）：{exc}")
             tbl = None
     if tbl is None:
@@ -208,6 +214,7 @@ def _cost_pricer(pol: dict):
     try:
         return cl.Pricer(tbl), tbl
     except Exception as exc:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         _cost_say(f"[COST-001] Pricer 构造失败：{type(exc).__name__}: {exc}")
         return None, {}
 

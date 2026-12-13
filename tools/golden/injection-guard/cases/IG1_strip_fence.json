@@ -1,0 +1,7 @@
+{
+ "id": "IG1_strip_fence",
+ "fn": "_strip_fence",
+ "args": [
+  "```\nhello\n```"
+ ]
+}

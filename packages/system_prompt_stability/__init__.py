@@ -44,6 +44,7 @@ def _load_baseline(session_id: str):
             with open(p) as f:
                 return json.load(f)
     except Exception as e:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("system-prompt-stability: load baseline failed: %s", e)
     return None
 
@@ -63,6 +64,7 @@ def _save_baseline(session_id: str, turn_id, system_hash: str, size: int) -> Non
                 f,
             )
     except Exception as e:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("system-prompt-stability: save baseline failed: %s", e)
 
 
@@ -78,6 +80,7 @@ def _append_event(session_id: str, turn_id, old_hash: str, new_hash: str, size: 
         logger.warning("system-prompt-stability: CACHE BREAK session=%s turn=%s %s->%s",
                        session_id, turn_id, old_hash[:8], new_hash[:8])
     except Exception as e:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("system-prompt-stability: append event failed: %s", e)
 
 
@@ -129,6 +132,7 @@ def _inject(**kwargs) -> dict:
             _save_baseline(session_id, turn_id, system_hash, size)
         return {}
     except Exception as e:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("system-prompt-stability: hook error: %s", e)
         return {}
 
