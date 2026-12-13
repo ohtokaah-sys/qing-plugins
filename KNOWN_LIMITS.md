@@ -7,9 +7,10 @@
 ## KL-01 `wide_except` 两套口径：权威是谁（外部评审 B-新-1）
 
 - **权威口径＝`make ci` 的 `except_reason`**（`tools/check_except_reason.py`）：规则是「宽 except 必须带 `# reason:` 说明为什么可以吞」；
-  当前 126 处宽 except / 127 处 reason / 未标注 0 处，`--strict` 通过。
-- 外部工具 `quality_selfcheck` 用另一套口径（`wide_except` 必须为 0），本仓**不采纳为阻断项**，原因：把 126 处
-  兜底 except 全部收窄成具体异常类型，会让「非预期异常类型」直接冒到 hook 外层——那是更差的工程实践
+  条数以脚本末行为准（2026-12-13 实测：`宽 except 无 reason 合计 0 处，覆盖 0 个文件（扫过 87 个 .py）；grandfather 记账 0 处`，
+  `--strict` 通过）。总数不在文档里手抄，跑命令看。
+- 外部工具 `quality_selfcheck` 用另一套口径（`wide_except` 必须为 0），本仓**不采纳为阻断项**，原因：把全部
+  兜底 except 收窄成具体异常类型，会让「非预期异常类型」直接冒到 hook 外层——那是更差的工程实践
   （等于用更脆的代码换一个更好看的数字）。
 - **判定**：两者不一致时不改代码迎合数字；`make ci` 绿＝本仓口径达标，`quality_selfcheck` 的 wide_except
   计数只作外部视角参考，已在此登记差异与理由。
@@ -123,7 +124,7 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **处置**：① `.github/workflows/ci.yml` 的 `full` job 显式 `pip install pyyaml`（有则全跑，真修）；② 夹具把依赖做成**可见 SKIP**——检测到 `yaml` 缺席（或规则文件未被采纳）时，那 3 条打 `SKIP-DETAIL … 环境缺 PyYAML` 并计入 `CASES … skip=3 of 13` 与 `SUMMARY cases`，不伪装成断言失败；③ 兜底规则本身仍是 `mode=block`（安全侧），未改判据。
 - **实测**：容器（`python:3.11-slim` + 非 root `runner` 用户、HOME 指向 runner 家目录，`at`/`git`/`make` 均缺席）无 PyYAML → `CASES pass=10 fail=0 skip=3 of 13`、rc=0；装 PyYAML → `pass=13 fail=0 of 13`、rc=0；同容器跑整仓 `tools/run_tests.py` → `SUMMARY pass=9 fail=0 skip=0`、`SUMMARY cases pass=31 fail=0 skip=3 of 34`（skip = xcopy 的 N5/N5b/C15）。
 - **未验证**：真 Actions runner 回显（本地用容器等价模拟；push 后以 `full` job 日志为准）。
-## KL-14 声明一致性检查：WARN 只报告不阻断（口径）检查：WARN 只报告不阻断（口径与条数来源）
+## KL-14 声明一致性检查：WARN 只报告不阻断（口径与条数来源）
 
 - **口径**：`python3 tools/check_declaration_consistency.py` 跑三类检查——A「包索引引用的包必须存在」、B「文档反引号路径必须被 `git ls-files` 命中」，A/B 违规 → 退出码 2；C「`packages/` 下的实现文件是否被任一 md 提到」只打 WARN，**不影响退出码**。`make ci` 里的 `declaration_consistency` 项因此不会被 WARN 判红。
 - **条数来源**：文档不写死条数，每次以命令末行 `OK 声明与实际一致（FAIL 0，WARN n）` 为准。2026-12-13 实测快照：FAIL 0 / WARN 18 / RC 0（这 18 条是拆分后新增模块尚未回填文档的覆盖率提示，随回填下降；快照只作记录，不作判据）。
