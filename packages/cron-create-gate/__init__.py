@@ -22,18 +22,17 @@
 """
 
 import logging
-import os
-import sys
+from .host_imports import load_host_module
 
 logger = logging.getLogger(__name__)
 
 # ── C6（2026-11-26，卡 t_6c3c1a4c）：台账仪器层 ────────────────────────────
 # 交付物 2 只要求「记台账 + 提示，不恢复 block」。判据见 _record_preflight_absence()。
-_SCRIPTS = os.path.expanduser("~/.hermes/scripts")
-if _SCRIPTS not in sys.path:
-    sys.path.append(_SCRIPTS)  # append 不 insert(0)：防同名模块劫持
 try:
-    import gate_lib as _gate_lib
+    try:
+        import gate_lib as _gate_lib
+    except ImportError:  # 2026-12-13：不再改 sys.path，按文件路径加载
+        _gate_lib = load_host_module("gate_lib", "~/.hermes/scripts")
 except Exception as _e:  # pragma: no cover
 # reason: gate_lib 导入失败置 None：上层退回纯静态检查，缺库时判更严
     _gate_lib = None
