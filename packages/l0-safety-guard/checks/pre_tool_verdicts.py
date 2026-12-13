@@ -19,7 +19,7 @@ from ..paths.rules import (
     CODE_TOOLS,
     CONTROL_CHARS,
     EMOJI_RE,
-    GEM12_IP,
+    PROD_IP,
     LEADING_HYPHEN,
     MOVE_TOOLS,
     NOTEBOOK_ALLOWED,
@@ -207,8 +207,8 @@ def _terminal_tool_verdict(tool_name: str, args: dict):
             return {
                 "action": "block",
                 "message": (
-                    f"🚫 §1 gem12 唯一主机: 禁止连接 {', '.join(forbidden_targets)}。"
-                    f"仅 gem12 ({GEM12_IP}) 允许作为 Hermes 运行时。"
+                    f"🚫 §1 <生产主机> 唯一主机: 禁止连接 {', '.join(forbidden_targets)}。"
+                    f"仅 <生产主机> ({PROD_IP}) 允许作为 Hermes 运行时。"
                 ),
             }
     return None
@@ -236,8 +236,8 @@ def _code_tool_verdict(tool_name: str, args: dict):
                     ft.append(_bad)
             if ft:
                 return {"action": "block", "message": (
-                    f"🚫 §1 gem12 唯一主机: 禁止连接 {', '.join(ft)}。"
-                    f"仅 gem12 ({GEM12_IP}) 允许作为 Hermes 运行时。"
+                    f"🚫 §1 <生产主机> 唯一主机: 禁止连接 {', '.join(ft)}。"
+                    f"仅 <生产主机> ({PROD_IP}) 允许作为 Hermes 运行时。"
                     f"（execute_code 与 terminal 同判据）")}
     return None
 
@@ -270,7 +270,7 @@ def _code_guard_verdict(code, toks_c):
     if not (NOTEBOOK_ALLOWED or _notebook_channel_open()) \
             and any(x in code for x in NOTEBOOK_HOSTS):
         return {"action": "block", "message": (
-            "🚫 §1 gem12 唯一主机: execute_code 中出现笔记本节点标识"
+            "🚫 §1 <生产主机> 唯一主机: execute_code 中出现笔记本节点标识"
             "（笔记本已永久退役，仅经明确授权的 UAT 可用）")}
     for _t in toks_c:
         if _t and os.path.basename(_t) == "notebook-channel-allow":
