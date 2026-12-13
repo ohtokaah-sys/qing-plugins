@@ -233,24 +233,24 @@ def _cost_markers(pol: dict) -> list:
     tbl = _cost_price_table(pol)
     if cached and _COST_CACHE.get("markers_tbl") == id(tbl):
         return cached
+    marks = _cost_collect_marks(tbl)
+    out = sorted(marks.items(), key=lambda kv: -len(kv[0]))
+    _COST_CACHE["markers"] = out
+    _COST_CACHE["markers_tbl"] = id(tbl)
+    return out
+
+
+def _cost_collect_marks(tbl: dict) -> dict:
+    """host / provider / model(+alias) 三类标记 → {marker: {"kind", "classes"}}。"""
     marks = {}
-
-    def _add(marker: str, kind: str, cls: str) -> None:
-        marker = str(marker or "").strip().lower()
-        if not marker:
-            return
-        slot = marks.setdefault(marker, {"kind": kind, "classes": []})
-        if cls not in slot["classes"]:
-            slot["classes"].append(cls)
-
     attr = tbl.get("attribution") or {}
     for host, cls in (attr.get("hosts") or {}).items():
-        _add(host, "host", str(cls))
+        _cost_add_marker(marks, host, "host", str(cls))
     for prov, cls in (attr.get("providers") or {}).items():
         prov = str(prov)
         if prov.startswith("custom:") or len(prov) < 10:
             continue                      # 路由名/过短词（如 llm）不作触发词
-        _add(prov, "provider", str(cls))
+        _cost_add_marker(marks, prov, "provider", str(cls))
     for ent in (tbl.get("prices") or []):
         if ent.get("internal"):
             cls = "internal"
@@ -258,13 +258,20 @@ def _cost_markers(pol: dict) -> list:
             cls = "enterprise_site_license"
         else:
             cls = "external_paid"
-        _add(ent.get("model"), "model", cls)
+        _cost_add_marker(marks, ent.get("model"), "model", cls)
         for al in (ent.get("aliases") or []):
-            _add(al, "model", cls)
-    out = sorted(marks.items(), key=lambda kv: -len(kv[0]))
-    _COST_CACHE["markers"] = out
-    _COST_CACHE["markers_tbl"] = id(tbl)
-    return out
+            _cost_add_marker(marks, al, "model", cls)
+    return marks
+
+
+def _cost_add_marker(marks: dict, marker, kind: str, cls: str) -> None:
+    """登记一个触发标记（空标记忽略；同一标记可多归属多个 class）。"""
+    marker = str(marker or "").strip().lower()
+    if not marker:
+        return
+    slot = marks.setdefault(marker, {"kind": kind, "classes": []})
+    if cls not in slot["classes"]:
+        slot["classes"].append(cls)
 
 
 def _cost_marker_in_call(text: str, marker: str, kind: str) -> bool:

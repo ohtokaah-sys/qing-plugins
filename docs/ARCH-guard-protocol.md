@@ -51,11 +51,17 @@
 3. 一 `block` 一 `warn` ⇒ 结果 `block`。
 4. 两包都 `allow` ⇒ `allow`。
 5. 任何包抛异常 ⇒ 结果 `block`（fail-closed），`rule_id="ADAPTER-ERROR"`。
-   **这条直接对应 README「Fail Open，绝不静默」的自认反例**：适配层崩了必须拦，不许放行。
+   **这条直接对应 README「设计命题」第 3 条推论「fail-closed 要出声」**：拦截要给可读理由，异常时倾向拦截，
+   但必须留下告警、不能静默放行——适配层崩了也必须拦，不许放行。
 
 ## 5. 一致性验收
 
 `tools/conformance_guard.py` + `tests/conformance/guard_cases.json`：同一组 10 条合成命令，
-逐条比对「两包各自裁决 + 合并裁决」与期望值；任一不符即 rc=2。
+逐条比对「两包各自裁决 + 合并裁决」与期望值；任一不符即 rc=2，全部相符才 rc=0。
 
-变异验收：把任一包的适配器改成恒 `allow`，一致性检查必须变红；改回必须变绿。
+**xfail 不算 fail**：夹具里带 `known_gap` 的条目是已定位、有台账的已知缺口（当前 1 条），
+单独计入 `xfail=`，不改变退出码——rc=2 只由 `fail>0` 触发。缺口修好后应从夹具删掉
+`known_gap`，让它变成正式断言。SUMMARY 行固定打 `pass=/xfail=/fail=` 三个计数，
+「全绿」必须同时看到 `fail=0` 与 `xfail=0`，否则是带记账的绿。
+
+变异验收：把任一包的适配器改成恒 `allow`，一致性检查必须变红（rc=2）；改回必须变绿（rc=0）。

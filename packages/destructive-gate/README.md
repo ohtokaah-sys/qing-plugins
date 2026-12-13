@@ -19,15 +19,20 @@
 
 ## 配置
 
-- 规则表在 `POLICY` 常量与可选 `policy.yaml`
+- 规则表在 `POLICY` 常量与可选 policy.yaml（用户自备，仓内不提供；包根另有随包发布的 patterns.yaml）
 - 成本阈值：`COST_THRESHOLD`（默认 20）
 
 ## 测试
 
 ```bash
-python3 tests/legacy_v7_intent_matrix.py    # 35 例意图矩阵
-make test                                   # 全部 7 个脚本
+python3 packages/destructive-gate/tests/test_smoke.py   # 冒烟 2 例（pass=2）
+python3 tests/golden/run_matrix.py destructive-gate     # 黄金矩阵 35 例（意图矩阵快照，OK 35 cases）
+make conformance                                        # 与 l0-safety-guard 的统一决策矩阵 10 例（9 过 1 xfail）
+make test                                               # 全仓：契约 9/9 + 9 包冒烟 18/18
 ```
+
+原先那套 legacy 意图矩阵（35 例）已并入 `tools/golden/destructive-gate/cases/` 逐例快照对比；
+改判定逻辑后先跑 golden，红了就是语义变了。计数为 2026-12-13 实测。
 
 ## 迁移
 

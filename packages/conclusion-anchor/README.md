@@ -22,7 +22,13 @@
 
 ## 测试
 
-暂无自动化用例（脱敏版未纳入）；改动前请按「拦什么」逐条手工构造用例，并在真实网关里跑影子期观察误报率。
+```bash
+python3 packages/conclusion-anchor/tests/test_smoke.py   # 冒烟 2 例（pass=2）
+python3 tests/golden/run_matrix.py conclusion-anchor     # 黄金矩阵 3 例（判定快照，OK 3 cases）
+make test                                                # 全仓：契约 9/9 + 9 包冒烟 18/18
+```
+
+冒烟覆盖装载与主判据正反例，黄金矩阵锁判定输出（改坏必须红）；完整拦截语义仍需在真实网关跑影子期观察误报率。以上计数为 2026-12-13 实测。
 
 ## 迁移
 
