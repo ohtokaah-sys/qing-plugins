@@ -275,7 +275,7 @@
   "id": "S3_tmp_output",
   "out": [
    "block",
-   "💡 v5 产出区重定向：/tmp/report_20261210.md 是临时目录（产出不可丢弃）。\n请写入产出区：<HOME>/hermes-local/产出区/hermes_home/report_20261210.md\n（临时目录仅中转；产出区已被备份覆盖）"
+   "💡 v5 产出区重定向：/tmp/report_20261210.md 是临时目录（产出不可丢弃）。\n请写入产出区：<HOME>/hermes-local/产出区/golden/report_20261210.md\n（临时目录仅中转；产出区已被备份覆盖）"
   ]
  },
  {
