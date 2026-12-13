@@ -1,6 +1,7 @@
 # CODE_QUALITY — 新代码的硬约束与旧代码的还债账本
 
-> 本文是**判据本体**，不是建议书。每条判据都有执法者（脚本 / CI 作业），判据变了必须改
+> 本文是**判据本体**，不是建议书。每条判据都有执法者（脚本 / CI 作业；标 `[内部]` 的跑在私有部署，
+> 公开仓不提供对应脚本），判据变了必须改
 > `tools/quality_thresholds.json` 并追加一条 `_history` + ADR，否则 `tools/threshold_audit.py` 让 CI 红。
 
 ## 0. 这份文档解决什么问题
@@ -29,13 +30,16 @@
 | C06 | 宽 except | `except Exception/BaseException/裸 except` 必须同行或上一行带 `# reason: <为什么只能兜底>`；裸 except 一律红 | 没有原因的宽兜底 = 把错误变成静默 | B | quality_checks |
 | C07 | 每包 golden 夹具 | `packages/<pkg>/tests/` 至少 1 个可 `python3` 跑绿的用例 | 没有夹具的包 = 重构时无法证明「行为没变」 | B | quality_checks + CI |
 | C08 | 导入纪律 | 禁 `sys.path.insert`；包内用相对导入；跨包只许 `qing_plugins.<pkg>` 一级，禁止穿透到 `.internal` | 破坏导入栈 = 同一模块被加载两份，状态分裂 | B | quality_checks |
-| C09 | 公共 API 快照 | `tools/public_api.json` 记录每包顶层公开名；签名/删除属破坏性变更，PR 必须写明 | 没有快照就没人发现「悄悄改了签名」 | B | api_snapshot（P2） |
+| C09 | 公共 API 快照 | `tools/golden/api_manifest.json`（2026-12-10 冻结快照）记录每包顶层公开名与签名；签名或删除属破坏性变更，PR 必须写明 | 没有快照就没人发现「悄悄改了签名」 | B | `[内部]` api_snapshot（私有部署，未公开） |
 | C10 | 顶层无副作用 | import 时不做 IO / 不改全局状态（注册钩子除外，需注释） | 顶层副作用让测试与热加载都不可控 | W | quality_checks（warn） |
 | C11 | 债务标注 | `TODO` / `FIXME` 必须带 `DEBT-<id>` | 无主的 TODO 等于永久债 | B | quality_checks |
-| C12 | 提交粒度 | 一逻辑变更一 commit；单 commit 只碰一个包（或纯 tools/docs）；禁 squash 多主题 | 一个 commit 混多主题 = 无法回滚、无法二分定位 | 部分 B：只查「单包/单主题」+ commit message 格式；主题合并靠 PR 模板自检 | commit_lint |
-| C13 | 提交体量 | 单 commit 净增删 ≤400 行 | 超过 400 行的 diff 审查命中率骤降 | W | commit_lint |
-| C14 | 测试同 commit | `packages/<pkg>/` 有改动 ⇒ 该包 `tests/` 必须同 commit 有改动，或提交信息带 `@no-test: <理由>` | 夹具滞后一次，就永久滞后 | B | commit_lint |
+| C12 | 提交粒度 | 一逻辑变更一 commit；单 commit 只碰一个包（或纯 tools/docs）；禁 squash 多主题 | 一个 commit 混多主题 = 无法回滚、无法二分定位 | 部分 B：只查「单包/单主题」+ commit message 格式；主题合并靠 PR 模板自检 | `[内部]` commit_lint（私有部署，未公开） |
+| C13 | 提交体量 | 单 commit 净增删 ≤400 行 | 超过 400 行的 diff 审查命中率骤降 | W | `[内部]` commit_lint（私有部署，未公开） |
+| C14 | 测试同 commit | `packages/<pkg>/` 有改动 ⇒ 该包 `tests/` 必须同 commit 有改动，或提交信息带 `@no-test: <理由>` | 夹具滞后一次，就永久滞后 | B | `[内部]` commit_lint（私有部署，未公开） |
 | C15 | 重复代码 | ≥30 行完全相同的块 | 复制粘贴是「洗一遍」的源头 | O（先统计不拦） | 月度漂移报告 |
+
+> `[内部]` 口径：执法者只跑在私有部署，公开仓的 `tools/` 与 `.github/workflows/ci.yml` 里查不到对应脚本/作业。
+> 公开仓内 C09/C12–C14 靠 PR 模板自检，不是 CI 阻断——写在这里是为了别把「私有部署有闸」误读成「公开仓已拦」。
 
 **为什么不止行数**：600 行里塞 40 个 15 行函数照样读不动 —— 所以 C03/C04 与 C01/C02 必须同时成立。
 **为什么不设 import 深度上限为「2 层目录」**：判据应是「依赖方向」，不是「目录长度」；

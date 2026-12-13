@@ -60,7 +60,7 @@ DOMAIN_DESCRIPTIONS = """- 写作与文档：写文章、写方案、写报告�
 - AI能力：OCR、语音转写、长分析、深思
 - 日常事务：账目整理、例行提醒
 - 设计与方法：skill设计、方法论、脚本设计
-- 工具自动化：文件接收、队列管理、微信归档"""
+- 工具自动化：文件接收、队列管理、IM 通道归档"""
 
 SCAN_PROMPT = """你是用户的认知模式扫描器。扫描他最新消息，判断是否触发以下模式。
 
@@ -178,33 +178,46 @@ def _get_session_state(session_id):
         return state
 
     # 检查话题树
+    state["has_active_tree"], state["tree_stale"] = _topic_tree_flags()
+
+    return state
+
+
+def _topic_tree_flags():
+    """读话题树 → (有活跃树, 是否 ≥30 分钟未更新)；任何异常都保持 False。"""
+    has_tree, stale = False, False
     try:
         if os.path.exists(TOPIC_TREE_PATH):
             with open(TOPIC_TREE_PATH) as f:
                 tree = json.load(f)
             if tree.get("active") and tree.get("topics"):
-                state["has_active_tree"] = True
-                # 检查树是否 ≥2 轮未更新（用 updated_at 和当前时间）
-                active_id = tree["active"]
-                topic = tree["topics"].get(active_id, {})
-                updated = topic.get("updated_at", "")
-                if updated:
-                    try:
-                        from datetime import datetime, timezone, timedelta
-                        tz_cst = timezone(timedelta(hours=8))
-                        tree_time = datetime.fromisoformat(updated)
-                        now = datetime.now(tz_cst)
-                        # ≥30 分钟未更新视为 stale（约 2-3 轮对话间隔）
-                        if (now - tree_time).total_seconds() > 1800:
-                            state["tree_stale"] = True
-                    except Exception:
-                    # reason: tree 时间戳读取失败不改 tree_stale：状态位维持上一次结论，避免用异常推出「新鲜」
-                        pass
+                has_tree = True
+                stale = _tree_is_stale(tree)
     except Exception:
     # reason: 同上：stale 标记写入失败时不动状态，巡检下次重试
         pass
+    return has_tree, stale
 
-    return state
+
+def _tree_is_stale(tree):
+    """活跃话题 ≥30 分钟未更新视为 stale（约 2-3 轮对话间隔）。"""
+    active_id = tree["active"]
+    topic = tree["topics"].get(active_id, {})
+    updated = topic.get("updated_at", "")
+    if not updated:
+        return False
+    try:
+        from datetime import datetime, timezone, timedelta
+        tz_cst = timezone(timedelta(hours=8))
+        tree_time = datetime.fromisoformat(updated)
+        now = datetime.now(tz_cst)
+        # ≥30 分钟未更新视为 stale（约 2-3 轮对话间隔）
+        if (now - tree_time).total_seconds() > 1800:
+            return True
+    except Exception:
+    # reason: tree 时间戳读取失败不改 tree_stale：状态位维持上一次结论，避免用异常推出「新鲜」
+        pass
+    return False
 
 
 def _inject_session_context(prompt, state):
@@ -273,7 +286,7 @@ SKILL_ROUTING_SP = """你是 skill 路由判定器。判断用户消息是否触
 - AI能力：OCR、语音转写、长分析、深思
 - 日常事务：账目整理、例行提醒
 - 设计与方法：skill设计、方法论、脚本设计
-- 工具自动化：文件接收、队列管理、微信归档
+- 工具自动化：文件接收、队列管理、IM 通道归档
 
 有信号就触发，不犹豫。误触发成本极低。\n- 指令含动作词（写/改/翻译/分析/做/弄/查）+ 短/模糊 + 匹配 ≥2 域 → 触发
 - 明确指令（如"重启gateway"只命中运维）→ 不触发

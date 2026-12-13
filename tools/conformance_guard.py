@@ -74,7 +74,7 @@ def main():
           f"xfail={len(known)} fail={len(fails)} of {len(cases)}")
     for f in fails:
         print("FAIL", f)
-    return 1 if fails else 0
+    return 2 if fails else 0
 
 
 if __name__ == "__main__":

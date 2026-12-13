@@ -18,10 +18,19 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PKGS = ["l0-safety-guard", "destructive-gate", "intent-drift-guard"]
 SITES = [
-    ("packages/intent-drift-guard/__init__.py", "intent-drift.chmod600"),
-    ("packages/l0-safety-guard/media/gate.py", "l0.flock_unlock"),
-    ("packages/destructive-gate/evaluators/cost_verify.py", "cost.alert_failed"),
+    ("packages/intent-drift-guard", "intent-drift.chmod600"),
+    ("packages/l0-safety-guard/media", "l0.flock_unlock"),
+    ("packages/destructive-gate/evaluators", "cost.alert_failed"),
 ]
+
+
+def _site_wired(rel, tag):
+    """站点是否真接线：同一文件里同时出现锚点 tag 和 degraded( 调用。"""
+    for p in sorted((ROOT / rel).rglob("*.py")):
+        text = p.read_text(encoding="utf-8")
+        if tag in text and "degraded(" in text:
+            return True
+    return False
 
 
 def main():
@@ -40,12 +49,13 @@ def main():
 
     # 2) 真调用一次
     tmp = tempfile.mkdtemp(prefix="degraded-selftest-")
-    code = (
-        "import sys; sys.path.insert(0, r'%s/packages/l0-safety-guard');"
-        "import _degraded; _degraded.degraded('selftest', 'ok')" % ROOT
-    )
+    code = "import _degraded; _degraded.degraded('selftest', 'ok')"
+    # 2026-12-13：不再在子进程里改 sys.path，改用 PYTHONPATH 传包路径
+    pkg_path = str(ROOT / "packages" / "l0-safety-guard")
+    pp = os.pathsep.join([pkg_path] + ([os.environ["PYTHONPATH"]]
+                                       if os.environ.get("PYTHONPATH") else []))
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
-                       env={**os.environ, "HERMES_HOME": tmp})
+                       env={**os.environ, "HERMES_HOME": tmp, "PYTHONPATH": pp})
     log = pathlib.Path(tmp) / "state" / "degraded.jsonl"
     if r.returncode != 0:
         fails.append(f"助手指入失败 rc={r.returncode}: {(r.stderr or '')[:120]}")
@@ -55,13 +65,13 @@ def main():
         try:
             rec = json.loads(log.read_text(encoding="utf-8").splitlines()[0])
             assert {"ts", "where", "detail"} <= set(rec)
-        except Exception as exc:  # noqa: BLE001
+        except (json.JSONDecodeError, AssertionError, TypeError) as exc:
             fails.append(f"留痕不是合法 JSON：{exc}")
 
-    # 3) 三个站点真的接线
+    # 3) 三个站点真的接线（站点=包目录：判定点可能被纯搬家移到子模块，
+    #    判据不变——同一文件里必须同时出现锚点 tag 和 degraded( 调用）
     for rel, tag in SITES:
-        text = (ROOT / rel).read_text(encoding="utf-8")
-        if tag not in text or "degraded(" not in text:
+        if not _site_wired(rel, tag):
             fails.append(f"{rel}: 未见 degraded({tag}) 调用")
 
     if fails:
