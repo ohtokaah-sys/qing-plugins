@@ -117,11 +117,15 @@ make test          # 回归层：legacy 回归脚本 + packages/*/tests 契约�
 - 夹具会在 `$HOME/.hermes/cache/scratch/` 下建临时树 ⇒ `$HOME` **必须可写**。实测：把 `HOME` 指到只读目录
   （`chmod 555`），`make test` RC=1。
 - `legacy_xcopy_backup_20261122.py` 用绝对路径拼 shell 命令，**路径含空格**会被词法切开。实测
-  `HOME="…/sp ace_xxx"` 时该脚本 `4/21`、rc=1；`mktemp -d` 不产空格，故常规隔离口径 21/21 通过。
-- 它**不依赖本机备份区**：夹具自造 `.bak.s2d-<ts>` 与 s2d 中央库条目（`TGT_ROOT=~/.hermes/cache/scratch/dgxcopy-tgt-*`），
-  空 HOME 下实测 21/21 pass。`state/s2d_bak` 是被测逻辑的路径约定，不需要预置状态。
-  （外部复核在 `ac68b62` 上量到 `pass=8 fail=1` 属实，但那唯一的红是 `legacy_wrapper_norm_20261112.py`；
-  同一棵干净树里 xcopy 是 `21/21 pass`。）
+  `HOME="…/sp ace_xxx"` 时该脚本只有 4/21 例通过、rc=1；`mktemp -d` 不产空格，故常规隔离口径 21/21 通过。
+- 它不读本机备份区状态：夹具自造 `.bak.s2d-<ts>` 与 s2d 中央库条目（`TGT_ROOT=~/.hermes/cache/scratch/dgxcopy-tgt-*`），
+  空 HOME 下本机实测 21/21 pass。它真正的环境前提是**外挂盘夹具根**：原来写死 `/dev/shm`，容器/精简环境没有
+  该 tmpfs 时 `makedirs` 抛异常（2026-12-13 外部复核报的 `xcopy rc=1 0.2s` 就是这一形态，而 runner 只留末行、
+  把 `CLEANUP …` 当成了失败原因）。现改为 `DG_EXT_ROOT` → `/dev/shm` → `TMPDIR` 逐级回退，同设备时打
+  `NOTE` 继续跑（同设备口径下 21 条断言实测仍全成立），并且 `tools/run_tests.py` 失败时改印
+  `FAIL-DETAIL / FATAL / Traceback` 首行而不是末行。
+- **复现不一致的处理**：本机在 8 棵干净树上复跑均为两口径 9/0；如果你的环境仍出 `fail=1`，现在 `make test`
+  会直接打出该用例的 `FAIL-DETAIL`/`FATAL` 首行——把那一行贴出来即可定位，不要再从 `CLEANUP …` 行猜原因。
 
 复现命令（两条都跑，不要只跑一条）：
 
@@ -140,7 +144,7 @@ sha 口径（2026-12-13 12:02 改）：**本表不再把 sha 写死成「基线�
   改表而不是改命令。
 - 代码修复出处：`253393c`（wrapper_norm 自建 scratch 目录）。撤掉该行会立刻复现 `FileNotFoundError`（变异验证过）。
 
-历史更正（2026-12-13 12:00）：11:39 版此表写的基线 HEAD `1851732` 属分支 `release/iso-home-20261213`，
+历史更正（2026-12-13 12:00）：11:39 版此表写的基线 HEAD `1851732` 属分支 release/iso-home-20261213，
 **不在 main 线**（`git merge-base --is-ancestor 1851732 <当时 main>` 为假），当时 main 的 `ac68b62` 仍缺该
 修复——对 `ac68b62` 做 `git archive` 后跑空白 HOME，实测 `pass=8 fail=1`、RC=2，唯一红是
 `legacy_wrapper_norm_20261112.py` 的 `FileNotFoundError: .../.hermes/cache/scratch/dg-wrappernorm-*`
