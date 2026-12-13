@@ -135,32 +135,44 @@ def _xcopy_roots(target: str) -> list:
         tdev = os.stat(target).st_dev
     except OSError:
         tdev = None
-    try:
-        with open("/proc/mounts", "r", encoding="utf-8", errors="replace") as f:
-            lines = f.readlines()
-    except OSError:
-        lines = []
-    for line in lines:
-        parts = line.split()
-        if len(parts) < 3:
-            continue
-        mp = parts[1].replace("\\040", " ").replace("\\011", "\t")
-        if parts[2] not in _XCOPY_AUTO_FSTYPES:
-            continue
-        if mp.startswith(_XCOPY_AUTO_SKIP_PREFIX) and mp not in _XCOPY_SKIP_PREFIX_EXCEPTIONS:
-            continue
-        if tdev is not None:
-            try:
-                if os.stat(mp).st_dev == tdev:
-                    continue
-            except OSError:
-                continue
-        if not os.access(mp, os.R_OK):
-            continue
-        if mp not in seen:
-            seen.add(mp)
+    for line in _xcopy_mount_lines():
+        mp = _xcopy_auto_root(line, tdev, seen)
+        if mp:
             roots.append(mp)
     return roots
+
+
+def _xcopy_mount_lines() -> list:
+    """/proc/mounts 的全部行（读不到 → 空列表）。"""
+    try:
+        with open("/proc/mounts", "r", encoding="utf-8", errors="replace") as f:
+            return f.readlines()
+    except OSError:
+        return []
+
+
+def _xcopy_auto_root(line: str, tdev, seen: set) -> str:
+    """单条挂载行 → 可用候选根挂载点（"" = 不用；命中时已写入 seen 防重）。"""
+    parts = line.split()
+    if len(parts) < 3:
+        return ""
+    mp = parts[1].replace("\\040", " ").replace("\\011", "\t")
+    if parts[2] not in _XCOPY_AUTO_FSTYPES:
+        return ""
+    if mp.startswith(_XCOPY_AUTO_SKIP_PREFIX) and mp not in _XCOPY_SKIP_PREFIX_EXCEPTIONS:
+        return ""
+    if tdev is not None:
+        try:
+            if os.stat(mp).st_dev == tdev:
+                return ""
+        except OSError:
+            return ""
+    if not os.access(mp, os.R_OK):
+        return ""
+    if mp in seen:
+        return ""
+    seen.add(mp)
+    return mp
 
 
 def _xcopy_declared_copies(target: str, scan_text: str) -> list:
