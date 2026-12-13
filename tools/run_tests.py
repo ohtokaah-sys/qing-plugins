@@ -24,7 +24,14 @@ def main():
                                timeout=180, cwd=pkg,
                                env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
             rc = r.returncode
-            tail = (r.stdout or r.stderr or "").strip().splitlines()[-1:]
+            lines = [l for l in ((r.stdout or "") + (r.stderr or "")).strip().splitlines() if l.strip()]
+            if rc == 0:
+                tail = lines[-1:]
+            else:
+                # 失败时不能只留末行：末行常是 CLEANUP / 日志尾巴，会把「为什么红」藏掉
+                # （2026-12-13 外部复核就是把 CLEANUP 行当成了失败原因）。
+                cause = [l for l in lines if l.startswith(("FAIL-DETAIL", "FATAL", "ERROR"))]
+                tail = (cause or lines[-3:])[:3]
         except subprocess.TimeoutExpired:
             rc, tail = "TIMEOUT", []
         if rc == 77:  # 显式退役/不适用：计入 skip，不计 pass 也不计 fail
@@ -35,7 +42,7 @@ def main():
         passed += ok
         failed += not ok
         print(f"{'PASS' if ok else 'FAIL'} {os.path.basename(f)} rc={rc} "
-              f"{time.time() - t0:.1f}s {' | '.join(tail)[:120]}")
+              f"{time.time() - t0:.1f}s {' ⏎ '.join(tail)[:300]}")
     print(f"SUMMARY pass={passed} fail={failed} skip={skipped}")
     return 0 if failed == 0 else 1
 
