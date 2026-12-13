@@ -203,7 +203,6 @@ def _net_hosts(text: str) -> list:
     except AttributeError:
         _lines = [str(text)]
 
-    seps = {"&&", "||", ";", "|", "&", "(", ")"}
     all_hosts = []
     # 2026-10-21（实测第二次踩坑）：**必须逐行**解析。
     #   若整体 shlex.split，换行会被当成普通空格 ⇒ `ls -la\nssh 外部` 变成
@@ -213,80 +212,104 @@ def _net_hosts(text: str) -> list:
         toks = _shlex_tokens(_line)
         if not toks:
             continue
-
-        segs, cur = [], []
-        for t in toks:
-            if t and set(t) <= set(";&|()"):     # ';' '&&' '||' '|' '(' ')' 各种组合
-                if cur:
-                    segs.append(cur)
-                    cur = []
-            else:
-                cur.append(t)
-        if cur:
-            segs.append(cur)
-
-        for seg in segs:
-            # 2026-11-01 修（独立审查 D-2）：`LC_ALL=C ssh evil` / `A=1 ssh evil`
-            # 段首是赋值而不是命令，原逻辑直接 continue ⇒ 整段 NET 判据被豁免。
-            while seg and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", seg[0]):
-                seg = seg[1:]
-            if not seg:
-                continue
-            head = os.path.basename(seg[0])
-            if head in _NET_WRAPPERS:
-                j = next((k for k, t in enumerate(seg) if os.path.basename(t) in _NET_CMDS), None)
-                if j is None:
-                    continue
-                i = j
-            elif head in ("bash", "sh", "zsh", "dash", "ksh"):
-                # 2026-11-01 修（独立审查 D-2）：`bash -c 'ssh evil'` 原来既不认命令位、
-                # 也只扫描脚本**文件**路径，内联串里的外联目标完全看不见。递归求值。
-                # 2026-11-12（D6）：原实现 `seg.index("-c")` 只取**第一个** `-c`，且不认
-                # `-lc/-ec/-xc` 这类选项簇 ⇒ 多重内联 / 组合短选项的内联串整串漏判（实测 hosts=[]）。
-                # 现在扫全部 `-c` 形态（短选项簇末位是 c，或 `--command`），逐个递归求值。
-                for _k2, _t2 in enumerate(seg[1:], start=1):
-                    if _t2 == "--command" or (len(_t2) > 1 and _t2.startswith("-")
-                                               and not _t2.startswith("--") and _t2.endswith("c")):
-                        if _k2 + 1 < len(seg):
-                            all_hosts.extend(_net_hosts(seg[_k2 + 1]))
-                continue
-            elif head in _NET_CMDS:
-                i = 0
-            else:
-                continue                    # 段首不是远程命令 → 本段不涉及外联
-            cmd = os.path.basename(seg[i])
-            args = _net_positionals(seg, i + 1, cmd)
-            if cmd in ("ssh", "sftp", "rsh", "mosh"):
-                # 2026-10-27：sftp 的主机既不带 '@' 也不带 ':'（`sftp evil.example.com`），
-                # 旧判据只认含 @/: 的 token ⇒ 整条被当成本地命令放行（实测 fail-open）。
-                hosts = [_host_of(args[0])] if args else []
-                # 2026-10-27 补：跳板机（-J a@host / -o ProxyJump=a@host）同样是外联目标。
-                # 旧逻辑把 -J 的值当「选项值」跳过 ⇒ `ssh -J root@evil nb` 只看落点 nb，
-                # 实际先连了 evil。这里把跳板也纳入清单比对（逗号分隔的多跳逐个取主机）。
-                hosts.extend(_net_jump_hosts(seg))
-                # 2026-11-01 修（独立审查 DG-I2）：`ssh -o ProxyCommand='nc evil 22' nb`
-                # 只解析出落点 nb（白名单）⇒ 整体豁免，实际先连了 evil。补 ProxyCommand 解析。
-                hosts.extend(_net_proxy_hosts(seg))
-                # 2026-11-12（D2）：ssh/rsh 的**其余位置参数是远端要执行的命令**，其中可能
-                # 再套一层 NET 命令：`ssh host-a scp evil.example.com:/x /local` ⇒ 旧实现只看
-                # 落点 host-a（白名单）⇒ 整条豁免，实际先在 host-a 上执行了 scp 到外网。
-                # 这里对远端命令串递归求值，把嵌套的 NET 目标一并纳入清单比对。
-                # 2026-11-12（D2 补）取 seg 里**落点主机之后**的原始切片，不能拿
-                # `args[1:]`：ssh 的 `-c`（cipher spec）在 _NET_OPTS_WITH_VALUE 里会被当
-                # 选项值吐掉 ⇒ `ssh h bash -c 'ssh evil id'` 的远端命令整段消失（实测 hosts=[]）。
-                if cmd in _NET_REMOTE_EXEC_CMDS and args:
-                    _hi = next((_k for _k, _t in enumerate(seg) if _t == args[0]), None)
-                    _rest = seg[_hi + 1:] if _hi is not None else args[1:]
-                    if _rest:
-                        # 重拼必须保留引号（shlex.quote）：`bash -c 'ssh evil id'` 里的内联串
-                        # 是一个 token，裸 join 后被重新切词成 4 段 ⇒ bash 分支拿到 "ssh"
-                        # 一个词就算完，外联目标整段丢失（夹具实测）。
-                        hosts.extend(_net_hosts(" ".join(shlex.quote(_t) for _t in _rest)))
-            else:
-                # scp/rsync：远端既可能在源也可能在目标，带 '@' 或 ':' 的都是候选
-                hosts = [_host_of(a) for a in args if ("@" in a or ":" in a)]
-            all_hosts.extend(h for h in hosts if h)
+        for seg in _net_segments(toks):
+            all_hosts.extend(h for h in _net_segment_hosts(seg) if h)
     return all_hosts
+
+
+
+def _net_segments(toks: list) -> list:
+    """把一行的 token 按 shell 控制符切成「段」（一条段 ≈ 一条简单命令）。"""
+
+    segs, cur = [], []
+    for t in toks:
+        if t and set(t) <= set(";&|()"):     # ';' '&&' '||' '|' '(' ')' 各种组合
+            if cur:
+                segs.append(cur)
+                cur = []
+        else:
+            cur.append(t)
+    if cur:
+        segs.append(cur)
+    return segs
+
+
+def _net_segment_hosts(seg: list) -> list:
+    """单段 → 该段解析到的远程目标主机（空列表 = 本段不涉及外联）。"""
+
+    # 2026-11-01 修（独立审查 D-2）：`LC_ALL=C ssh evil` / `A=1 ssh evil`
+    # 段首是赋值而不是命令，原逻辑直接 continue ⇒ 整段 NET 判据被豁免。
+    while seg and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", seg[0]):
+        seg = seg[1:]
+    if not seg:
+        return []
+    head = os.path.basename(seg[0])
+    if head in _NET_WRAPPERS:
+        j = next((k for k, t in enumerate(seg) if os.path.basename(t) in _NET_CMDS), None)
+        if j is None:
+            return []
+        i = j
+    elif head in ("bash", "sh", "zsh", "dash", "ksh"):
+        # 2026-11-01 修（独立审查 D-2）：`bash -c 'ssh evil'` 原来既不认命令位、
+        # 也只扫描脚本**文件**路径，内联串里的外联目标完全看不见。递归求值。
+        # 2026-11-12（D6）：原实现 `seg.index("-c")` 只取**第一个** `-c`，且不认
+        # `-lc/-ec/-xc` 这类选项簇 ⇒ 多重内联 / 组合短选项的内联串整串漏判（实测 hosts=[]）。
+        # 现在扫全部 `-c` 形态（短选项簇末位是 c，或 `--command`），逐个递归求值。
+        return _net_inline_hosts(seg)
+
+    elif head in _NET_CMDS:
+        i = 0
+    else:
+        return []                    # 段首不是远程命令 → 本段不涉及外联
+    cmd = os.path.basename(seg[i])
+    args = _net_positionals(seg, i + 1, cmd)
+    if cmd in ("ssh", "sftp", "rsh", "mosh"):
+        return _net_ssh_hosts(seg, cmd, args)
+    # scp/rsync：远端既可能在源也可能在目标，带 '@' 或 ':' 的都是候选
+    return [_host_of(a) for a in args if ("@" in a or ":" in a)]
+
+
+def _net_inline_hosts(seg: list) -> list:
+    """bash -c / -lc / --command 的内联串（可能多条）→ 逐个递归求值取主机。"""
+    all_hosts = []
+    for _k2, _t2 in enumerate(seg[1:], start=1):
+        if _t2 == "--command" or (len(_t2) > 1 and _t2.startswith("-")
+                                  and not _t2.startswith("--") and _t2.endswith("c")):
+            if _k2 + 1 < len(seg):
+                all_hosts.extend(_net_hosts(seg[_k2 + 1]))
+    return all_hosts
+
+
+def _net_ssh_hosts(seg: list, cmd: str, args: list) -> list:
+    """ssh/sftp/rsh/mosh 段 → 落点主机 + 跳板 + ProxyCommand + 远端命令串里的目标。"""
+
+    # 2026-10-27：sftp 的主机既不带 '@' 也不带 ':'（`sftp evil.example.com`），
+    # 旧判据只认含 @/: 的 token ⇒ 整条被当成本地命令放行（实测 fail-open）。
+    hosts = [_host_of(args[0])] if args else []
+    # 2026-10-27 补：跳板机（-J a@host / -o ProxyJump=a@host）同样是外联目标。
+    # 旧逻辑把 -J 的值当「选项值」跳过 ⇒ `ssh -J root@evil nb` 只看落点 nb，
+    # 实际先连了 evil。这里把跳板也纳入清单比对（逗号分隔的多跳逐个取主机）。
+    hosts.extend(_net_jump_hosts(seg))
+    # 2026-11-01 修（独立审查 DG-I2）：`ssh -o ProxyCommand='nc evil 22' nb`
+    # 只解析出落点 nb（白名单）⇒ 整体豁免，实际先连了 evil。补 ProxyCommand 解析。
+    hosts.extend(_net_proxy_hosts(seg))
+    # 2026-11-12（D2）：ssh/rsh 的**其余位置参数是远端要执行的命令**，其中可能
+    # 再套一层 NET 命令：`ssh host-a scp evil.example.com:/x /local` ⇒ 旧实现只看
+    # 落点 host-a（白名单）⇒ 整条豁免，实际先在 host-a 上执行了 scp 到外网。
+    # 这里对远端命令串递归求值，把嵌套的 NET 目标一并纳入清单比对。
+    # 2026-11-12（D2 补）取 seg 里**落点主机之后**的原始切片，不能拿
+    # `args[1:]`：ssh 的 `-c`（cipher spec）在 _NET_OPTS_WITH_VALUE 里会被当
+    # 选项值吐掉 ⇒ `ssh h bash -c 'ssh evil id'` 的远端命令整段消失（实测 hosts=[]）。
+    if cmd in _NET_REMOTE_EXEC_CMDS and args:
+        _hi = next((_k for _k, _t in enumerate(seg) if _t == args[0]), None)
+        _rest = seg[_hi + 1:] if _hi is not None else args[1:]
+        if _rest:
+            # 重拼必须保留引号（shlex.quote）：`bash -c 'ssh evil id'` 里的内联串
+            # 是一个 token，裸 join 后被重新切词成 4 段 ⇒ bash 分支拿到 "ssh"
+            # 一个词就算完，外联目标整段丢失（夹具实测）。
+            hosts.extend(_net_hosts(" ".join(shlex.quote(_t) for _t in _rest)))
+    return hosts
+
 
 
 _PROXY_CMD_NAMES = frozenset({
@@ -358,3 +381,4 @@ def _net_exempt(text: str) -> bool:
     if re.search(r"\b(ssh|scp|sftp|rsync|mosh|rsh)\b", text or ""):
         return False
     return True
+
