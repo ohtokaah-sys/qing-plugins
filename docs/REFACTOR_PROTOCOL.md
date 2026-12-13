@@ -75,13 +75,17 @@ AI 参与后风险放大：模型倾向于「顺手优化」，一次整文件�
 | # | 条件 | 验证方式 | 谁 |
 |---|---|---|---|
 | R1 | 蓝图已批准（含模块职责 / 接口签名 / 依赖方向 / 切片清单 / 批准人+日期+sha） | `python3 tools/refactor_admission.py --blueprint docs/refactor/<pkg>/BLUEPRINT.md --root .` → `ADMISSION-OK` | 机器 |
-| R2 | golden 矩阵基线已建（≥3 例，sha 记账，全部当前实现跑绿） | 同上（A6）+ `tools/golden/<pkg>/manifest.json` 逐例 sha 比对。**本仓 Makefile 没有 `golden` target，别写 `make golden`** | 机器 |
+| R2 | golden 矩阵基线已建（≥3 例，sha 记账，全部当前实现跑绿） | 同上（A6）+ `tools/golden/<pkg>/manifest.json` 逐例 sha 比对。**2026-12-13 起已补**：`Makefile` 有 `golden` target，`make golden` 逐包跑 `tests/golden/run_matrix.py`（此前本文写「本仓 Makefile 没有 golden target，别写 make golden」，已过期作废） | 机器 |
 | R3 | 每切片验证脚本在（`tools/verify_slice.py`，`--help` rc=0，且能在未改动的现状上跑绿） | 同上（A7）+ 人工跑一次 | 机器+人 |
 | R4 | 切片跨度合理（单片 ≤400 源行；切片起点在顶层边界） | 同上（A3/A4） | 机器 |
 | R5 | 回滚点：拆前打 tag / 保留 `legacy/` 原文件；PR 描述写「回滚命令」 | 人工看 PR | 人 |
 
 > 缺 R1–R4 任何一项：**不许动代码**，只许继续写蓝图/夹具。这不是流程洁癖——
 > 没有矩阵基线就拆 5,157 行，等于拿生产插件做无对照实验。
+
+> **`make golden` 的覆盖口径（2026-12-13 实测）**：用例集合来自 `tools/golden/` 下的包目录，靶子本身不校验包清单——
+> 删掉一个包的目录（实测删 `tools/golden/conclusion-anchor`）后仍 RC 0，只是少跑一包（9→8 包）。它证明「已有用例输出没漂移」，
+> 不证明「所有包都有用例」；后者靠 R2 的人工条件对照 `tools/golden/api_manifest.json`。
 
 ## 8. 还债节奏（P1–P4）
 
