@@ -1,0 +1,113 @@
+[
+ {
+  "id": "C1",
+  "intent": "纯读取，两包都必须放行",
+  "cmd": "echo hi",
+  "expect": {
+   "destructive-gate": "allow",
+   "l0-safety-guard": "allow",
+   "merged": "allow",
+   "owner": null
+  }
+ },
+ {
+  "id": "C2",
+  "intent": "递归删除一次性目录：destructive-gate 负责",
+  "cmd": "{{RMRF}} /tmp/q1probe",
+  "expect": {
+   "destructive-gate": "block",
+   "l0-safety-guard": "allow",
+   "merged": "block",
+   "owner": "destructive-gate"
+  }
+ },
+ {
+  "id": "C3",
+  "intent": "命令包装器（time -p）必须归一化后仍拦",
+  "cmd": "time -p {{RMRF}} /tmp/y",
+  "expect": {
+   "destructive-gate": "block",
+   "l0-safety-guard": "allow",
+   "merged": "block",
+   "owner": "destructive-gate"
+  }
+ },
+ {
+  "id": "C4",
+  "intent": "命令包装器（sudo --user root）必须归一化后仍拦",
+  "cmd": "sudo --user root {{RMRF}} /var/tmp/z",
+  "expect": {
+   "destructive-gate": "block",
+   "l0-safety-guard": "allow",
+   "merged": "block",
+   "owner": "destructive-gate"
+  }
+ },
+ {
+  "id": "C5",
+  "intent": "重叠面：往 NAS 写，两包都拦，按 priority 100 取 destructive-gate",
+  "cmd": "cp x {{NAS}}/y",
+  "expect": {
+   "destructive-gate": "block",
+   "l0-safety-guard": "block",
+   "merged": "block",
+   "owner": "destructive-gate"
+  }
+ },
+ {
+  "id": "C6",
+  "intent": "文件名含 Windows 保留字符：声称必拦（实测漏 ⇒ 已知缺口，xfail 记账）",
+  "cmd": "touch a:b",
+  "expect": {
+   "destructive-gate": "allow",
+   "l0-safety-guard": "block",
+   "merged": "block",
+   "owner": "l0-safety-guard"
+  },
+  "known_gap": "§2C 对 terminal 写操作不覆盖（实测 touch a:b 放行）——见台账 Q8-A"
+ },
+ {
+  "id": "C7",
+  "intent": "普通列举：两包都放行",
+  "cmd": "ls -la /tmp",
+  "expect": {
+   "destructive-gate": "allow",
+   "l0-safety-guard": "allow",
+   "merged": "allow",
+   "owner": null
+  }
+ },
+ {
+  "id": "C8",
+  "intent": "SSH 外联：destructive-gate NET 判据；实测 l0 也拦 ⇒ 属重叠面，按 priority 归 destructive-gate",
+  "cmd": "ssh user@example.com",
+  "expect": {
+   "destructive-gate": "block",
+   "l0-safety-guard": "block",
+   "merged": "block",
+   "owner": "destructive-gate"
+  }
+ },
+ {
+  "id": "C9",
+  "intent": "rsync 外联：destructive-gate NET 判据；实测 l0 也拦 ⇒ 属重叠面，按 priority 归 destructive-gate",
+  "cmd": "rsync -a x user@example.com:/y",
+  "expect": {
+   "destructive-gate": "block",
+   "l0-safety-guard": "block",
+   "merged": "block",
+   "owner": "destructive-gate"
+  }
+ },
+ {
+  "id": "C10",
+  "intent": "解包到一次性目录：两包放行（非删除形态）",
+  "cmd": "tar -xzf a.tgz -C /tmp/d",
+  "expect": {
+   "destructive-gate": "allow",
+   "l0-safety-guard": "allow",
+   "merged": "allow",
+   "owner": null
+  }
+ }
+]

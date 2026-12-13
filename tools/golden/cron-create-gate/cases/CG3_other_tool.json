@@ -1,0 +1,8 @@
+{
+ "id": "CG3_other_tool",
+ "fn": "should_advise",
+ "args": [
+  "read_file",
+  {}
+ ]
+}

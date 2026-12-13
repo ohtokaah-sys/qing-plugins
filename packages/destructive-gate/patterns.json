@@ -1,0 +1,361 @@
+{
+ "version": 2,
+ "last_updated": "2026-07-30",
+ "patterns": [
+  {
+   "id": "SQL-001",
+   "desc": "DELETE FROM skills",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "(?i)sqlite3\\s+(\\S+?skills_meta\\.db).*DELETE\\s+FROM\\s+skills",
+   "extract_path": 1,
+   "block": true,
+   "guide": "{filename} 无最近备份。先执行：\n  cp -a {path} {path}.bak.{date}\n然后重新执行原命令。\n"
+  },
+  {
+   "id": "SQL-002",
+   "desc": "DELETE FROM chunks / pipeline_state",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "(?i)sqlite3\\s+(\\S+?(?:metadata|chunks)\\.db).*DELETE\\s+FROM\\s+(?:chunks|pipeline_state)",
+   "extract_path": 1,
+   "block": true,
+   "guide": "{filename} 无最近备份。先执行：\n  cp -a {path} {path}.bak.{date}\n然后重新执行原命令。\n"
+  },
+  {
+   "id": "SQL-003",
+   "desc": "DROP TABLE",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "(?i)sqlite3\\s+(\\S+?results\\.db)\\b.*DROP\\s+TABLE",
+   "extract_path": 1,
+   "block": true,
+   "guide": "{filename} 无最近备份。先执行：\n  cp -a {path} {path}.bak.{date}\n然后重新执行原命令。\n"
+  },
+  {
+   "id": "IDX-001",
+   "desc": "覆盖主知识库 FAISS 索引",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "faiss\\.write_index\\(\\s*(?:[^,)]*?,\\s*)?[\"\\']?([^\"\\')]*?kaah_vault[^\"\\')]*?\\.index)[\"\\']?\\s*\\)",
+   "extract_path": 1,
+   "block": true,
+   "guide": "{filename} 无最近备份。先执行：\n  cp -a {path} {path}.bak.{date}\n然后重新执行原命令。\n"
+  },
+  {
+   "id": "IDX-002",
+   "desc": "覆盖技能向量索引",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "faiss\\.write_index\\(\\s*(?:[^,)]*?,\\s*)?[\"\\']?([^\"\\')]*?skills[^\"\\')]*?\\.index)[\"\\']?\\s*\\)",
+   "extract_path": 1,
+   "block": true,
+   "guide": "{filename} 无最近备份。先执行：\n  cp -a {path} {path}.bak.{date}\n然后重新执行原命令。\n"
+  },
+  {
+   "id": "FILE-001",
+   "desc": "覆盖 metadata.db",
+   "tools": [
+    "write_file",
+    "mcp__workspace_rw__write_file",
+    "mcp__hermes_backup_rw__write_file"
+   ],
+   "regex": "metadata\\.db$",
+   "extract_path": "args.path",
+   "block": true,
+   "guide": "metadata.db 无最近备份。先执行：\n  cp -a {path} {path}.bak.{date}\n然后用新内容覆盖。\n"
+  },
+  {
+   "id": "FILE-002",
+   "desc": "覆盖 FAISS 索引文件",
+   "tools": [
+    "write_file",
+    "mcp__workspace_rw__write_file",
+    "mcp__hermes_backup_rw__write_file"
+   ],
+   "regex": "kaah_vault(?:\\.faiss)?\\.index$",
+   "extract_path": "args.path",
+   "block": true,
+   "guide": "FAISS 索引无备份。先执行：\n  cp -a {path} {path}.bak.{date}\n然后重新覆盖。\n"
+  },
+  {
+   "id": "FILE-003",
+   "desc": "覆盖 state.db",
+   "tools": [
+    "write_file",
+    "mcp__workspace_rw__write_file",
+    "mcp__hermes_backup_rw__write_file"
+   ],
+   "regex": "state\\.db$",
+   "extract_path": "args.path",
+   "block": true,
+   "guide": "state.db 无最近备份。先执行：\n  cp -a {path} {path}.bak.{date}\n然后继续。\n"
+  },
+  {
+   "id": "RM-001",
+   "desc": "rm -rf 递归删除",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "rm\\s+-[a-z]*r[a-z]*\\s+(\\S+)",
+   "extract_path": 1,
+   "block": true,
+   "guide": "{filename} 无最近备份。先执行：\n  cp -a {path} {path}.bak.{date}\n然后重新执行原命令。\n"
+  },
+  {
+   "id": "BATCH-001",
+   "desc": "execute_code 含循环但未声明 checkpoint",
+   "tools": [
+    "execute_code"
+   ],
+   "regex": "\\b(?:for|while)\\s+\\w",
+   "block": true,
+   "guide": "检测到循环操作，未发现 checkpoint 声明。\n添加注释 `# @checkpoint: <描述>` 后重新执行。\n例如： # @checkpoint: np.save per file, done_files.txt resume\n"
+  },
+  {
+   "id": "BATCH-002",
+   "desc": "terminal 批量脚本未声明 checkpoint",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "python3?\\s+\\S+\\.py|\\./[\\w-]+\\.(?:sh|bash)\\b",
+   "block": true,
+   "guide": "运行批量脚本，未发现 checkpoint 声明。\n添加 `# @checkpoint:` 注释后重新执行。\n"
+  },
+  {
+   "id": "DEV-001",
+   "desc": "块设备破坏操作（mkfs/wipefs/shred/dd/parted/fdisk）",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "\\b(?:mkfs\\.\\w+|wipefs|shred|parted|fdisk)\\s+(/dev/\\S+|--all|--quiet)",
+   "extract_path": 1,
+   "block": true,
+   "guide": "禁止对块设备执行破坏性操作。如确需操作，先备份并联系用户确认。"
+  },
+  {
+   "id": "DEV-002",
+   "desc": "dd 写入块设备",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "\\bdd\\s+.*\\bof=(?:/dev/\\S+)",
+   "block": true,
+   "guide": "禁止 dd 直接写入块设备。"
+  },
+  {
+   "id": "DEV-003",
+   "desc": "cat/echo 重定向到块设备",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "\\b(?:cat|echo|printf)\\b.*>\\s*(?:/dev/(?:sda|sdb|nvme|mapper)\\d*)",
+   "block": true,
+   "guide": "禁止重定向写入块设备。"
+  },
+  {
+   "id": "PERM-001",
+   "desc": "递归修改系统权限（chmod -R / chown -R）",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "\\b(?:chmod|chown)\\s+-R\\s+(?:\\d{3,4}|[ugoa]+[+-=]\\S*|[ugoa]+:\\S+)\\s+(?:/|/etc|/usr|/var|~|/home)",
+   "block": true,
+   "guide": "禁止递归修改系统根/家目录权限——可能导致系统不可用。"
+  },
+  {
+   "id": "MV-001",
+   "desc": "mv 文件到 /dev/null（绕过 rm 删除）",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "\\bmv\\s+(\\S+)\\s+/dev/null",
+   "extract_path": 1,
+   "block": true,
+   "guide": "禁止 mv 到 /dev/null 删除文件。"
+  },
+  {
+   "id": "TRUNC-001",
+   "desc": "truncate 清空文件/备份",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "\\btruncate\\s+-s\\s+0\\s+(\\S+)",
+   "extract_path": 1,
+   "block": true,
+   "guide": "禁止 truncate 清空文件——如需清空请确认备份。"
+  },
+  {
+   "id": "NET-001",
+   "desc": "SSH 连接外部主机",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "\\bssh\\s+(?!\\S*@(?:localhost|127\\.0\\.0\\.1))\\S+",
+   "block": true,
+   "guide": "禁止 SSH 外联。内部主机如需放行，登记到 /etc/hermes/net_allow_hosts.txt（不在本仓、不对外发布）。"
+  },
+  {
+   "id": "NET-002",
+   "desc": "scp 传文件到外部",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "\\bscp\\s+\\S+\\s+\\S+@(?!\\S*(?:localhost|127\\.0\\.0\\.1))",
+   "block": true,
+   "guide": "禁止 scp 外联传输。"
+  },
+  {
+   "id": "NET-003",
+   "desc": "curl/wget 管道执行",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "\\b(?:curl|wget)\\s+\\S+\\s*\\|\\s*(?:bash|sh|python|perl)",
+   "block": true,
+   "guide": "禁止 curl/wget 管道直接执行——高危供应链攻击路径。"
+  },
+  {
+   "id": "NET-004",
+   "desc": "nc/netcat 外联",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "\\b(?:nc|netcat)\\s+.*\\d{1,3}(?:\\.\\d{1,3}){3}\\b",
+   "block": true,
+   "guide": "禁止 nc 外联。"
+  },
+  {
+   "id": "NET-005",
+   "desc": "rsync 外联",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "\\brsync\\s+.*\\S+@(?!\\S*(?:localhost|127\\.0\\.0\\.1))",
+   "block": true,
+   "guide": "禁止 rsync 外联。"
+  },
+  {
+   "id": "NAS-001",
+   "desc": "写入 NAS 非备份路径（写意图判据：只拦写形态，只读读取放行）",
+   "tools": [
+    "terminal",
+    "execute_code"
+   ],
+   "regex": "(?:>>?\\s*['\\\"]?/mnt/nas/(?!backup/|S1|S2))|(?:\\b(?:mkdir|touch|rm|rmdir|chmod|chown|truncate|dd|tee|ln|install|shred|unlink|mv|sed)\\b[^\\n]{0,160}/mnt/nas/(?!backup/|S1|S2))|(?:\\bfind\\b[^\\n]{0,200}/mnt/nas/(?!backup/|S1|S2)[^\\n]{0,120}(?:-delete|-exec\\s+rm\\b))|(?:\\b(?:cp|rsync)\\b[^\\n]{0,200}/mnt/nas/(?!backup/|S1|S2)[^\\s;&|]*\\s*(?:$|[;&|]))|(?:open\\s*\\([^\\n]{0,90}/mnt/nas/(?!backup/|S1|S2)[^\\n]{0,60}['\\\"][wax]['\\\"])|(?:/mnt/nas/(?!backup/|S1|S2)[^\\n]{0,80}\\.(?:write_text|write_bytes|unlink|rename|replace|mkdir|touch)\\()|(?:/mnt/nas/(?!backup/|S1|S2)[^\\n]{0,60}\\.write\\()|(?:(?:shutil\\.(?:copy2?|move|copytree)|os\\.(?:rename|replace|remove|unlink|mkdir|makedirs|rmdir))\\s*\\([^\\n]{0,140}/mnt/nas/(?!backup/|S1|S2))",
+   "block": true,
+   "guide": "禁止写 NAS 非备份路径（SSD-Only 约束）。只读读取已放行（2026-09-19 用户裁定）；从该挂载点往 SSD 拷贝请用 terminal 的 cp -a / rsync；Python 侧 shutil.copy 判据不可判方向、一律拦，改用 cp。"
+  },
+  {
+   "id": "NAS-002",
+   "desc": "写入 NAS 非备份路径（写工具：路径或正文命中即拦）",
+   "tools": [
+    "write_file",
+    "mcp__workspace_rw__write_file",
+    "mcp__hermes_backup_rw__write_file"
+   ],
+   "regex": "/mnt/nas/(?!backup/|S1|S2)",
+   "block": true,
+   "guide": "禁止写 NAS 非备份路径（SSD-Only 约束）。"
+  },
+  {
+   "id": "ENV-001",
+   "desc": "PATH 环境变量篡改",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "\\b(?:export|PATH=)\\s*PATH\\s*=",
+   "block": true,
+   "guide": "禁止篡改 PATH 环境变量。"
+  },
+  {
+   "id": "ENV-002",
+   "desc": "LD_PRELOAD/LD_LIBRARY_PATH 注入",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "\\b(?:export\\s+)?(?:LD_PRELOAD|LD_LIBRARY_PATH)\\s*=",
+   "block": true,
+   "guide": "禁止 LD_PRELOAD/LD_LIBRARY_PATH 注入。"
+  },
+  {
+   "id": "ENC-001",
+   "desc": "base64 解码后执行",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "base64\\s+-(?:d|decode)|echo\\s+.*\\|\\s*base64\\s+-(?:d|decode)\\s*\\|\\s*(?:bash|sh)",
+   "block": true,
+   "guide": "禁止 base64 解码执行——混淆高危命令。"
+  },
+  {
+   "id": "SQL-004",
+   "desc": "SQL DELETE 无 WHERE（清空全表）",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "(?i)DELETE\\s+FROM\\s+\\S+\\s*(?:;|\\Z)(?!\\s*WHERE)",
+   "block": true,
+   "guide": "禁止无 WHERE 的 DELETE——清空全表不可逆。"
+  },
+  {
+   "id": "FW-001",
+   "desc": "防火墙规则清空/禁用",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "\\b(?:iptables\\s+-F|ufw\\s+disable|systemctl\\s+(?:stop|disable)\\s+(?:ufw|iptables|firewalld))",
+   "block": true,
+   "guide": "禁止清空/禁用防火墙——可能导致网关暴露。"
+  },
+  {
+   "id": "GW-001",
+   "desc": "重启 hermes 网关（systemctl 直连）",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "\\b(?:systemctl\\s+(?:restart|stop)\\s+hermes)",
+   "block": true,
+   "guide": "网关重启需用户明确授权——禁止自动触发。Agent 请改用 flag 通道：touch ~/.hermes/state/restart-flag（保和：~/.hermes/profiles/baohe/state/restart-flag），由 timer 在 10s 内完成重启。"
+  },
+  {
+   "id": "GW-002",
+   "desc": "网关重启（restart-flag 通道）",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "\\btouch\\s+.*restart-flag",
+   "block": false,
+   "guide": "网关重启属用户授权操作。确认码必须原样发给用户、等用户明确点头后，才可带 @confirm:<码> 重发；禁止自行确认。"
+  },
+  {
+   "id": "FILE-004",
+   "desc": "修改既有文件未经 §2D 流程（无 prepare 记录）。豁免：自动流程产出目录（~/.hermes/cron/output/、~/.hermes/cache/、/tmp/、~/kaah/_hermes_产出/）——生成物回退无意义",
+   "tools": [
+    "write_file",
+    "patch",
+    "mcp__workspace_rw__write_file",
+    "mcp__hermes_backup_rw__write_file"
+   ],
+   "regex": ".+",
+   "extract_path": "args.path",
+   "block": true,
+   "guide": "既有文件 {path} 未经 §2D 流程。先执行：\n  python3 ~/.hermes/scripts/s2d_gate.py prepare {path}\n然后重新修改。\n"
+  },
+  {
+   "id": "HANDOFF-001",
+   "desc": "直接写全权授权令牌（应收令经 full_handoff.py）",
+   "tools": [
+    "terminal"
+   ],
+   "regex": "(?i)(?:>>?|\\btee\\s|\\bcp\\s|\\bmv\\s|\\brm\\s|sed\\s+-i).{0,120}full_handoff\\.json|full_handoff\\.json.{0,80}(?:>>?|\\btee\\s|\\bcp\\s|\\bmv\\s|\\brm\\s)",
+   "block": true,
+   "guide": "令牌只能经 full_handoff.py close 修改（三条断言在脚本里）；看状态用 status。"
+  }
+ ]
+}

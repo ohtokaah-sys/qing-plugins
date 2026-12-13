@@ -9,7 +9,8 @@ from ..rules.patterns import _pending_override, logger
 from ..shell.tokens import _atrm_job_ids, _strip_comment_lines, _strip_doc_mentions, _strip_heredoc_bodies
 from .backup import _cmd_hash
 from .override import _gen_override_code, _log_override, _verify_override
-from .s2d import _S2D_PENDING, _ledger_closed
+from . import s2d as _s2d
+from .s2d import _ledger_closed
 
 # ---- 以下为自 __init__.py 逐字节搬移的原文（不含任何改写）----
 
@@ -26,7 +27,7 @@ def _atrm_s2d_block(scan_text: str) -> Optional[str]:
         if not ids:
             return None
         try:
-            with open(_S2D_PENDING, encoding="utf-8") as f:
+            with open(_s2d._S2D_PENDING, encoding="utf-8") as f:
                 pending = json.load(f)
         except FileNotFoundError:
             return None
@@ -54,6 +55,7 @@ def _atrm_s2d_block(scan_text: str) -> Optional[str]:
                 )
         return None
     except Exception:  # noqa: BLE001 —— 见 docstring：本规则内部异常 → 放行
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("destructive-gate: atrm-s2d guard internal error, fail-open", exc_info=True)
         return None
 
@@ -172,6 +174,7 @@ def _exec_only_text(text: str) -> str:
         try:
             out = fn(out) or ""
         except Exception:  # noqa: BLE001 —— 剥离失败就用上一版文本，宁可多扫不可漏扫
+        # reason: 剥离（heredoc/注释/doc）失败就沿用上一版文本：宁可多扫不可漏扫，单步失败不中断整条归一化链
             continue
     return out
 

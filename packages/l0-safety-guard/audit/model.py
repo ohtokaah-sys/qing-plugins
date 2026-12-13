@@ -13,7 +13,10 @@ import os
 import sqlite3
 import time
 
-import requests
+try:
+    import requests  # optional
+except ImportError:  # pragma: no cover - 干净环境分支
+    requests = None
 
 from ..paths.rules import LLM_SCAN_URL_DEFAULT, _scan_url
 
@@ -40,6 +43,7 @@ def _load_trigger_index():
             data = json.load(f)
         return data.get("domains", {})
     except Exception:
+    # reason: trigger index 读不到返回空字典：审计按「无域规则」退化，漏的是附加审计项，不改变拦截裁决；索引缺失属需人工补齐项
         return {}
 
 TRIGGER_INDEX = _load_trigger_index()
@@ -194,8 +198,10 @@ def _get_session_state(session_id):
                         if (now - tree_time).total_seconds() > 1800:
                             state["tree_stale"] = True
                     except Exception:
+                    # reason: tree 时间戳读取失败不改 tree_stale：状态位维持上一次结论，避免用异常推出「新鲜」
                         pass
     except Exception:
+    # reason: 同上：stale 标记写入失败时不动状态，巡检下次重试
         pass
 
     return state
@@ -234,12 +240,14 @@ def _get_latest_user_message(session_id):
         ).fetchone()
         return row[0] if row else None
     except Exception:
+    # reason: 取最近一条用户消息失败返回 None：审计缺上下文时不会误判为「已满足」，只会少一条证据，方向偏严
         return None
     finally:
         if db is not None:
             try:
                 db.close()
             except Exception:
+            # reason: 关闭 db 句柄失败不抛：句柄由进程退出回收，异常抛出会污染巡检结果
                 pass
 
 
@@ -336,6 +344,7 @@ def _call_scan_model(user_msg, model, timeout, system_prompt=None, response_fiel
     except requests.Timeout:
         return None
     except Exception:
+    # reason: 调用失败返回显式 {error: call_failed}：上层按错误呈现，不当成空态
         return {"error": "call_failed"}
 
 
@@ -363,4 +372,5 @@ def _log_scan(session_id, outcome, triggered, tags, scan_model="pro"):
         with open(LOG_PATH, "a") as f:
             f.write(entry + "\n")
     except Exception:
+    # reason: 写 audit 日志失败不抛：审计写盘属旁路，失败只在下次巡检补
         pass

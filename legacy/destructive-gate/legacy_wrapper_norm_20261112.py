@@ -29,6 +29,14 @@ def load(pending_path):
     spec.loader.exec_module(m)
     m._S2D_PENDING = pending_path          # 指到夹具台账：绝不碰生产 s2d_pending.json
     m._S2D_EMERGENCY = os.path.join(os.path.dirname(pending_path), "no-emergency.flag")
+    # 2026-12-13 修：2026-11 重构把 _S2D_PENDING 挪进了 state/s2d.py，dirwide 读的是那个模块的属性，
+    # 只改包级属性（上一行）已经不生效 ⇒ 夹具一直拿生产台账判定，六条删除用例全部落空。
+    try:
+        import importlib as _il
+        _s2d_mod = _il.import_module("dg_under_test.state.s2d")
+        _s2d_mod._S2D_PENDING = pending_path
+    except Exception as _exc:      # 模块结构再变时立刻显形，不要静默退回旧行为
+        raise SystemExit(f"夹具无法定位 state.s2d 模块（结构已变）：{_exc}")
     return m
 
 

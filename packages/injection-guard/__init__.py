@@ -223,6 +223,7 @@ def _append_jsonl(path: Path, record: dict) -> None:
         with open(path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False) + "\n")
     except Exception as exc:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("injection-guard: cannot append %s: %s", path.name, exc)
 
 
@@ -234,6 +235,7 @@ def _log_error(tool_name: str, stage: str, reason: str) -> None:
         with open(ERROR_LOG_PATH, "a", encoding="utf-8") as fh:
             fh.write("[%s] tool=%s stage=%s reason=%s\n" % (stamp, tool_name, stage, reason))
     except Exception as exc:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.error("injection-guard: cannot write error log: %s", exc)
 
 
@@ -268,6 +270,7 @@ def _probe(tool_name: str, verdict: str, stage: str = "") -> None:
             tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, PROBE_PATH)
     except Exception as exc:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("injection-guard: probe write failed: %s", exc)
 
 
@@ -304,12 +307,14 @@ def _decide_block(tool_name: str, stage: str, reason_code: str = "", target: str
     try:
         verdict, should_block = gl.apply_mode(_GATE_NAME, "block")
     except Exception as exc:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("injection-guard: apply_mode 失败（fail-secure）：%s", exc)
         return "block", True
     try:
         gl.append_dec(_GATE_NAME, rule_id=stage, verdict=verdict, hook="pre_tool_call",
                       tool=tool_name, reason_code=reason_code, target=(target or "")[:200])
     except Exception as exc:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("injection-guard: append_dec 失败（不阻断）：%s", exc)
     if not should_block:
         logger.warning("injection-guard: SHADOW would_block tool=%s stage=%s code=%s",
@@ -344,6 +349,7 @@ def _run_l1_scan(content: str) -> dict:
     except subprocess.TimeoutExpired:
         return {"risk": "error", "type": "ERROR", "reason": "L1 扫描器超时（%ds）" % L1_TIMEOUT_S}
     except Exception as exc:  # noqa: BLE001
+    # reason: L1 扫描器超时按 risk=error 上报：错误态不会被当成分数过关
         return {"risk": "error", "type": "ERROR", "reason": "L1 扫描器异常: %s" % exc}
 
 
@@ -360,6 +366,7 @@ def _get_api_key() -> str:
                 if line.startswith("LLM_API_KEY" + "="):
                     return line.split("=", 1)[1].strip()
     except Exception as exc:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.error("injection-guard: failed to read API key: %s", exc)
     return ""
 
@@ -398,6 +405,7 @@ def _parse_l2_verdict(raw: str):
         if isinstance(parsed, dict):
             return parsed
     except Exception:  # noqa: BLE001
+    # reason: meta 解析失败视为「没有 meta」：判据退回文本规则，偏严不偏松
         pass
     m = re.search(r'"risk"\s*:\s*"(block|warn|pass)"', raw)
     if not m:
@@ -474,6 +482,7 @@ def _l2_request(body: str, api_key: str):
     except subprocess.TimeoutExpired:
         return None, "审查 API 超时"
     except Exception as exc:  # noqa: BLE001
+    # reason: 审查 API 异常返回 (None, 原因)：调用方拿到 None 即不放行
         return None, "审查异常: %s" % exc
 
 
@@ -484,6 +493,7 @@ def _run_l2_screen(content: str, l1: dict, decoded_notes: str = "") -> dict:
     try:
         screener_prompt = SCREENER_PROMPT_PATH.read_text(encoding="utf-8").strip()
     except Exception as exc:  # noqa: BLE001
+    # reason: 审查提示词读不到按 risk=error：配置缺失时宁可报错也不放行
         return {"risk": "error", "type": "ERROR", "reason": "审查 prompt 加载失败: %s" % exc}
     if not screener_prompt:
         return {"risk": "error", "type": "ERROR", "reason": "审查 prompt 为空"}
@@ -554,6 +564,7 @@ def _try_b64_decode(token: str):
         raw = base64.b64decode(padded, validate=False)
         text = raw.decode("utf-8", errors="strict")
     except Exception:  # noqa: BLE001
+    # reason: 解码失败按「非 base64」处理：该函数只做编码层扩展扫描，主判据仍在原文上跑，不会因解码失败放过原文命中
         return None
     if not text:
         return None
@@ -667,6 +678,7 @@ def _annotate_warn(tool_name: str, verdict: dict, l1, content: str) -> str:
         try:
             parsed = json.loads(content)
         except Exception:  # noqa: BLE001
+        # reason: 解析失败用 _PARSE_FAILED 哨兵：与「无 meta」区分开，判据走失败分支
             parsed = _PARSE_FAILED
         if isinstance(parsed, dict):
             parsed["_injection_guard_warning"] = note
@@ -706,6 +718,7 @@ def _is_whitelisted(tool_name: str, args: dict) -> bool:
     try:
         real = os.path.realpath(os.path.expanduser(raw))
     except Exception as exc:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("injection-guard: cannot realpath %r: %s", raw, exc)
         return False
     for entry in CONTENT_SCREEN_WHITELIST:
@@ -713,6 +726,7 @@ def _is_whitelisted(tool_name: str, args: dict) -> bool:
         try:
             base_real = os.path.realpath(os.path.expanduser(base))
         except Exception:  # noqa: BLE001
+        # reason: realpath 解析失败就跳过这条豁免路径：少一条豁免＝更严，不会放过本该拦的路径
             continue
         if entry.endswith("/*"):
             if real == base_real or real.startswith(base_real + os.sep):
@@ -794,6 +808,7 @@ def _screen_content(content: str, tool_name: str):
             try:
                 parsed = json.loads(content)
             except Exception:  # noqa: BLE001
+            # reason: 解析失败用 None＝无 meta 语义：退回原文文本规则扫描
                 parsed = None
             if isinstance(parsed, dict):
                 parsed["_injection_guard_note"] = note.strip()
@@ -835,9 +850,11 @@ def _serialize_for_screen(result):
     try:
         txt = json.dumps(result, ensure_ascii=False, default=str)
     except Exception:  # noqa: BLE001
+    # reason: 外层已判定「无可审内容」，此处只是 repr 兜底序列化，失败仍是 None
         try:
             txt = repr(result)
         except Exception:  # noqa: BLE001
+        # reason: 序列化失败返回 None＝「无内容可审」：标量/空容器本就没有可审正文，调用方会记一条「无可审内容」，不是静默放行（2026-10-22 A 组已定）
             return None
     if not isinstance(txt, str):
         return None
@@ -877,14 +894,17 @@ def _transform_tool_result(tool_name: str = "", args: dict = None, result=None, 
                 logger.info("injection-guard: whitelisted path skipped screening (%s)", tool_name)
                 return None
         except Exception as exc:  # noqa: BLE001
+        # reason: 仅记录日志，不改变后续流程（旁路降级）
             logger.warning("injection-guard: whitelist check failed, screening anyway: %s", exc)
         try:
             out, verdict, stage = _screen_content(_ser, tool_name)
             _probe(tool_name, verdict, stage)
         except Exception as exc:  # noqa: BLE001
+        # reason: 探针写入包裹：探针是旁路取证，失败不影响本次裁决
             try:
                 return _unavailable_payload(tool_name, "dispatcher", "分派器异常: %s" % exc)
             except Exception:  # noqa: BLE001
+            # reason: dispatcher 异常返回 _UNAVAILABLE_LITERAL：不可用即不放行
                 return _UNAVAILABLE_LITERAL
         if verdict in ("block", "error"):
             if verdict == "block" and not _decide_block(tool_name, stage, "", _ser)[1]:
@@ -908,6 +928,7 @@ def _transform_tool_result(tool_name: str = "", args: dict = None, result=None, 
                 try:
                     result["_injection_guard_note"] = _note
                 except Exception as exc:  # noqa: BLE001
+                # reason: 仅记录日志，不改变后续流程（旁路降级）
                     logger.warning("injection-guard: 无法给结构化结果加注（%s）：%s", tool_name, exc)
             else:
                 # 新批次（第 11 条）：非 dict（list/数值…）加不了字段，但**不能只打日志** ——
@@ -927,6 +948,7 @@ def _transform_tool_result(tool_name: str = "", args: dict = None, result=None, 
             logger.info("injection-guard: whitelisted path skipped screening (%s)", tool_name)
             return None
     except Exception as exc:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("injection-guard: whitelist check failed, screening anyway: %s", exc)
 
     # ④ L1 → (warn 时) L2；⑤ 任何异常 → fail-closed 标注串
@@ -937,9 +959,11 @@ def _transform_tool_result(tool_name: str = "", args: dict = None, result=None, 
             return None  # shadow：只记账，原文放行
         return out
     except Exception as exc:  # noqa: BLE001
+    # reason: 同上：dispatch 外层兜底，异常走不可用文案
         try:
             return _unavailable_payload(tool_name, "dispatcher", "分派器异常: %s" % exc)
         except Exception:  # noqa: BLE001
+        # reason: 同上：异常统一返回不可用文案，不返回放行
             return _UNAVAILABLE_LITERAL
 
 

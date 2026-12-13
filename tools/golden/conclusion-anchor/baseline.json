@@ -1,0 +1,17 @@
+[
+ {
+  "fn": "_is_transient",
+  "id": "CA1_transient",
+  "out": false
+ },
+ {
+  "fn": "_word_match",
+  "id": "CA2_wordmatch",
+  "out": true
+ },
+ {
+  "fn": "_is_transient",
+  "id": "CA3_stable",
+  "out": false
+ }
+]

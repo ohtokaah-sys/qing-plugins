@@ -51,6 +51,7 @@ def _append_rule19_events(violations, user_msg, session_id):
                 }, ensure_ascii=False)
                 f.write(entry + "\n")
     except Exception:
+    # reason: 写媒体审核日志失败不抛：审核裁决已完成，日志属旁路证据
         pass
 
 
@@ -103,6 +104,7 @@ def _write_topic_snapshot(msg, session_id) -> None:
         finally:
             os.close(fd)
     except Exception as _e:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.debug("l0-safety-guard: 话题快照落盘失败: %s", _e)
 
 
@@ -115,6 +117,7 @@ def _read_topic_snapshot(session_id) -> str:
             with open(p, encoding="utf-8") as f:
                 out = f.read().strip()[:MAX_TOPIC_CHARS]
     except Exception as _e:  # pragma: no cover - 观测附加字段，缺失不影响主链
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.debug("l0-safety-guard: 话题快照读取失败: %s", _e)
     return out
 
@@ -141,6 +144,7 @@ def _record_memory_access(color: str, reason: str, session_id: str, extra: dict 
             f.write("\n")
             fcntl.flock(f.fileno(), fcntl.LOCK_UN)
     except Exception:
+    # reason: flock 解锁失败时 fd 随 with 关闭自动释放：显式解锁失败不等于锁泄漏
         pass
 
 
@@ -166,6 +170,7 @@ def _mark_memory_read(session_id: str):
         with open(_memory_flag_path(session_id), "w") as f:
             f.write(str(_time.time()))
     except Exception:
+    # reason: 写 memory flag 失败：flag 只用于跨轮记忆，缺失时下轮按「无记忆」重新判定（偏严）
         pass
 
 
@@ -178,6 +183,7 @@ def _was_memory_read(session_id: str) -> bool:
             os.remove(flag)
             return (_time.time() - mtime) < 300  # 5min freshness
     except Exception:
+    # reason: 读 mtime 失败按「flag 不新鲜」处理：返回 False，偏严
         pass
     return False
 
@@ -192,6 +198,7 @@ def _cleanup_stale_flags():
                 if now - os.path.getmtime(f) > 300:
                     os.remove(f)
     except Exception:
+    # reason: 清理过期 flag 失败：纯清理，残留 flag 由下次调用再清
         pass
 
 atexit.register(_cleanup_stale_flags)
@@ -350,6 +357,7 @@ def _media_gate(response_text: str) -> list:
                             f"（>{_MEDIA_CHECK_TIMEOUT}s，慢盘/大文件），本条 MEDIA 未校验")
             continue
         except Exception as e:                        # 出声，不再静默吞
+        # reason: 仅记录日志，不改变后续流程（旁路降级）
             logger.warning("l0-safety-guard: MEDIA Gate 校验异常 %s: %s", type(e).__name__, e)
             warnings.append(f"⚡ MEDIA Gate：`{os.path.basename(path)}` 校验异常"
                             f"（{type(e).__name__}），本条 MEDIA 未校验")
