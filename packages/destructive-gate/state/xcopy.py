@@ -71,17 +71,26 @@ def _xcopy_shape(root: str, deadline: float):
         except OSError:
             return None
         with it:
-            for ent in it:
-                if time.time() > deadline:
-                    return None
-                try:
-                    if ent.is_dir(follow_symlinks=False):
-                        stack.append(ent.path)
-                    elif ent.is_file(follow_symlinks=False):
-                        n += 1
-                        total += ent.stat(follow_symlinks=False).st_size
-                except OSError:
-                    return None
+            res = _xcopy_shape_entries(it, stack, deadline, n, total)
+            if res is None:
+                return None
+            n, total = res
+    return n, total
+
+
+def _xcopy_shape_entries(it, stack: list, deadline: float, n: int, total: int):
+    """扫一个目录的条目 → 累计后的 (n, total)；超时 / stat 失败 → None。"""
+    for ent in it:
+        if time.time() > deadline:
+            return None
+        try:
+            if ent.is_dir(follow_symlinks=False):
+                stack.append(ent.path)
+            elif ent.is_file(follow_symlinks=False):
+                n += 1
+                total += ent.stat(follow_symlinks=False).st_size
+        except OSError:
+            return None
     return n, total
 
 
