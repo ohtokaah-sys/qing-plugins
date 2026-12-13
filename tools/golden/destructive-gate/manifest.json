@@ -199,7 +199,7 @@
  },
  "portability": {
   "verified_at": "2026-12-13",
-  "reference_env": "gem12 生产机（/etc/hermes/destructive-gate/patterns.yaml 在位；~/.hermes/l0_hosts.yaml 在位）",
+  "reference_env": "生产主机（/etc/hermes/destructive-gate/patterns.yaml 在位；~/.hermes/l0_hosts.yaml 在位）",
   "clean_env_expected_diff": [
    "N1_foreign_ssh"
   ],
