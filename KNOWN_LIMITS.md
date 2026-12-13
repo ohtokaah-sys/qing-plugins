@@ -54,12 +54,18 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **暂不拆**：造一个假 GATE_SCRIPT 需要先定义其输出契约，属新工作量。
 - **将来怎么拆**：写 仓内 tests/fixtures/ 下的假 GATE_SCRIPT（计划中），把 golden 打到 `_scan` 的真实解析分支上。
 
-## KL-07 无第三方包环境下 legacy 3 条红
+## KL-07 legacy 夹具的模块定位（2026-12-13 迭代 2 已修，双 HOME 实测同基线）
 
-- **现状**：`legacy_gw002_doc_mentions`（直接用 yaml）、`legacy_v8_log_sanitize` / `legacy_nas_gate`（读本机 Hermes 插件安装目录，即 `<HERMES_HOME>/plugins`，非仓内路径）。
-- **风险**：干净机器上 `make test` 会有 3 红，看起来像仓库坏了。
-- **暂不拆**：这 3 条本质是「生产环境观测」夹具，不是产品判据。
-- **将来怎么拆**：改成读 `HERMES_PLUGINS_DIR` 环境变量（默认跳过并打印 SKIP），用 rc=77 走 skip 计数。
+- **现状**：9 条 legacy 夹具统一按 `HERMES_ROOT/` → 仓内 `packages/` → 本机 `~/.hermes/plugins/`
+  顺序定位被测包；`legacy_media_and_nas_fixes` 另有 `_send_media_safe_path()` 接缝，把本机安装的
+  send-media-safe.sh（不在本仓）指向临时桩脚本（不写真实 HOME）。
+- **实测**（2026-12-13）：本机 HOME 与 `HOME=/tmp/isolated_home` 两处 `make test` 均为
+  `SUMMARY pass=9 fail=0 skip=0` / `pkg_contracts pass=9 fail=0 of 9` /
+  `pkg_tests pass=18 fail=0 of 9 packages` / `rc=0`。
+- **残留边界**：夹具仍会在 `$HOME` 下建临时目录（实测：`legacy_nas_gate` 的临时闸门落在
+  `$HOME/.hermes/cache/scratch/nasgate-test-*`）⇒ 需 HOME 可写；只读 HOME 未测。
+- **覆盖度**：`legacy_gw002_doc_mentions` 的 CASE6/CASE7 原读生产文件与历史产物目录，隔离 HOME
+  下会静默少跑 2 条；已改为按记录形状合成夹具，两套 HOME 都跑满 10 条 PASS、断言口径不变。
 
 ## KL-08 `fixture_transcribe_retry` 反例 2 仍红
 
