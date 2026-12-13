@@ -10,6 +10,7 @@
 
 本地要跑全量回归（需要真实环境）用 `make test`。
 """
+import importlib.util
 import os
 import py_compile
 import re
@@ -123,8 +124,12 @@ def _run(script):
 
 def scanner_alive():
     """植入一个假密钥，扫描器必须命中——保证规则不是空转。"""
-    sys.path.insert(0, os.path.join(ROOT, "tools"))
-    import privacy_scan  # noqa: E402  (仓库内模块，零第三方依赖)
+    # 2026-12-13：不再改 sys.path，按文件路径加载仓库内扫描器
+    _p = os.path.join(ROOT, "tools", "privacy_scan.py")
+    _spec = importlib.util.spec_from_file_location("privacy_scan", _p)
+    assert _spec is not None and _spec.loader is not None, "privacy_scan.py 不可定位: %s" % _p
+    privacy_scan = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(privacy_scan)
     fake = "s" + "k" + "-" + "A" * 24
     assert privacy_scan.RULES["SECRET"].search(fake), "SECRET 规则未命中假密钥"
     return "rule alive"
