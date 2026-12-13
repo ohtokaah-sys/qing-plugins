@@ -268,6 +268,38 @@ def _write_payload_text(args: dict) -> str:
     return "\n".join(p for p in parts if p)
 
 
+def _terminal_is_high_risk(args: dict) -> bool:
+    """terminal 分支：command 归一后匹配高危命令正则（列表 argv 也被拉平后匹配）。"""
+    joined = _argv_joined((args or {}).get("command"))
+    if joined and _HIGH_RISK_CMD_RE.search(joined):
+        return True
+    return False
+
+
+def _code_is_high_risk(args: dict) -> bool:
+    """execute_code 分支：code 归一后匹配命令/代码高危正则。"""
+    code = (args or {}).get("code")
+    if isinstance(code, (list, tuple)):
+        code = " ".join(str(x) for x in code if x is not None)
+    if isinstance(code, str) and code \
+            and (_HIGH_RISK_CMD_RE.search(code) or _HIGH_RISK_CODE_RE.search(code)):
+        return True
+    return False
+
+
+def _argv_joined(cmd):
+    """command（str / list / tuple）归一成一行文本；其余形态 → 空串。"""
+    if isinstance(cmd, (list, tuple)):
+        joined = " ".join(
+            (x.decode("utf-8", "replace") if isinstance(x, bytes) else str(x))
+            for x in cmd if x is not None
+        )
+        return re.sub(r"[\[\]'\",]", " ", joined)
+    if isinstance(cmd, str):
+        return cmd
+    return ""
+
+
 def _is_high_risk_call(tool_name: str, args: dict) -> bool:
     """判定本次工具调用是否属于「审计层不可用时也要拦住」的那一档。
 
@@ -278,34 +310,11 @@ def _is_high_risk_call(tool_name: str, args: dict) -> bool:
     if tool_name in _HIGH_RISK_TOOLS:
         return True
     if tool_name == "terminal":
-        cmd = (args or {}).get("command")
-        if isinstance(cmd, (list, tuple)):
-            # 2026-10-22 审阅修（队列 7c967196）：原来只保留 str/int/float —— 嵌套列表、
-            #   bytes、None 等元素被静默丢弃，拼接后的命令就可能漏掉关键字（如 ["rm", ["-rf"]]）。
-            #   改为除 None 外一律字符串化，保证「元素都在」再匹配。
-            joined = " ".join(
-                (x.decode("utf-8", "replace") if isinstance(x, bytes) else str(x))
-                for x in cmd if x is not None
-            )
-            # 再把容器/引号符号换成空格：列表元素被 str() 后可能带 ['..']、b'..' 这种包装，
-            #   不剥掉的话正则看不到真实的 "-rf"（实测 ["rm", ["-rf"], "/x"] 拼成
-            #   "rm ['-rf'] /x" 不命中）。剥壳后按真实命令行语义匹配。
-            joined = re.sub(r"[\[\]'\",]", " ", joined)
-        elif isinstance(cmd, str):
-            joined = cmd
-        else:
-            joined = ""
-        if joined and _HIGH_RISK_CMD_RE.search(joined):
-            return True
+        return _terminal_is_high_risk(args or {})
     if tool_name == "execute_code":
         # 2026-11-23（DB-2214 D）：execute_code 既不在 _HIGH_RISK_TOOLS、也不走上面的 terminal
         #   分支 ⇒ 一审挂掉时它完全不受 fail-closed 约束（删目录/写凭据都能过）。
-        code = (args or {}).get("code")
-        if isinstance(code, (list, tuple)):
-            code = " ".join(str(x) for x in code if x is not None)
-        if isinstance(code, str) and code \
-                and (_HIGH_RISK_CMD_RE.search(code) or _HIGH_RISK_CODE_RE.search(code)):
-            return True
+        return _code_is_high_risk(args or {})
     return False
 
 
