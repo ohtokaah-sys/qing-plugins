@@ -263,9 +263,14 @@ def _cost_cap_line(pol: dict, lib, block_reason: str, marker: str) -> str:
             try:
                 lib.alert(_COST_GATE, _COST_RULE,
                           f"当日拦截已达上限 {n_today}/{limit}；最近一次：{block_reason} / {marker}")
-            except Exception:
+            except Exception as _ae:
             # reason: 发「当日拦截已达上限」告警失败不得连带阻断后续判断：告警是旁路，拦截判定已在上一步完成
-                pass
+                try:
+                    from .._degraded import degraded
+                    degraded("cost.alert_failed", f"{type(_ae).__name__}: {_ae}")
+                except Exception:
+                # reason: 留痕不可用时放弃，只保留上面的判定语义
+                    pass
     except Exception as exc:
     # reason: 仅记录日志，不改变后续流程（旁路降级）
         _cost_say(f"[COST-001] 熔断计数不可得：{type(exc).__name__}: {exc}")
