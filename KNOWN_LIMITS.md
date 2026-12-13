@@ -115,3 +115,11 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **风险**：把「拆函数 / 合并函数」这类正确重构挡在门外，诱发「为了过闸不改」的反向激励。
 - **已有缓冲**：`:248` / `:272` 记录 `debt_totals`（全仓违规总量），`--assert-debt`（`:312`）按总量是否上升判定；但 `make quality` 仍先跑单指标红线，所以缓冲不消红。
 - **处置**：本轮不改判据（红绿语义＝须先问）。遇到这类误红，在 PR 里贴 `make quality` 原文与两个指标的前后值，按 KNOWN_LIMITS 记账（基线 `tools/quality_baseline.json` 只在人工确认后由 `python3 tools/quality_checks.py --write-baseline tools/quality_baseline.json` 重生成，不手改）；判据改成复合债分属独立提案，须配夹具验收。
+
+## KL-13 缺 PyYAML 时 NAS 闸门静默回落兜底规则（2026-12-13 定位）
+
+- **现象**：`packages/l0-safety-guard/checks/gate.py` 的 NAS 闸门规则从 YAML 文件读；`yaml` 导入失败时它不报错，只记一条 `degraded("l0.yaml_absent")`，然后**回落内置兜底规则**（`mode=block` + 默认 `hit_log`）。于是「按规则文件构造的期望」全部落空，表现为闸门不命中。
+- **怎么暴露的**：PR #9 的 `full` job（GitHub `ubuntu-latest` + py3.11）上 `make test` 是 `pass=8 fail=1 rc=2`，本机干净 HOME 是 `pass=9 fail=0`。逐条对比定位到 `legacy/l0-safety-guard/legacy_nas_gate.py`：无 PyYAML 时 ①②③（走规则文件路径）必然判「不命中」，另 10 条走「显式传规则 dict」，照样过——这个分布本身就是判据：不是实现回归，是环境缺依赖。
+- **处置**：① `.github/workflows/ci.yml` 的 `full` job 显式 `pip install pyyaml`（有则全跑，真修）；② 夹具把依赖做成**可见 SKIP**——检测到 `yaml` 缺席（或规则文件未被采纳）时，那 3 条打 `SKIP-DETAIL … 环境缺 PyYAML` 并计入 `CASES … skip=3 of 13` 与 `SUMMARY cases`，不伪装成断言失败；③ 兜底规则本身仍是 `mode=block`（安全侧），未改判据。
+- **实测**：容器（`python:3.11-slim` + 非 root `runner` 用户、HOME 指向 runner 家目录，`at`/`git`/`make` 均缺席）无 PyYAML → `CASES pass=10 fail=0 skip=3 of 13`、rc=0；装 PyYAML → `pass=13 fail=0 of 13`、rc=0；同容器跑整仓 `tools/run_tests.py` → `SUMMARY pass=9 fail=0 skip=0`、`SUMMARY cases pass=31 fail=0 skip=3 of 34`（skip = xcopy 的 N5/N5b/C15）。
+- **未验证**：真 Actions runner 回显（本地用容器等价模拟；push 后以 `full` job 日志为准）。
