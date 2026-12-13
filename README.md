@@ -148,6 +148,51 @@ sha 与历史口径：基线文件里由命令写入「生成时 HEAD sha + 工�
 历史上出现过两次假基线（一次写的是分支提交的 sha、一次写「两口径均 RC=0」），根因都是手写数字；
 现在由 `make baseline` 生成、`make ci` 里的 `gen_baseline.py --check` 复算比对，改数字必须重新生成。
 
+## 隐私扫描
+
+公开仓的文本残留门是 `tools/privacy_scan.py`（`make scan`）：命中即 RC=1。`make ci` 的
+`repo_clean` 与 `scanner_alive` 两项对它做二次校验——输出必须带 `SCANNED` 行、扫过的文件数必须 > 0，
+否则「0 命中」按假绿处理（扫 0 个文件时 `TOTAL 0` 毫无意义）。
+
+扫描面与各自由谁兜住（避免「扫描器结构性看不见残留」这一类误读）：
+
+| 面 | 由谁负责 | 具体覆盖 / 边界 |
+|:--|:--|:--|
+| 工作树文本 | `tools/privacy_scan.py` | 扩展名 `.py/.md/.yaml/.yml/.json/.sh/.txt/.toml` 逐行正则：VENDOR（供应商与模型名）、SECRET（密钥形态）、PATH（绝对家目录、内网地址）、PERSON（人名，见下）。`/home/user`、`example.com` 等占位符在 `ALLOW` 里放行 |
+| `.pyc` 字节码 | `tools/privacy_scan.py` + `.gitignore` + CI | 扫描器**不按文本解码字节码**，改为「**git 跟踪文件**里出现 `.py[cod]` 即命中」；字节码本来就不该进仓——`.gitignore` 忽略 `__pycache__/` 与 `*.py[cod]`，CI full job 设 `PYTHONDONTWRITEBYTECODE=1`，`ci_checks` 的语法检查用 `cfile` 写临时目录。本地 `make syntax`（`compileall packages`）确实会在树里生成 `__pycache__`：未跟踪、扫描时跳过、不入库，故不构成残留 |
+| git 元数据 | `tools/privacy_scan.py`（只读清单）+ CI secrets job | 扫描器只跑 `git ls-files` 取跟踪清单（`SCANNED` 行末的 `tracked=N` 即此；`n.a.` = 拿不到可信清单——不在 git 仓（如 `git archive` 解包），或本目录只是别的仓的子目录而 `git ls-files` 返回空集合；此时字节码维度改为扫工作树，不拿 0 条冒充「查过了」），**不扫历史与提交对象**；历史由 CI 的 gitleaks 作业（`fetch-depth: 0`）负责，而它只覆盖密钥形态——**人名、路径不在历史覆盖范围内**，见「限制与已知缺口」 |
+
+`repo_hygiene` 另管备份物入库（`.v1/.bak/.orig/~` 后缀）与符号链接出仓，与文本扫描互补。
+
+### 人名规则：默认不查，但会把「没查」说出来
+
+公开仓不内置任何真实姓名或别名，因此 PERSON 维度默认**不做检查**。关键是它不装作查过：
+
+```bash
+$ python3 tools/privacy_scan.py
+SCANNED <N> person_rule=off tracked=<M>
+TOTAL 0
+```
+
+`person_rule=off` 的含义就是「这一维没扫」，不是「扫过且干净」。需要时从环境变量注入正则（不进仓）：
+
+```bash
+$ PRIVACY_PERSON_RX='<姓名1>|<姓名2>' python3 tools/privacy_scan.py
+PERSON	tests/fixtures/privacy/person_positive.txt:3	<命中片段>
+SCANNED <N> person_rule=on tracked=<M>
+TOTAL 1
+```
+
+阳性证明留在树里，不靠口头承诺：
+
+- `tests/fixtures/privacy/person_positive.txt` 是阳性夹具（占位姓名）：不注入规则 → RC=0 且 `person_rule=off`；
+  注入该占位姓名 → RC=1，命中行指向该文件。删掉它等于删掉这条证明。
+- `python3 tools/privacy_scan.py --selftest` 在临时目录重建同一组对照：不注入 → 0 命中；注入 → 命中 PERSON；
+  非法正则 → 被识别。三行全 `PASS` 才返回 0。
+
+退出码：`0` 干净｜`1` 有命中｜`2` `PRIVACY_PERSON_RX` 不是合法正则——fail closed 且出声，
+不做「静默关掉人名检查、看起来一片干净」的降级。
+
 ## 从旧仓库迁移
 
 这 9 个插件原先各自一个仓库，现已合并到本仓库 `packages/` 下。原仓已设为**私有**（其中
@@ -172,6 +217,8 @@ sha 与历史口径：基线文件里由命令写入「生成时 HEAD sha + 工�
 - 规则判据是从一台具体生产机的事故里长出来的，换环境后大量规则会误报，**必须先跑影子期**：只告警不拦截，统计误报率，再决定启用。
 - 部分能力依赖私有外部脚本（发送校验、备份校验），本仓库不包含；缺失时插件会降级并告警。
 - 没有 CI 覆盖的路径：真实网关内的 hook 调度顺序、并发会话下的熔断行为。这两处只能在实际环境验证。
+- 隐私扫描的人名维度默认关闭（`SCANNED` 行里 `person_rule=off`），要靠 `PRIVACY_PERSON_RX` 注入才查；
+  **git 历史里的人和路径没人扫**——gitleaks 只覆盖密钥形态。要查历史请单独跑一次注入版扫描配人工复核。
 
 ## 许可
 
