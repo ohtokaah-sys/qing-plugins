@@ -1,9 +1,19 @@
 .PHONY: test syntax scan ci quality all baseline conformance pkgtest golden evidence
 
-test:  ## 回归层：legacy 脚本 + 9 包合成夹具契约
-	python3 tools/run_tests.py
-	python3 tests/pkg/test_package_contracts.py
-	python3 tools/run_pkg_tests.py
+test:  ## 回归层：三段（legacy 脚本 / 9 包合成夹具契约 / 包级冒烟）各自独立执行——任一段红都不阻断后两段，最后按汇总 RC 退出
+	@rc1=0; rc2=0; rc3=0; \
+	echo "== [1/3] legacy 脚本回归：python3 tools/run_tests.py =="; \
+	python3 tools/run_tests.py || rc1=$$?; \
+	echo "== [2/3] 9 包合成夹具契约：python3 tests/pkg/test_package_contracts.py =="; \
+	python3 tests/pkg/test_package_contracts.py || rc2=$$?; \
+	echo "== [3/3] 包级冒烟：python3 tools/run_pkg_tests.py =="; \
+	python3 tools/run_pkg_tests.py || rc3=$$?; \
+	echo "== 跑过什么：[1]legacy 回归 [2]9 包契约 [3]包级冒烟 （三段均已执行，未被前一段短路）"; \
+	echo "SUMMARY make-test segments=3 rc1_legacy=$$rc1 rc2_contracts=$$rc2 rc3_pkg_tests=$$rc3"; \
+	if [ "$$rc1" -ne 0 ] || [ "$$rc2" -ne 0 ] || [ "$$rc3" -ne 0 ]; then \
+		echo "SUMMARY make-test FAIL（按汇总 RC 退出；未通过的段看上面 rc）"; exit 1; \
+	fi; \
+	echo "SUMMARY make-test PASS（三段全部 rc=0）"
 
 baseline:  ## 生成 docs/TEST_BASELINE.md（本机 HOME 与空白 HOME 各跑一次 make test，数字由命令产出）
 	python3 tools/gen_baseline.py
