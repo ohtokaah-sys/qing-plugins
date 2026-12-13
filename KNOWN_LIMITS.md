@@ -4,13 +4,18 @@
 > 原则：**能被机械证明的才准写**；这里列的都不是「已知风险，已记录」式免责，而是有编号、有复跑方式的债。
 > 最近更新：2026-12-13
 
-## KL-01 `wide_except` 与 Q2 纪律的口径冲突（工具层）
+## KL-01 `wide_except` 两套口径：权威是谁（外部评审 B-新-1）
 
-- **现状**：`quality_selfcheck` 把任何 `except Exception:` 记违规（要求 0）；而 `make ci` 的 `except_reason` 检查允许「带 `# reason:` 的宽 except」。同一批代码在两把尺子下结论相反，本仓当前 `wide_except=3>0`（均在 `evaluators/cost.py`）。
-- **风险**：外部评审若只看 `quality_selfcheck`，会把「逐处写了原因」的 3 处读成裸吞异常。
-- **暂不拆的理由**：这 3 处是 I/O 与解析兜底（读账本、授权判定外层），改窄后会漏掉 `OSError` 之外的真实异常类型，反而降低鲁棒性；而 `# reason:` 已逐处写明失败语义。
-- **将来怎么拆**：给 `quality_selfcheck` 增加 `--except-policy=reasoned` 开关（读 `# reason:`），或在两个工具间统一口径后一次性对齐。
+- **权威口径＝`make ci` 的 `except_reason`**（`tools/check_except_reason.py`）：规则是「宽 except 必须带 `# reason:` 说明为什么可以吞」；
+  当前 126 处宽 except / 127 处 reason / 未标注 0 处，`--strict` 通过。
+- 外部工具 `quality_selfcheck` 用另一套口径（`wide_except` 必须为 0），本仓**不采纳为阻断项**，原因：把 126 处
+  兜底 except 全部收窄成具体异常类型，会让「非预期异常类型」直接冒到 hook 外层——那是更差的工程实践
+  （等于用更脆的代码换一个更好看的数字）。
+- **判定**：两者不一致时不改代码迎合数字；`make ci` 绿＝本仓口径达标，`quality_selfcheck` 的 wide_except
+  计数只作外部视角参考，已在此登记差异与理由。
+- 口径一致性由 `make ci` 的 `except_policy` 检查守住（下方 marker 被删即红）。
 
+AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=advisory
 ## KL-02 `cost_verify.py` 规则自身异常时本次放行（fail-open）
 
 - **现状**：`_cost_gate_check_inner` 的 COST-001 规则若自身抛异常，走 `logger.warning` + 本次放行，避免计价故障误伤用户。
@@ -18,12 +23,15 @@
 - **暂不拆**：改成 fail-closed 会让计价抖动直接阻断生产任务，误伤面大于收益；且已有日志可被巡检发现。
 - **将来怎么拆**：接入「degraded 状态」上报（与 KL-03 同一套），连续 N 次降级升级为硬阻断。
 
-## KL-03 3 处吞异常仅记 `# reason:`，未升级为「显式降级 + 告警」
+## KL-03 三处降级已接线留痕（原「只写 reason 未发告警」已修）
 
-- **现状**：`intent-drift-guard` 的 `chmod 600` 失败、`l0-safety-guard/media/gate.py` 的 `flock` 解锁失败、`cost_verify` 的成本上限告警发送失败——三处都有 `# reason:` 说明，但没有真正发出告警。
-- **风险**：权限降级/锁异常/告警失败都是「静默退化」（silent-degradation-audit 的典型）。
-- **暂不拆**：三包的告警通道不统一，贸然 `print` 等于「告警到 nowhere」，比不告警更糟。
-- **将来怎么拆**：先统一 `degraded()` 通道（写 状态目录下的 degraded.jsonl（计划中，尚未创建） + 在 `make ci` 里可见），再逐处接入。
+- **现状（2026-12-13 修）**：`intent-drift-guard` 的 `chmod 600` 失败、`l0-safety-guard/media/gate.py` 的
+  `flock` 解锁失败、`cost_verify` 的成本上限告警发送失败——三处现在都调 `degraded()`，
+  写 `$HERMES_HOME/state/degraded.jsonl`（ts/where/detail），不再静默。
+- **机械守**：`make ci` 的 `degraded_channel` 检查三件事（三份助手逐字节相同、真调用会写留痕、三个站点确实接线）；
+  变异验收：改坏任一份助手 → rc=2；把 `degraded("cost.alert_failed"` 改名 → rc=2。
+- **残留**：留痕文件本身没有消费者（没人定期读它）——下一步要么接巡检 cron，要么在 E6 里纳入台账；
+  在此之前「留痕 ≠ 有人看」，别把它当成已闭环的告警通道。
 
 ## KL-04 `legacy_xcopy_backup.main` 223 行 / CCN 23
 

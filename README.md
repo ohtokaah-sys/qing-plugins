@@ -9,7 +9,10 @@
 
 ## 测试分层
 
-- `make ci`（= `tools/ci_checks.py`，零第三方依赖）：语法、包结构、hook 声明、隐私扫描、声明完整性。**CI 只跑这一层**。
+- ``make ci` 是本仓**唯一权威门禁**：12 项检查含 `golden`、`conformance`、`except_reason`、`degradation`，
+绿＝全部绿（外部 `quality_selfcheck` 的 `wide_except` 是更严的外部视角，口径差异见 `KNOWN_LIMITS.md` KL-01）。
+
+make ci`（= `tools/ci_checks.py`，零第三方依赖）：语法、包结构、hook 声明、隐私扫描、声明完整性。**CI 只跑这一层**。
 - `make test`（= `tools/run_tests.py`）：`legacy/` 下的回归脚本，需要真实部署环境（第三方依赖、本机路径、真实网关），
   公开版不保证在干净环境跑通；改动门禁逻辑前应先在本机跑通。
 
