@@ -70,13 +70,74 @@ class _StubLib:
         return None
 
 
-def main():
+def _prepare():
     tmp = tempfile.mkdtemp(prefix="kl02-")
     os.environ["HERMES_HOME"] = tmp          # degraded 留痕只落临时目录
-    m = _load()  # noqa: F841 — 包根只负责把子模块挂上 NAME 前缀
+    _load()  # noqa: F841 — 包根只负责把子模块挂上 NAME 前缀
     cv = importlib.import_module(NAME + ".evaluators.cost_verify")
     ct = importlib.import_module(NAME + ".rules.cost_table")
+    return tmp, cv, ct
 
+
+def _install(cv, ct, stub):
+    setattr(ct, "_cost_lib", lambda **_: stub)
+    setattr(cv, "_cost_lib", lambda **_: stub)
+    setattr(cv, "_COST_LAST_POL", None)
+
+
+# C1 规则损坏 + 付费命令 ⇒ block
+def _check_c1(cv, ct):
+    _install(cv, ct, _StubLib(policy_error="policy.yaml 损坏：YAML parse error"))
+    v = cv.cost_gate_check("terminal", {"command": PAID_CMD})
+    return isinstance(v, dict) and v.get("action") == "block" and "判不了" in v.get("message", "")
+
+
+# C2 规则损坏 + 本地命令 ⇒ None（不锁死修复入口）
+def _check_c2(cv, ct):
+    _install(cv, ct, _StubLib(policy_error="policy.yaml 损坏：YAML parse error"))
+    return cv.cost_gate_check("terminal", {"command": LOCAL_CMD}) is None
+
+
+# C3 闸代码异常（不是规则读失败）+ 付费命令 ⇒ block
+def _check_c3(cv, ct):
+    _install(cv, ct, _StubLib())
+    orig = cv._cost_gate_check_inner
+    cv._cost_gate_check_inner = lambda *_a, **_k: (_ for _ in ()).throw(ValueError("计价代码崩了"))
+    try:
+        v = cv.cost_gate_check("terminal", {"command": PAID_CMD})
+    finally:
+        cv._cost_gate_check_inner = orig
+    return isinstance(v, dict) and v.get("action") == "block"
+
+
+# C4 规则健康 + 本地命令 ⇒ None（反纸门：证明不是恒拦）
+def _check_c4(cv, ct):
+    _install(cv, ct, _StubLib())
+    return cv.cost_gate_check("terminal", {"command": LOCAL_CMD}) is None
+
+
+# C5 mode=off + 规则损坏 ⇒ 放行（人工停判），但必须留痕
+def _check_c5(cv, ct):
+    _install(cv, ct, _StubLib(policy_error="policy.yaml 损坏"))
+    orig = cv._cost_policy
+    setattr(cv, "_cost_policy", lambda: {"mode": "off",
+                                         "_rule_error": "policy.yaml 损坏（仅 mode 可读）"})
+    try:
+        return cv.cost_gate_check("terminal", {"command": PAID_CMD}) is None
+    finally:
+        setattr(cv, "_cost_policy", orig)
+
+
+# C6 留痕：跑过 C1/C3 后 degraded.jsonl 必须含 cost.rule_error
+def _check_c6(tmp):
+    p = os.path.join(tmp, "state", "degraded.jsonl")
+    if not os.path.exists(p):
+        return False
+    body = open(p, encoding="utf-8").read()
+    return "cost.rule_error" in body
+
+
+def _collect_checks(tmp, cv, ct):
     checks = []
 
     def run(label, fn):
@@ -88,73 +149,31 @@ def main():
             traceback.print_exc()
             checks.append((label, False))
 
-    def _install(stub):
-        setattr(ct, "_cost_lib", lambda **_: stub)
-        setattr(cv, "_cost_lib", lambda **_: stub)
-        setattr(cv, "_COST_LAST_POL", None)
-
-    # C1 规则损坏 + 付费命令 ⇒ block
-    def c1():
-        _install(_StubLib(policy_error="policy.yaml 损坏：YAML parse error"))
-        v = cv.cost_gate_check("terminal", {"command": PAID_CMD})
-        return isinstance(v, dict) and v.get("action") == "block" and "判不了" in v.get("message", "")
-
-    # C2 规则损坏 + 本地命令 ⇒ None（不锁死修复入口）
-    def c2():
-        _install(_StubLib(policy_error="policy.yaml 损坏：YAML parse error"))
-        return cv.cost_gate_check("terminal", {"command": LOCAL_CMD}) is None
-
-    # C3 闸代码异常（不是规则读失败）+ 付费命令 ⇒ block
-    def c3():
-        _install(_StubLib())
-        orig = cv._cost_gate_check_inner
-        cv._cost_gate_check_inner = lambda *_a, **_k: (_ for _ in ()).throw(ValueError("计价代码崩了"))
-        try:
-            v = cv.cost_gate_check("terminal", {"command": PAID_CMD})
-        finally:
-            cv._cost_gate_check_inner = orig
-        return isinstance(v, dict) and v.get("action") == "block"
-
-    # C4 规则健康 + 本地命令 ⇒ None（反纸门：证明不是恒拦）
-    def c4():
-        _install(_StubLib())
-        return cv.cost_gate_check("terminal", {"command": LOCAL_CMD}) is None
-
-    # C5 mode=off + 规则损坏 ⇒ 放行（人工停判），但必须留痕
-    def c5():
-        _install(_StubLib(policy_error="policy.yaml 损坏"))
-        orig = cv._cost_policy
-        setattr(cv, "_cost_policy", lambda: {"mode": "off",
-                                             "_rule_error": "policy.yaml 损坏（仅 mode 可读）"})
-        try:
-            return cv.cost_gate_check("terminal", {"command": PAID_CMD}) is None
-        finally:
-            setattr(cv, "_cost_policy", orig)
-
-    # C6 留痕：跑过 C1/C3 后 degraded.jsonl 必须含 cost.rule_error
-    def c6():
-        p = os.path.join(tmp, "state", "degraded.jsonl")
-        if not os.path.exists(p):
-            return False
-        body = open(p, encoding="utf-8").read()
-        return "cost.rule_error" in body
-
-    run("C1 规则损坏+付费命令 ⇒ block（fail-closed）", c1)
-    run("C2 规则损坏+本地命令 ⇒ 放行（不锁死修复入口）", c2)
-    run("C3 闸代码异常+付费命令 ⇒ block", c3)
-    run("C4 规则健康+本地命令 ⇒ 放行（非恒拦）", c4)
-    run("C5 mode=off 人工停判 ⇒ 放行", c5)
-    run("C6 被拦路径有 degraded.jsonl 留痕", c6)
+    run("C1 规则损坏+付费命令 ⇒ block（fail-closed）", lambda: _check_c1(cv, ct))
+    run("C2 规则损坏+本地命令 ⇒ 放行（不锁死修复入口）", lambda: _check_c2(cv, ct))
+    run("C3 闸代码异常+付费命令 ⇒ block", lambda: _check_c3(cv, ct))
+    run("C4 规则健康+本地命令 ⇒ 放行（非恒拦）", lambda: _check_c4(cv, ct))
+    run("C5 mode=off 人工停判 ⇒ 放行", lambda: _check_c5(cv, ct))
+    run("C6 被拦路径有 degraded.jsonl 留痕", lambda: _check_c6(tmp))
 
     # 空集合护栏：用例数被删（空集合/只跑一半）不得算绿
     cases_run = len(checks)
     checks.append(("C0 用例数=6（空集合/只跑一半不得算绿）", cases_run == 6))
+    return checks
 
+
+def _report(checks):
     bad = [l for l, ok in checks if not ok]
     for label, ok in checks:
         print(("PASS " if ok else "FAIL ") + label)
     print("SUMMARY pass=%d fail=%d" % (len(checks) - len(bad), len(bad)))
     return 1 if bad else 0
+
+
+def main():
+    tmp, cv, ct = _prepare()
+    checks = _collect_checks(tmp, cv, ct)
+    return _report(checks)
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@
 import importlib.util
 import json
 import os
+import pathlib
 import re
 import sys
 import tempfile
@@ -44,28 +45,107 @@ def _load_loader():
     return mod
 
 
+# ── 密闭沙箱（2026-12-13 修：本地与 CI/容器必须逐字节一致）────────────────
+# 旧实现只换 HERMES_HOME，HOME/TMPDIR 还是 runner 的，于是同一份夹具在两种环境下判定不同：
+#   · runner 的 HOME=/tmp/h（CI 容器）⇒ 沙箱落在 /tmp 下 ⇒ 命中 _TMP_PREFIXES 的
+#     「临时目录产出重定向」⇒ S1/S2/S3 整体翻转（本机 block/pass，容器全走 redirect）；
+#   · 重定向目标用 expanduser("~") 展开 ⇒ 基线里固化的是**录制机**的真实 HOME；
+#   · N1 读根域判据库 /etc/hermes/destructive-gate/patterns.yaml ⇒ 文案随「是否部署」而变。
+# 现在四件事全部钉死：①沙箱父目录排除 /tmp ②临时 HOME ③TMPDIR 也在沙箱内
+# ④HERMES_*/DG_*/DESTRUCTIVE_GATE_* 部署指针清零后按夹具需要重设，根域指针指到沙箱空目录。
+
+
+def _sandbox_base():
+    """沙箱父目录：优先 /var/tmp（Linux/macOS 均有、不随 TMPDIR 漂），显式排除 /tmp。
+
+    落在 /tmp 下会让「临时目录」判据重新接管沙箱内的用例路径 ⇒ 判定随环境反向，
+    这正是 2026-12-13 CI 红的根因。GOLDEN_SANDBOX_BASE 留给非常规 runner（只读根等）。
+    """
+    for base in (os.environ.get("GOLDEN_SANDBOX_BASE", "").strip(), "/var/tmp", tempfile.gettempdir()):
+        if not base:
+            continue
+        try:
+            real = os.path.realpath(base)
+        except OSError:
+            continue
+        if not os.path.isdir(real) or not os.access(real, os.W_OK | os.X_OK):
+            continue
+        if real == "/tmp" or real.startswith("/tmp/"):
+            continue
+        return real
+    return None
+
+
 def prepare_sandbox():
-    # 固定父目录：不随 TMPDIR 漂移（曾经漂到 /tmp 触发“临时目录产出重定向”，导致同一用例两环境判定不同）
-    _cache = os.path.expanduser("~/.hermes/cache")
-    try:
-        # 干净 runner 上 ~/.hermes/cache 不存在，原实现直接 FileNotFoundError ⇒ 7/7 golden 全红（2026-12-13 CI 实测）
-        os.makedirs(_cache, exist_ok=True)
-        tmp = tempfile.mkdtemp(prefix="golden-", dir=_cache)
-    except OSError:
-        tmp = tempfile.mkdtemp(prefix="golden-")
+    """建沙箱并把环境钉成可复现的一套；返回 (tmp, sandbox_home)。"""
+    base = _sandbox_base()
+    if base is None:
+        # 没有非 /tmp 的父目录：照跑，但漂移可能必须出声（不许静默）
+        print("WARN 沙箱父目录只有 /tmp：S1/S2/S3 会被「临时目录产出重定向」接管，判定可能随环境漂移",
+              file=sys.stderr)
+    tmp = os.path.realpath(tempfile.mkdtemp(prefix="golden-", dir=base))
     home = os.path.join(tmp, "hermes_home")
     os.makedirs(os.path.join(home, "state"), exist_ok=True)
     os.makedirs(os.path.join(home, "scripts"), exist_ok=True)
     with open(os.path.join(home, "scripts", "s2d_gate.py"), "w", encoding="utf-8") as f:
         f.write(S2D_STUB)
+    # ①部署指针清零：本机带着 gateway 注入的 HERMES_*/DG_*，容器一个都没有
+    for key in [k for k in os.environ if k.startswith(("HERMES_", "DG_", "DESTRUCTIVE_GATE_"))]:
+        del os.environ[key]
+    # ②临时 HOME：产出区/脚本/状态路径都从这里展开，不再指向 runner 的真实 HOME
+    sandbox_home = os.path.join(tmp, "home")
+    sandbox_tmp = os.path.join(tmp, "tmp")
+    os.makedirs(sandbox_home, exist_ok=True)
+    os.makedirs(sandbox_tmp, exist_ok=True)
+    os.environ["HOME"] = sandbox_home
+    os.symlink(home, os.path.join(sandbox_home, ".hermes"))  # ~/.hermes 与 HERMES_HOME 同一处，两条路径族都落在沙箱
+    # ③固定 TMPDIR：插件内部 tempfile 落沙箱，不落 runner 的 /tmp
+    for key in ("TMPDIR", "TMP", "TEMP"):
+        os.environ[key] = sandbox_tmp
     os.environ["HERMES_HOME"] = home
+    # ④产出区 slug 钉死：_output_slug()（evaluators/push_guard.py:37）解析顺序是
+    #   ①HERMES_OUTPUT_SLUG ②<HERMES_HOME>/config/output_redirect.yaml ③由 HERMES_HOME 推导
+    #   ④回落 main+告警。只靠 ②③ 拿结果等于把可复现性押在「沙箱目录叫 hermes_home」这种巧合上：
+    #   谁改了 HERMES_HOME 目录名、或哪个 runner 带一份 output_redirect.yaml，重定向路径就变。
+    #   显式给 ① ⇒ 任何环境都收敛到同一 slug，重定向文案 `<HOME>/hermes-local/产出区/golden/…` 稳定。
+    os.environ["HERMES_OUTPUT_SLUG"] = "golden"
     os.environ["HERMES_RISK_OVERRIDE_LOG"] = os.path.join(tmp, "risk_overrides.log")
     for rel in ("docs/existing.md", "docs/second.md"):
-        p = os.path.join(tmp, rel)
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "w", encoding="utf-8") as f:
+        f2 = os.path.join(tmp, rel)
+        os.makedirs(os.path.dirname(f2), exist_ok=True)
+        with open(f2, "w", encoding="utf-8") as f:
             f.write("fixture\n")
-    return tmp
+    return tmp, sandbox_home
+
+
+def pin_deployment_pointers(mods, tmp):
+    """把根域部署指针（/etc/hermes/destructive-gate）指到沙箱里的空目录。
+
+    N1 断言的 NET-001 文案由**部署判据库**提供：本机 /etc 在位（定制文案），干净容器
+    不在位（仓内文案）⇒ 同一用例两种文案，基线只能在录制机成立。指到沙箱空目录 =
+    两个环境都处于「未部署根域」这一状态，判据统一来自仓内 patterns.yaml。
+    """
+    if os.environ.get("GOLDEN_DEPLOYMENT") == "1":
+        return  # 人工对「部署库在位」口径：N1 文案会随 /etc 变，CI 与 make golden 永不设置
+    if not any(hasattr(m, "ROOT_PATTERNS") for m in mods):
+        return  # 该包没有根域判据库（仓内只有 destructive-gate 有）
+    root = pathlib.Path(os.path.join(tmp, "etc", "hermes", "destructive-gate"))
+    pin = {"ROOT_DIR": root, "ROOT_PATTERNS": root / "patterns.yaml",
+           "ROOT_FLAG": root / "risk_enabled.flag"}
+    for key, val in pin.items():
+        for m in mods:
+            if hasattr(m, key):
+                setattr(m, key, val)
+    # rules/patterns.py 在 import 时就把判据读进 _patterns 缓存，且各模块是 `from … import _patterns`
+    # 的**值拷贝** ⇒ 只改指针不刷新缓存等于白改（2026-12-13 实测：N1 仍吐部署库文案）。
+    for m in mods:
+        loader_fn = getattr(m, "_load_patterns", None)
+        if callable(loader_fn):
+            fresh = loader_fn()
+            for target in mods:
+                if hasattr(target, "_patterns"):
+                    target._patterns = fresh
+            break
 
 
 def _private_host_tokens():
@@ -93,7 +173,11 @@ def _private_host_tokens():
     return sorted({v for v in vals if len(v) >= 4 and v not in skip}, key=len, reverse=True)
 
 
-def normalize(text, tmp):
+def normalize(text, tmp, home=None):
+    # 顺序要紧：沙箱 HOME 在沙箱根**之下**，先替 HOME 才能保住 <HOME> 这个既有占位；
+    # 反了会全变成 <TMP>/home/… ⇒ 与历史基线（<HOME>/hermes-local/…）逐字不符。
+    if home:
+        text = text.replace(home, "<HOME>")
     text = text.replace(tmp, "<TMP>")
     for tok in _private_host_tokens():
         text = text.replace(tok, "<HOST>")
@@ -198,12 +282,15 @@ def main():
         return 2
     package = sys.argv[1]
     record = "--record" in sys.argv
-    tmp = prepare_sandbox()
+    tmp, sandbox_home = prepare_sandbox()
     loader = _load_loader()
 
     module_name = "golden_" + package.replace("-", "_")
     mod = loader.load_plugin(os.path.join(REPO, "packages", package), module_name)
     mods = loader.plugin_modules(module_name)
+    pin_deployment_pointers(mods, tmp)  # 根域判据库不参与夹具：本机/容器同一判据源
+    print("SANDBOX hermetic: HOME=<HOME> TMPDIR=<TMP>/tmp HERMES_HOME=<TMP>/hermes_home "
+          "HERMES_OUTPUT_SLUG=golden deploy-pointers=cleared")
 
     cases, baseline_path = load_cases(package, tmp)
     # 退化输入（空集合）：manifest 里 0 条 case ⇒ 一条用例都没跑，不能报 OK 0 cases
@@ -212,7 +299,7 @@ def main():
         return 2
     results = _run_cases(mod, mods, cases)
 
-    text = normalize(json.dumps(results, ensure_ascii=False, indent=1, sort_keys=True), tmp)
+    text = normalize(json.dumps(results, ensure_ascii=False, indent=1, sort_keys=True), tmp, sandbox_home)
     results = json.loads(text)
     if record:
         return _record(text, results, baseline_path)

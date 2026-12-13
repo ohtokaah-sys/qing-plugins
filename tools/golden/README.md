@@ -5,20 +5,24 @@
 
 ## 1. 记数口径（2026-12-13 起）
 
-- `SUMMARY golden packages=9 ran=9 skip_env=0 cases=77 fail=0`：**cases 只count 真正执行过的用例**。
+- `SUMMARY golden packages=9 ran=9 skip_env=0 cases=77 fail=0`：**cases 只 count 真正执行过的用例**。
   包级 `env_restricted` 已全部删除——不再存在「整包永久 SKIP、但用例仍计入总数」的口径。
 - 若将来确有整包不可跑，做法是：把该包用例从 `cases` 里移出，写进 `manifest.json` 的
   `deferred_cases`（含 id + 原因 + 复跑判据），SUMMARY 的 `cases` 自然只含已执行项。
   `env_restricted` 字段不再被任何包使用；重新引入须在此处登记并与 `run_golden_all` 同步改口径。
 - 用例级环境依赖写在 `cases[].env_deps` / `env_dep_reason`，包级汇总写在 `manifest.portability`。
   这两个字段不参与比对，只做登记；判据与实测见下文第 3 节。
+- **矩阵自体密闭**：`run_matrix.py` 在跑任何用例前把环境钉成一套可复现值（临时 HOME、沙箱内
+  TMPDIR、部署指针清零、根域判据库指到沙箱空目录）。基线里的 `<TMP>` / `<HOME>` / `<HOST>`
+  三个占位就来自这套值 ⇒ 基线不再绑定录制机的家目录、主机名、`/etc` 部署状态。
+  逐字节验收见第 5 节；钉法的改动等于改了**全部**基线的前提，按第 4 节第 4 条处理。
 
 ## 2. 当前覆盖
 
 | 包 | 用例 | 已执行 | 环境依赖 |
 |:--|--:|--:|:--|
 | claim-verify-gate / conclusion-anchor / cron-create-gate / injection-guard / intent-drift-guard / memory_summary_hook / system_prompt_stability | 各 3 | 21 | 无 |
-| destructive-gate | 36 | 36 | N1_foreign_ssh（判据库文案）、S3_tmp_output（HOME 单段） |
+| destructive-gate | 36 | 36 | 无（2026-12-13 密闭化，见 §3） |
 | l0-safety-guard | 20 | 20 | 无（已实测空白 HOME 亦 0 diff） |
 | **合计** | **77** | **77** | — |
 
@@ -44,46 +48,77 @@ $ CH=$(mktemp -d); env HOME=$CH python3 tests/golden/run_matrix.py l0-safety-gua
 （`..` 折叠 + 家目录归一）不变，期望仍是 `<HOME>/x`，但不再依赖 runner 的 `$HOME`。
 代价：不再逐字冻结 `~` 展开后的字面量——该行为由生产使用覆盖，不进逐字基线。
 
-### destructive-gate —— 全部执行，1 例绑定部署判据库（已登记，非豁免）
+### destructive-gate —— 36 例全部执行，0 环境依赖（2026-12-13 密闭化）
 
 ```
-$ python3 tests/golden/run_matrix.py destructive-gate       → OK 36 cases, 0 diff   RC=0   （host-a 生产机）
+$ python3 tests/golden/run_matrix.py destructive-gate   → OK 36 cases, 0 diff   RC=0   （本机）
+$ docker run --rm -u $(id -u):$(id -g) -v "$PWD":/w -w /w -e HOME=/tmp/h python:3.11-slim \
+    bash -lc 'mkdir -p /tmp/h; python3 -m pip install -q --user pyyaml; \
+              python3 tests/golden/run_matrix.py destructive-gate'
+                                                        → OK 36 cases, 0 diff   RC=0   （容器）
 ```
 
-`N1_foreign_ssh` 断言的是 NET-001 的**逐字文案**，而该文案由部署判据库
-`/etc/hermes/destructive-gate/patterns.yaml` 提供（本机定制为「禁止 SSH 外联（<HOST> 唯一主机约束）」，
-其中主机名由 `~/.hermes/l0_hosts.yaml` 归一化成 `<HOST>`）。干净主机落到仓内 `patterns.json` 文案。
+容器命令一律带 `-u $(id -u):$(id -g)`：以 root 跑会把 `__pycache__` 以 root 属主写进挂载的仓，
+之后非 root 的本机跑会被那份不可写缓存绊到。
 
-**干净口径实测**（`cp -a` 副本 + 把 `packages/destructive-gate/rules/patterns.py` 的 `ROOT_DIR`
-改指 `/nonexistent`，模拟无部署判据库）：
+两条命令的 **stdout 逐字节相同**（`SANDBOX hermetic: …` + `OK 36 cases, 0 diff`），
+sha256 见同次提交的交付说明（I4-G）。
+
+历史（同日 CI 红，PR #13）：容器里 `HOME=/tmp/h` ⇒ 沙箱建在 `/tmp` 下 ⇒
+`_TMP_PREFIXES` 命中「临时目录产出重定向」⇒ `S1_existing_file` / `S2_new_file` /
+`S3_tmp_output` 判定整体翻转；`N1_foreign_ssh` 文案随部署库变。四条根因：
+
+1. 沙箱父目录取 `~/.hermes/cache`，HOME 一变就整个掉进 `/tmp`；
+2. 重定向目标用 `expanduser("~")` 展开，基线里固化的是**录制机**的真实家目录；
+3. 行内归一化只认单段家目录字面量，嵌套 HOME 残留；
+4. `N1` 的 NET-001 文案来自部署判据库 `/etc/…`，主机名还经 `~/.hermes/l0_hosts.yaml` 归一。
+
+修法（`tests/golden/run_matrix.py`）：`_sandbox_base()` 显式排除 `/tmp`（`/var/tmp` 优先）+
+`HOME=<TMP>/home` + `TMPDIR=<TMP>/tmp` + `HERMES_*/DG_*/DESTRUCTIVE_GATE_*` 清零 +
+显式 `HERMES_OUTPUT_SLUG=golden`（钉住 `_output_slug()` 的第①条解析路径——否则产出区 slug
+靠「沙箱目录名恰好叫 hermes_home」这种巧合成立）+ `pin_deployment_pointers()` 把三个根域指针
+（ROOT_DIR、ROOT_PATTERNS、ROOT_FLAG）指到沙箱空目录**并刷新 `_patterns` 缓存**
+（`rules/patterns.py` 在 import 时就缓存了判据，且各模块是值拷贝，只改指针不刷新缓存等于白改）
++ 归一化改为 HOME→`<HOME>` 先替、TMP→`<TMP>` 后替。
+
+代价（明说）：**部署判据库的逐字文案退出 golden**——`N1` 现在断言仓内 `patterns.yaml` 的文案。
+要人工比对「部署库在位」口径：
 
 ```
-$ python3 tests/golden/run_matrix.py destructive-gate
-DIFF 1/36
- - N1_foreign_ssh
-   base: ["block", "…禁止 SSH 外联（<HOST> 唯一主机约束）。"]
-   now : ["block", "…禁止 SSH 外联。内部主机如需放行，登记到 /etc/hermes/net_allow_hosts.txt…"]
+$ GOLDEN_DEPLOYMENT=1 python3 tests/golden/run_matrix.py destructive-gate
+  → 预期只剩 N1_foreign_ssh 一条 diff（部署文案 vs 仓内文案），判定仍同为 block
 ```
 
-两侧判定同为 `block`，差异只有引导句。据此，长期判据是**可执行**的：
-
-- 干净口径下 diff 集合必须**恰为** `{N1_foreign_ssh}`（`manifest.portability.clean_env_expected_diff`）；
-- 出现任何其它 id、或 `N1_foreign_ssh` 的判定从 `block` 变成 `allow`/异常 ⇒ 真回归，红。
-- 生产机口径必须 `0 diff`（部署判据库在位时逐字比对）。
-
-为不把「外部 SSH 目标识别」这层覆盖全押在部署配置上，新增 `N1b_net_offenders`
-（`fn=_net_offenders`，纯函数、只读清单文件路径由 fixture 的 `HERMES_HOME` 决定）——
-干净口径下同样 0 diff，两个口径都跑。
-
-`S3_tmp_output` 的期望含 `<HOME>/hermes-local/产出区/…`：runner 的行内归一化只吃 `/home/<单段>`，
-嵌套 HOME（如 `/home/u/x/y`）会残留。属 runner 归一化局限，已登记 `env_deps`，不改用例。
+`N1b_net_offenders`（纯函数，清单文件位置由 fixture 的 `HERMES_HOME` 决定）覆盖同一判定逻辑，
+两个口径都不依赖文案。两次重录基线各只 splice 一条：判据源固定时改了 `N1_foreign_ssh`，
+slug 钉死后改了 `S3_tmp_output`（`产出区/hermes_home/…` → `产出区/golden/…`）。每次重录前都把
+旧基线复制到仓库外留档、逐条比对确认其余条目逐字未变（`fail=0` 是重录后的结果，不是把 diff 抹平）。
 
 ## 4. 用例维护约定
 
 1. 新用例先写到**副本**里用 `--record` 录基线，再只把新增那一条 splice 进 `baseline.json`——
-   不要整体重录像，否则任何漂移会被静默吸收。
+   不要整体重录覆盖，否则任何漂移会被静默吸收。
 2. 改用例文件必须同步 `manifest.json` 里该条的 `sha256`；改 `baseline.json` 必须同步
    `manifest.baseline.sha256`（当前无机械校验，属自觉口径，改动请在同一次提交内完成）。
 3. 用例里的路径一律用中性示例（`/home/user/…`、`/tmp/…`、`203.0.113.x`），不得出现真名、
    内网主机名、真实家目录（例：`R6_doc_write` 的 `/home/user/hermes-local/<user>/notes.md`
    已改为 `/home/user/hermes-local/notes.md`）。
+4. 改 `run_matrix.py` 的**环境钉法**（沙箱父目录、HOME/TMPDIR、部署指针、归一化顺序）= 改了
+   全部基线的前提：必须重跑本机 + 容器两条命令、确认 stdout 逐字节一致、并只 splice 真正变了
+   的条目（本次只有 `N1_foreign_ssh`）。只在本机绿就提交，等于把环境依赖重新种回去。
+
+## 5. 复跑与验收（逐字节口径）
+
+```
+# ① 本机
+$ make golden            → SUMMARY golden packages=9 ran=9 skip_env=0 cases=77 fail=0   RC=0
+$ make ci                → pass=14 fail=0                                              RC=0
+# ② 容器（干净环境，HOME 故意指到 /tmp 制造最坏情况；-u 防 root 写 __pycache__ 进仓）
+$ docker run --rm -u $(id -u):$(id -g) -v "$PWD":/w -v <scratch>:/out -w /w -e HOME=/tmp/h python:3.11-slim \
+    bash -lc 'mkdir -p /tmp/h; python3 -m pip install -q --user pyyaml >/dev/null; \
+              python3 tests/golden/run_matrix.py destructive-gate > /out/container.stdout 2>/dev/null'
+$ diff -u <本机 stdout> /out/container.stdout        → 空（逐字节一致）
+```
+
+`deferred_cases`：无——36 条全部真实执行，未下沉任何用例。本仓没有「本质依赖真实部署」的用例：
+`N1` 的文案依赖已用「判据源固定」解决，仍留在 `cases` 内计数。
