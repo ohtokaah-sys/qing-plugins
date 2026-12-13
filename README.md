@@ -113,8 +113,29 @@ make test          # 回归层：三个入口（tools/run_tests.py legacy 回归
 测试基线的数字**不手写**：由 `make baseline`（`tools/gen_baseline.py`）在本机 HOME 与空白 HOME 两个口径下
 各跑一次 `make test`，把 pass/fail/skip、包级契约、包冒烟、`make test` RC、当时 HEAD sha 和失败原文行
 一起写进 [docs/TEST_BASELINE.md](docs/TEST_BASELINE.md)。README 只链接该文件；`make ci` 会跑
-`tools/gen_baseline.py --check` 重算并比对**两行各自的 pass/fail（含 `of`）与 `make test` RC**，不符就红（禁手改）；
-skip、用例级 cases 与耗时只写进文件作信息，不参与比对。
+`tools/gen_baseline.py --check` 重算并逐列比对**两行各自的 pass/fail/skip、包级契约与包冒烟的 `of`、用例级 cases、`make test` RC**，
+不符就红（禁手改）；**任何一列缺失（旧格式/手删列/SUMMARY 行没抓到）一律按漂移处理**——曾经只比 pass/fail，
+留下过「把失败改 SKIP 保绿」的通道（skip=0→skip=99 照样绿），现已堵死。耗时只写进文件作信息，不参与比对。
+
+## 一条命令看全部证据：`make evidence`
+
+外部评审说「未核实」，缺的往往不是测试，而是一条**能从零复现的判定命令**。这条命令就是它
+（`tools/evidence.py`，仅标准库；等价于 `python3 tools/evidence.py`）：
+
+```bash
+make evidence            # 每项 PASS/FAIL + 一行证据，末尾 SUMMARY evidence pass=N fail=M；有 FAIL 即非 0
+python3 tools/evidence.py --json   # 末行是机器可读 JSON（items + summary）
+```
+
+它把 18 项判定跑完，并且**连门禁自身会不会变成纸门一起验**：
+
+- 目标真跑：`make ci` / `make test` / `make golden` / `make conformance` 各自 RC=0，且输出里必须有对应 `SUMMARY` 行（跑空、跑半、改了输出格式都算红）。
+- 退化输入（仓内临时副本里做，不动工作树）：golden **全 SKIP**、**清单清空**（空集合）、**清单少一个**（只跑一半），三种都必须非 0。
+- 隐私：`tools/privacy_scan.py` 必须 0 命中**且扫描数 > 0**；另做空树退化——只剩扫描器自己时判定必须为红（避免「扫 0 个文件」被当成干净）。
+- git 元数据：`git log --all` 的**作者与提交者都只允许一个身份**，提交信息不得含本机路径/主机名/人名；两项都带 A/B 对照（临时仓植入违规，检查器必须判红）。
+- 基线：`--check` 与实测一致；再在临时仓里把 skip 改成 99、把 cases 分母改错，两次都必须非 0，未篡改的对照必须为 0。
+
+跑完会清掉临时副本；工作树只可能因为 `make baseline` 动 `docs/TEST_BASELINE.md`。
 
 - 刷新基线：`make baseline`（然后提交生成出来的 `docs/TEST_BASELINE.md`）
 - 独立复现（不依赖本仓工作树）：
