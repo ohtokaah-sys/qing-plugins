@@ -20,6 +20,8 @@ import re
 import time
 import json
 
+from .host_imports import load_host_module
+
 logger = logging.getLogger(__name__)
 
 DRIFT_PHRASES = [
@@ -52,9 +54,6 @@ def _load_authz_module(gr_dir: str):
     （2026-11-26 复核 D5 的痛点：活体行缺 platform/enabled，看着像"不是当前源码路径"）。
     这里每次调用 stat 一次 mtime，变了就按文件重新加载；没变直接复用。
     """
-    import importlib.util
-    import sys as _sys
-
     path = os.path.join(gr_dir, "authz_classify.py")
     try:
         mt = os.path.getmtime(path)
@@ -63,12 +62,7 @@ def _load_authz_module(gr_dir: str):
     mod = _AUTHZ_CACHE.get("mod")
     if mod is not None and mt is not None and mt == _AUTHZ_CACHE.get("mtime"):
         return mod
-    spec = importlib.util.spec_from_file_location("authz_classify", path)
-    if spec is None or spec.loader is None:
-        raise ImportError("authz_classify 不可定位: %s" % path)
-    mod = importlib.util.module_from_spec(spec)
-    _sys.modules["authz_classify"] = mod
-    spec.loader.exec_module(mod)
+    mod = load_host_module("authz_classify", gr_dir)  # 按文件路径加载，不改 sys.path
     _AUTHZ_CACHE["mod"], _AUTHZ_CACHE["mtime"] = mod, mt
     return mod
 
