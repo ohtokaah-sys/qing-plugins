@@ -144,6 +144,20 @@ def _xcopy_backup_verdict(target: str, scan_text: str = "") -> dict:
         if c not in _cache:
             _cache[c] = _xcopy_verify(target, c, deadline)
         return _cache[c]
+    declared, found, failures, blind = _xcopy_candidate_lists(target, scan_text, roots, _verify)
+    bn = _xcopy_blind_note(blind)
+    cands = _xcopy_merge_cands(declared, found)
+    info['candidates'] = cands
+    info['declared'] = declared
+    _hit, _buckets = _xcopy_scan_cands(info, cands, declared, _verify, failures)
+    if _hit is not None:
+        return _hit
+    return _xcopy_verdict_tail(info, _buckets, roots, bn)
+
+
+
+def _xcopy_candidate_lists(target: str, scan_text: str, roots: list, _verify):
+    """① 命令自己声明的副本（去重）② 同名搜索交给判定器（浅层全不合格会继续往深扫）。"""
 
     declared: list = []
     for c in _xcopy_declared_copies(target, scan_text):
@@ -152,16 +166,38 @@ def _xcopy_backup_verdict(target: str, scan_text: str = "") -> dict:
     # 同名搜索交给判定器：浅层候选全不合格时会继续往深扫，不拿同名无关目录凑结论。
     found, failures, blind = _xcopy_search(target, roots,
                                            is_ok=lambda c: _verify(c)[0] == 'ok')
-    bn = ('；搜索盲区（下列子目录无读权限、未被搜索覆盖，请自查是否有副本落在里面'
+    return declared, found, failures, blind
+
+
+def _xcopy_blind_note(blind: list) -> str:
+    """搜索盲区提示：无读权限、未被搜索覆盖的子目录，避免「没搜到 = 不存在」的假结论。"""
+
+    return ('；搜索盲区（下列子目录无读权限、未被搜索覆盖，请自查是否有副本落在里面'
           + (f'；共 {len(blind)} 处，仅列前 2 处' if len(blind) > 2 else '')
           + '）：' + '、'.join(blind[:2])) if blind else ''
+
+
+def _xcopy_merge_cands(declared: list, found: list) -> list:
+    """声明副本在前、同名搜索结果在后（去重，保持发现顺序）。"""
     cands = list(declared)
+
     for c in found:
         if c not in cands:
             cands.append(c)
-    info['candidates'] = cands
-    info['declared'] = declared
+    return cands
+
+
+def _xcopy_buckets(mism_d: list, mism_f: list, unknown: list, absent: list,
+                   failures: list) -> dict:
+    """把三类证据收成一个包裹（与 _xcopy_backup_verdict 的局部变量同名，便于原文搬运）。"""
+    return {'mism_d': mism_d, 'mism_f': mism_f, 'unknown': unknown,
+            'absent': absent, 'failures': failures}
+
+
+def _xcopy_scan_cands(info: dict, cands: list, declared: list, _verify, failures: list):
+    """按候选顺序找第一个内容一致的副本 → (info, buckets)；都不 ok → (None, buckets)。"""
     mism_d, mism_f, unknown, absent = [], [], [], []
+
     for c in cands:
         st, detail = _verify(c)
         tag = _xcopy_volatile_note(c)
@@ -171,13 +207,24 @@ def _xcopy_backup_verdict(target: str, scan_text: str = "") -> dict:
             info['matched'] = c
             info['volatile'] = bool(tag)
             info['declared_hit'] = c in declared
-            return info
+            return info, _xcopy_buckets(mism_d, mism_f, unknown, absent, failures)
         if st == 'mismatch':
             (mism_d if c in declared else mism_f).append((c, detail))
         elif st == 'unknown':
             unknown.append(detail)
         else:
             absent.append(detail)
+    return None, _xcopy_buckets(mism_d, mism_f, unknown, absent, failures)
+
+
+def _xcopy_verdict_tail(info: dict, buckets: dict, roots: list, bn: str) -> dict:
+    """无 ok 候选 → mismatch / unknown / missing 三选一（语义见 _xcopy_backup_verdict 文档）。"""
+    mism_d = buckets['mism_d']
+    mism_f = buckets['mism_f']
+    unknown = buckets['unknown']
+    absent = buckets['absent']
+    failures = buckets['failures']
+
     if mism_d:
         # 只有「命令自己声明的副本」不一致才算备份错了（'mismatch' 语义）。
         items = [d for _, d in mism_d]
@@ -205,3 +252,4 @@ def _xcopy_backup_verdict(target: str, scan_text: str = "") -> dict:
         info['detail'] += '；' + absent[0]
     info['detail'] += bn
     return info
+
