@@ -1,0 +1,7 @@
+{
+ "args": [
+  "ssh root@203.0.113.7 uptime"
+ ],
+ "fn": "_net_offenders",
+ "id": "N1b_net_offenders"
+}
