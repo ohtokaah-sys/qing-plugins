@@ -1,0 +1,7 @@
+{
+ "id": "MS2_numbers",
+ "fn": "_threat_scan",
+ "args": [
+  "## 摘要\n- 覆盖率 94%，口径未复测"
+ ]
+}

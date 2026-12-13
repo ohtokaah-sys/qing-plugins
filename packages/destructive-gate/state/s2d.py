@@ -200,6 +200,7 @@ def _s2d_batch_budget() -> float:
         if cap > 0:
             budget = min(budget, 0.6 * cap)
     except Exception as exc:  # noqa: BLE001 —— 读不到上限就退回默认值（不静默：见下）
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.debug("destructive-gate: 读框架 hook 上限失败（%s），批量预算用默认 %.0fs",
                      type(exc).__name__, budget)
     return max(5.0, budget)
@@ -268,6 +269,7 @@ def _at_job_alive(at_id) -> bool:
                 return True
         return False
     except Exception:
+    # reason: 查 at 任务失败按「无该任务」处理：调用方据此判回退点是否存在，假阴性只会让门禁更谨慎（宁可要求重建快照）
         return False
 
 

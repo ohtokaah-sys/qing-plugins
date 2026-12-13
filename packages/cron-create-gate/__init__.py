@@ -35,6 +35,7 @@ if _SCRIPTS not in sys.path:
 try:
     import gate_lib as _gate_lib
 except Exception as _e:  # pragma: no cover
+# reason: gate_lib 导入失败置 None：上层退回纯静态检查，缺库时判更严
     _gate_lib = None
     logger.warning("cron-create-gate: gate_lib 不可用（%s）—— 台账降级为仅日志", _e)
 
@@ -140,9 +141,11 @@ def _record_preflight_absence(args, session_id="") -> dict | None:
                                      reason_code="no_preflight_field", target=job,
                                      session=str(session_id or ""))
             except Exception as exc:
+            # reason: 仅记录日志，不改变后续流程（旁路降级）
                 logger.warning("cron-create-gate: 台账写入失败（不影响建 job）: %s", exc)
         return rec
     except Exception as exc:  # 观察永不抛
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("cron-create-gate: _record_preflight_absence 异常（放过）: %s", exc)
         return None
 

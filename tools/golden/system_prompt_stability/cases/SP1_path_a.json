@@ -1,0 +1,7 @@
+{
+ "id": "SP1_path_a",
+ "fn": "_baseline_path",
+ "args": [
+  "sess-fixture-a"
+ ]
+}

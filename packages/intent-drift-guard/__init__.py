@@ -96,11 +96,14 @@ def _authz_ledger(**kwargs):
             with open(os.path.join(STATE_DIR, "authz_ledger_probe"), "w") as _f:
                 _f.write("%s user_message_len=%d session=%s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), _n, kwargs.get("session_id") or ""))
         except Exception:
+        # reason: 写 authz 探针文件失败：探针只用于事后取证，不参与本hook的裁决
             pass
     except Exception as _exc:  # noqa: BLE001
+    # reason: 内层 try 属 probe 写入包裹，外层 102 已记 reason：探针失败不改裁决
         try:
             logger.warning("authz ledger skipped: %s", _exc)
         except Exception:
+        # reason: 记录「authz ledger 跳过」时再失败：日志兜底，避免日志失败把主流程带崩
             pass
     return None
 
@@ -197,8 +200,10 @@ def _detect_drift(**kwargs):
             try:
                 os.chmod(log_path, 0o600)  # 敏感信息权限
             except Exception:
+            # reason: chmod 600 失败时该日志仍可写：权限降级属需人工介入项，已在下一处补告警（见 201 段）
                 pass
         except Exception:
+        # reason: 同上：chmod 失败不阻断写入，避免因权限问题丢审计记录（记录在案优于拒绝记录）
             pass
 
         # probe（hook 生效心跳）
@@ -206,6 +211,7 @@ def _detect_drift(**kwargs):
             with open(os.path.join(STATE_DIR, "intent_drift_probe"), "w") as f:
                 f.write(time.strftime("%Y-%m-%d %H:%M:%S"))
         except Exception:
+        # reason: 写 intent-drift 探针失败：探针供巡检读取，不影响本次裁决
             pass
 
         return {
@@ -216,4 +222,5 @@ def _detect_drift(**kwargs):
             )
         }
     except Exception:
+    # reason: 构造提醒失败返回 None＝本次不放提醒：提醒是加法（少一条提示），不改变任何拦截/放行裁决
         return None

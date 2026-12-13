@@ -1,0 +1,23 @@
+{
+ "package": "injection-guard",
+ "recorded_at": "2026-12-13",
+ "runner": "tests/golden/run_matrix.py",
+ "note": "纯函数用例（去掉外部扫描器依赖，消除 flaky）；golden 只冻结行为",
+ "cases": [
+  {
+   "id": "IG1_strip_fence",
+   "fn": "_strip_fence",
+   "file": "tools/golden/injection-guard/cases/IG1_strip_fence.json"
+  },
+  {
+   "id": "IG2_l1_text",
+   "fn": "_l1_findings_text",
+   "file": "tools/golden/injection-guard/cases/IG2_l1_text.json"
+  },
+  {
+   "id": "IG3_parse_l2",
+   "fn": "_parse_l2_verdict",
+   "file": "tools/golden/injection-guard/cases/IG3_parse_l2.json"
+  }
+ ]
+}

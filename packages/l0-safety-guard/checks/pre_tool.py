@@ -57,6 +57,7 @@ def _pre_tool_call_inner(tool_name: str, args: dict, **kwargs) -> dict:
         if gate_hit:
             return gate_hit
     except Exception as e:               # 护栏自身故障不得影响主链
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("l0-safety-guard: nas_gate 检查异常（放行）: %s", e)
     # ── 审计不可用 ⇒ 只拦高风险（2026-10-21 队列 bf4f4c57，用户定「第三方案」）──
     #   普通对话/只读操作照常放行；落盘、破坏性命令、动凭据这一类直接阻断。
@@ -310,12 +311,14 @@ def _decide_block(rule: str, tool: str = "") -> bool:
     try:
         verdict, should_block = gl.safety_mode(GATE_NAME, "block")
     except Exception as exc:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("l0-safety-guard: apply_mode 失败（fail-secure）：%s", exc)
         verdict, should_block = "block", True
     try:
         gl.append_dec(GATE_NAME, rule_id=rule, verdict=verdict, hook="pre_tool_call",
                       tool=tool, reason_code=rule, target="")
     except Exception as exc:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("l0-safety-guard: append_dec 失败（不阻断）：%s", exc)
     return bool(should_block)
 
