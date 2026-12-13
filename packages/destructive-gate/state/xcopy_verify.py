@@ -56,61 +56,74 @@ def _xcopy_verify(target: str, cand: str, deadline: float):
     t_dir, c_dir = os.path.isdir(target), os.path.isdir(cand)
     t_file, c_file = os.path.isfile(target), os.path.isfile(cand)
     if t_dir and c_dir:
-        try:
-            pre_t = os.stat(target)
-            pre_c = os.stat(cand)
-        except OSError as e:
-            return 'unknown', f'取目录状态失败：{type(e).__name__}'
-        s1 = _xcopy_shape(target, deadline)
-        s2 = _xcopy_shape(cand, deadline)
-        if s1 is None or s2 is None:
-            return 'unknown', f'目录条目统计未完成/超时：{cand}'
-        d1 = f'{s1[0]} 个文件 / {s1[1]} 字节'
-        d2 = f'{s2[0]} 个文件 / {s2[1]} 字节'
-        if s1 != s2:
-            return 'mismatch', f'目录条目不一致：目标 {d1} vs 副本 {d2}（{cand}）'
-        st, out = _xcopy_deep_judge(target, cand)
-        if st == 'invalid':
-            return 'mismatch', f'目录内容二次判定不一致：{out[:200]}（目标 {d1} / 副本 {d2}；{cand}）'
-        # 审查发现 f064537d8（TOCTOU）：目录根的 mtime 只反映直接子项变化 ⇒ 弱校验，
-        #   但与文件分支口径一致（算完再复取状态，变了就判不了）。
-        try:
-            post_t = os.stat(target)
-            post_c = os.stat(cand)
-        except OSError as e:
-            return 'unknown', f'统计完条目后重取目录状态失败：{type(e).__name__}'
-        if ((post_t.st_mtime_ns, post_t.st_ino) != (pre_t.st_mtime_ns, pre_t.st_ino)
-                or (post_c.st_mtime_ns, post_c.st_ino) != (pre_c.st_mtime_ns, pre_c.st_ino)):
-            return 'unknown', f'条目统计期间目标/副本目录被并发改动（TOCTOU），判不了：{cand}'
-        note = '' if st == 'valid' else f'［s2d_gate 二次判定不可用（{out[:60]}），仅按条目数+字节数判定］'
-        return 'ok', f'目录副本一致：目标 {d1} = 副本 {d2}{note}（{cand}）'
+        return _xcopy_verify_dir(target, cand, deadline)
     if t_file and c_file:
-        try:
-            pre_t = os.stat(target)
-            pre_c = os.stat(cand)
-        except OSError as e:
-            return 'unknown', f'取文件状态失败：{type(e).__name__}'
-        if pre_t.st_size != pre_c.st_size:
-            return 'mismatch', (f'副本大小不同：目标 {pre_t.st_size} 字节 vs 副本 '
-                                f'{pre_c.st_size} 字节（{cand}）')
-        h1 = _xcopy_sha(target, deadline)
-        h2 = _xcopy_sha(cand, deadline)
-        if h1 is None or h2 is None:
-            return 'unknown', f'sha256 未算完/超时，无法判定：{cand}'
-        if h1 != h2:
-            return 'mismatch', f'副本内容不一致：目标 sha256={h1} vs 副本 sha256={h2}（{cand}）'
-        # 审查发现 f064537d8（TOCTOU）：算 sha 期间文件被并发改写 → 判不了，不许放行
-        try:
-            post_t = os.stat(target)
-            post_c = os.stat(cand)
-        except OSError as e:
-            return 'unknown', f'算完 sha 后重取状态失败：{type(e).__name__}'
-        if ((post_t.st_size, post_t.st_mtime_ns) != (pre_t.st_size, pre_t.st_mtime_ns)
-                or (post_c.st_size, post_c.st_mtime_ns) != (pre_c.st_size, pre_c.st_mtime_ns)):
-            return 'unknown', f'sha256 校验期间目标/副本被并发改动（TOCTOU），判不了：{cand}'
-        return 'ok', f'副本 sha256 一致：{h1}（目标=副本，{pre_t.st_size} 字节；{cand}）'
+        return _xcopy_verify_file(target, cand, deadline)
+
     return 'mismatch', (f'副本类型不同：目标 {os.path.abspath(os.path.expanduser(target))} 是'
                         f'{_xcopy_kind(target)}，候选 {cand} 是{_xcopy_kind(cand)}')
+
+
+def _xcopy_verify_dir(target: str, cand: str, deadline: float):
+    """目录副本：条目数+总字节 → s2d_gate 二次判定 → TOCTOU 复取状态。"""
+
+    try:
+        pre_t = os.stat(target)
+        pre_c = os.stat(cand)
+    except OSError as e:
+        return 'unknown', f'取目录状态失败：{type(e).__name__}'
+    s1 = _xcopy_shape(target, deadline)
+    s2 = _xcopy_shape(cand, deadline)
+    if s1 is None or s2 is None:
+        return 'unknown', f'目录条目统计未完成/超时：{cand}'
+    d1 = f'{s1[0]} 个文件 / {s1[1]} 字节'
+    d2 = f'{s2[0]} 个文件 / {s2[1]} 字节'
+    if s1 != s2:
+        return 'mismatch', f'目录条目不一致：目标 {d1} vs 副本 {d2}（{cand}）'
+    st, out = _xcopy_deep_judge(target, cand)
+    if st == 'invalid':
+        return 'mismatch', f'目录内容二次判定不一致：{out[:200]}（目标 {d1} / 副本 {d2}；{cand}）'
+    # 审查发现 f064537d8（TOCTOU）：目录根的 mtime 只反映直接子项变化 ⇒ 弱校验，
+    #   但与文件分支口径一致（算完再复取状态，变了就判不了）。
+    try:
+        post_t = os.stat(target)
+        post_c = os.stat(cand)
+    except OSError as e:
+        return 'unknown', f'统计完条目后重取目录状态失败：{type(e).__name__}'
+    if ((post_t.st_mtime_ns, post_t.st_ino) != (pre_t.st_mtime_ns, pre_t.st_ino)
+            or (post_c.st_mtime_ns, post_c.st_ino) != (pre_c.st_mtime_ns, pre_c.st_ino)):
+        return 'unknown', f'条目统计期间目标/副本目录被并发改动（TOCTOU），判不了：{cand}'
+    note = '' if st == 'valid' else f'［s2d_gate 二次判定不可用（{out[:60]}），仅按条目数+字节数判定］'
+    return 'ok', f'目录副本一致：目标 {d1} = 副本 {d2}{note}（{cand}）'
+
+
+def _xcopy_verify_file(target: str, cand: str, deadline: float):
+    """文件副本：大小 → sha256 逐字节 → TOCTOU 复取状态。"""
+
+    try:
+        pre_t = os.stat(target)
+        pre_c = os.stat(cand)
+    except OSError as e:
+        return 'unknown', f'取文件状态失败：{type(e).__name__}'
+    if pre_t.st_size != pre_c.st_size:
+        return 'mismatch', (f'副本大小不同：目标 {pre_t.st_size} 字节 vs 副本 '
+                            f'{pre_c.st_size} 字节（{cand}）')
+    h1 = _xcopy_sha(target, deadline)
+    h2 = _xcopy_sha(cand, deadline)
+    if h1 is None or h2 is None:
+        return 'unknown', f'sha256 未算完/超时，无法判定：{cand}'
+    if h1 != h2:
+        return 'mismatch', f'副本内容不一致：目标 sha256={h1} vs 副本 sha256={h2}（{cand}）'
+    # 审查发现 f064537d8（TOCTOU）：算 sha 期间文件被并发改写 → 判不了，不许放行
+    try:
+        post_t = os.stat(target)
+        post_c = os.stat(cand)
+    except OSError as e:
+        return 'unknown', f'算完 sha 后重取状态失败：{type(e).__name__}'
+    if ((post_t.st_size, post_t.st_mtime_ns) != (pre_t.st_size, pre_t.st_mtime_ns)
+            or (post_c.st_size, post_c.st_mtime_ns) != (pre_c.st_size, pre_c.st_mtime_ns)):
+        return 'unknown', f'sha256 校验期间目标/副本被并发改动（TOCTOU），判不了：{cand}'
+    return 'ok', f'副本 sha256 一致：{h1}（目标=副本，{pre_t.st_size} 字节；{cand}）'
 
 
 def _xcopy_backup_verdict(target: str, scan_text: str = "") -> dict:
@@ -252,4 +265,5 @@ def _xcopy_verdict_tail(info: dict, buckets: dict, roots: list, bn: str) -> dict
         info['detail'] += '；' + absent[0]
     info['detail'] += bn
     return info
+
 
