@@ -47,12 +47,14 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **暂不拆**：它只被 `make ci` 调用，改动收益低于风险（本轮已把更危险的成本闸拆完）。
 - **将来怎么拆**：按 A1–A8 检查项拆成 `_check_aN()` 列表驱动，规则表外置到 yaml。
 
-## KL-06 `claim-verify-gate` golden 0/3 非空
+## KL-06 `claim-verify-gate` golden 3/3 全 null（包已退役）
 
-- **现状**：入口 `_scan` 需要外部 `GATE_SCRIPT`，本机路径下扫不到 ⇒ 基线冻结的是「扫描不可用→None」的降级路径。
-- **风险**：该包 golden 只证明「不崩」，不证明判据。
-- **暂不拆**：造一个假 GATE_SCRIPT 需要先定义其输出契约，属新工作量。
-- **将来怎么拆**：写 仓内 tests/fixtures/ 下的假 GATE_SCRIPT（计划中），把 golden 打到 `_scan` 的真实解析分支上。
+- **现状**：扫描脚本 `scripts/claim_verify_gate.py` 自 2026-10-08 起是拒止桩（`sys.exit(78)`），
+  `__init__.py:27-30` 只认 `returncode == 1` ⇒ `_scan()` 恒 `None` ⇒ 转换恒 `None`；
+  golden 3 例锁定的正是这条「恒 None」路径（`tools/golden/claim-verify-gate/baseline.json` 全 `null`）。
+- **风险**：该包 golden 只证明「不崩、不改回复」，不证明判据；`tests/test_smoke.py` 2 例同理（桩状态下恒 PASS）。
+- **处置**：不拆。判据本身是「正文里有没有 grep/ls 形态」的文本自证，复活它无意义（见包内 README「为什么退役」）。
+- **将来若真要恢复**：先把判据改成读事实源（文件 stat / 命令回显），再撤桩并在 `_scan` 接受 78 之外的真实退出码。
 
 ## KL-07 legacy 夹具的模块定位（2026-12-13 迭代 2 已修，双 HOME 实测同基线）
 

@@ -46,7 +46,7 @@
 | `l0-safety-guard` | pre_llm / pre_tool / post_tool | 拦截 | 唯一生产主机约束、禁止写外挂盘、文件名安全、备份目录只读、MEDIA 发送前校验 | 事故复盘 + 4 条 Iron Law |
 | `destructive-gate` | pre_tool_call | 拦截 | `DELETE FROM` / `DROP TABLE` / 索引覆盖 / 生产文件覆盖 / 批量脚本缺 checkpoint | batch-gate 审计 |
 | `injection-guard` | pre_tool_call / transform_tool_result | 拦截（L1）+ 改写（标注） | 提示词注入（L1 正则命中即 block，L2 语义审查在工具结果上加标注） | 外部网页/文件投毒 |
-| `claim-verify-gate` | transform_llm_output | 改写（追加警告，不阻断） | 回复里声称「已验证/已修复」但没贴验证输出 → 在回复末尾追加 ⚠️ 提示 | 反复出现的口头完成 |
+| `claim-verify-gate` | transform_llm_output（仍注册） | **已退役（拒止桩）**：转换恒返回 `None`，不改回复 | 无——扫描脚本 `sys.exit(78)`，注入警告分支是死代码（`__init__.py:42-55`；golden 3 例快照全 null） | 反复出现的口头完成（历史） |
 | `conclusion-anchor` | （已退役，不注册 hook） | 观测（当前未启用） | 结论与长期记忆矛盾（hook 注册行已注释，职责移交 output-orchestrator） | 结论漂移 |
 | `cron-create-gate` | pre_tool_call | 建议（只记日志，不阻断） | 创建定时任务时不带失败告警/后置钩子 → 写一条 advisory 日志 | cron 静默失败 |
 | `intent-drift-guard` | pre_llm_call | 提醒（注入上下文） | 新指令与刚完成任务冲突时的隐式覆盖 | 意图漂移 |
@@ -97,7 +97,7 @@ cp qing-plugins/config.env.example ~/.hermes/.env.plugins   # 填自己的端点
 
 ```bash
 make ci            # 权威门禁（13 项）：语法/包结构/hook 声明/隐私扫描/声明完整性/宽 except 纪律/golden/conformance/降级留痕
-make test          # 回归层：legacy 回归脚本 + packages/*/tests 契约与冒烟，任一非零即失败；一个脚本都没找到也算失败
+make test          # 回归层：三个入口（tools/run_tests.py legacy 回归 + tests/pkg 包契约 + tools/run_pkg_tests.py 包冒烟），任一非零即失败；一个脚本都没找到也算失败
 ```
 
 `make test` 的真实行为（此前文档写成「逐个跑 `packages/*/tests/*.py`」，与代码不符，已更正）：
