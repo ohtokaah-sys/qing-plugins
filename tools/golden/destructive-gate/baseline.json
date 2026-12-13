@@ -236,7 +236,7 @@
   "id": "N1_foreign_ssh",
   "out": [
    "block",
-   "🚫 破坏性操作门禁 · SSH 连接外部主机\n\n禁止 SSH 外联（<HOST> 唯一主机约束）。"
+   "🚫 破坏性操作门禁 · SSH 连接外部主机\n\n禁止 SSH 外联。内部主机如需放行，登记到 /etc/hermes/net_allow_hosts.txt（不在本仓、不对外发布）。"
   ]
  },
  {
