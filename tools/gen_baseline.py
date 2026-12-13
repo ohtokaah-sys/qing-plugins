@@ -122,8 +122,8 @@ def _render_header(sha: str, full: str, dirty: str, stamp: str) -> list[str]:
         "  （本文件自身提交后 HEAD 会前移一次，故 sha 可能落后一格；数字与代码同源，--check 只比数字）",
         f"- 命令：`make baseline`；单口径超时 {TIMEOUT}s",
         "",
-        "| 环境 | legacy 回归 | 包级契约 | 包冒烟 | `make test` RC | 耗时 |",
-        "|:--|:--|:--|:--|:--|:--|",
+        "| 环境 | legacy 回归 | 包级契约 | 包冒烟 | 用例级（含 SKIP） | `make test` RC | 耗时 |",
+        "|:--|:--|:--|:--|:--|:--|:--|",
     ]
 
 
@@ -132,25 +132,27 @@ def _render_table_row(r: dict) -> str:
         f"| {r['mode']} | `{_cell(r['legacy'], 'pass={0} fail={1} skip={2}')}` "
         f"| `{_cell(r['contracts'], 'pass={0} fail={1} of {2}')}` "
         f"| `{_cell(r['pkgtests'], 'pass={0} fail={1} of {2} packages')}` "
+        f"| `{_cell(r['cases'], 'pass={0} fail={1} skip={2} of {3}')}` "
         f"| **{r['rc']}** | {r['sec']}s |"
     )
 
 
 def _render_case_lines(runs: list[dict]) -> list[str]:
-    lines = ["", "**用例级计数（SKIP 单列，不折算成 PASS）**：", ""]
-    for r in runs:
-        lines.append(f"- {r['mode']}：`{_cell(r['cases'], 'pass={0} fail={1} skip={2} of {3}')}`")
-    return lines
+    """用例级数字已进表格「用例级」列（四列 pass/fail/skip/of 同表可比），这里不再重复一遍。"""
+    total = sum(int(r["cases"][3]) for r in runs if r.get("cases"))
+    return ["", f"**用例级合计（两口径）**：{total} 条 case 被枚举（SKIP 单列，不折算成 PASS）。", ""]
 
 
 def _render_gate_lines() -> list[str]:
     return [
         "",
-        "**门禁口径**：`--check` 同时强制 **本机 HOME** 与 **空白 HOME** 两行（pass/fail/skip 与 RC 都要一致）。"
-        "空白口径已清掉 `HERMES_*`/`DG_*` 部署指针，等价于干净 runner；两行都绿才算绿。"
-        "用例级 SKIP（例如宿主机归因判据脚本 `[内部] $HERMES_HOME/scripts/s2d_gate.py` 不存在——不在本仓库，"
+        "**门禁口径**：`--check` 同时强制 **本机 HOME** 与 **空白 HOME** 两行，逐列比对"
+        " **legacy pass/fail/skip**、**包级契约 pass/fail/of**、**包冒烟 pass/fail/of**、"
+        "**用例级 pass/fail/skip/of**、**RC**。任何一列缺失（旧格式、手删列、SUMMARY 行没抓到）"
+        "一律按漂移处理 ⇒ 非 0；耗时只写进文件作信息，不参与比对。",
+        "两行都绿才算绿。用例级 SKIP（例如宿主机归因判据脚本 `[内部] $HERMES_HOME/scripts/s2d_gate.py` 不存在——不在本仓库，"
         "故这里不写仓内相对路径，只标 `[内部]` 前缀；检查器按「仓外引用」跳过它，不会误判成仓内文件）"
-        "单列在上一节并进 `SUMMARY cases`，不折算成 PASS，也不触发红。",
+        "单列在表格「用例级」列并进 `SUMMARY cases`，不折算成 PASS；但该列数字必须与实测一致。",
         "",
         "**GitHub Actions（ubuntu-latest + py3.11）口径**：runner 上没有作者本机的 `[内部] ~/.hermes` 部署，"
         "所以「本机 HOME」行在 runner 上等价于「空白 HOME」行，脚本级数字与上表空白行一致（9/0/0、rc=0）。"
@@ -228,19 +230,79 @@ def render(runs: list[dict]) -> str:
     return "\n".join(lines)
 
 
+RE_CELL_LEGACY = re.compile(r"`pass=(\d+) fail=(\d+) skip=(\d+)`")
+RE_CELL_CONTRACT = re.compile(r"`pass=(\d+) fail=(\d+) of (\d+)`")
+RE_CELL_PKG = re.compile(r"`pass=(\d+) fail=(\d+) of (\d+) packages`")
+RE_CELL_CASES = re.compile(r"`pass=(\d+) fail=(\d+) skip=(\d+) of (\d+)`")
+RE_CELL_RC = re.compile(r"^\*\*(\d+)\*\*$")
+
+# 注意：别和文件顶部的 SUMMARY 解析器（RE_LEGACY/RE_CASES…）重名 —— 同名会把它覆盖掉，
+# 生成器当场抓不到数字（已被生成器自查 0 号拦住一次）。表格单元格正则统一用 CELL_ 前缀。
+# (列名, 单元格下标, 正则, 期望格式)。表格列：环境|legacy|契约|冒烟|用例级|RC|耗时
+COLS_SPEC = (
+    ("legacy", 1, RE_CELL_LEGACY, "`pass=… fail=… skip=…`"),
+    ("contracts", 2, RE_CELL_CONTRACT, "`pass=… fail=… of …`"),
+    ("pkgtests", 3, RE_CELL_PKG, "`pass=… fail=… of … packages`"),
+    ("cases", 4, RE_CELL_CASES, "`pass=… fail=… skip=… of …`"),
+    ("rc", 5, RE_CELL_RC, "**rc**"),
+)
+
+
 def row_numbers(md: str, key: str):
-    """取某个环境行里的数字（按行首单元格关键词匹配）。没这行返回 None。"""
-    for line in md.splitlines():
-        if line.startswith("| ") and key in line and "pass=" in line:
-            rc = re.search(r"\*\*(\d+)\*\*", line)
-            nums = tuple(re.findall(r"pass=(\d+) fail=(\d+)(?: of (\d+))?", line))
-            return nums + ((rc.group(1),) if rc else ("?",))
-    return None
+    """取某个环境行的结构化数字。没这行返回 None。
+
+    返回 dict：列名 → 元组 或 None（列在但格式不认）。
+    结构性问题（同 key 多行 / 列数不对）用 `_error` 表达，由调用方判红 —— 不返回 None 装成「没这行」。
+    """
+    rows = [ln for ln in md.splitlines() if ln.startswith("| ") and key in ln and "pass=" in ln]
+    if not rows:
+        return None
+    if len(rows) > 1:
+        return {"_error": f"「{key}」行出现 {len(rows)} 次"}
+    cells = [c.strip() for c in rows[0].strip().strip("|").split("|")]
+    if len(cells) != 7:
+        return {"_error": f"「{key}」行列数 {len(cells)} ≠ 7（表格被手改/旧格式）"}
+    out = {}
+    for name, idx, rx, _human in COLS_SPEC:
+        m = rx.search(cells[idx]) if idx < len(cells) else None
+        out[name] = m.groups() if m else None
+    return out
+
+
+def _compare_rows(text: str, md: str) -> int:
+    """已提交文件 vs 实测，逐列硬比。缺列/缺行/多行/数字不等 ⇒ 1。"""
+    drift = False
+    for key in ("本机 HOME", "空白 HOME"):
+        want = row_numbers(text, key)
+        got = row_numbers(md, key)
+        if want is None:
+            print(f"[baseline] 已提交基线里找不到「{key}」行 —— 文件被改坏，跑 make baseline 重生成")
+            return 1
+        if "_error" in want:
+            print(f"[baseline] 已提交基线：{want['_error']} —— 跑 make baseline 重生成")
+            return 1
+        if got is None or "_error" in got:
+            print(f"[baseline] 实测侧解析失败（{got}）—— 生成器/SUMMARY 行有问题")
+            return 1
+        row_bad = []
+        for name, _idx, _rx, human in COLS_SPEC:
+            if want.get(name) is None:
+                print(f"[baseline] 「{key}」行缺 {name} 列（期望 {human}）—— 缺列即漂移，跑 make baseline 重生成")
+                row_bad.append(name)
+                continue
+            if want[name] != got.get(name):
+                print(f"[baseline] 「{key}」/{name} 漂移：文件={want[name]} 实测={got.get(name)}")
+                row_bad.append(name)
+        if row_bad:
+            drift = True
+        else:
+            print(f"[baseline] OK 「{key}」行一致（{want}）")
+    return 1 if drift else 0
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--check", action="store_true", help="与已提交基线比对，漂移即 exit 1")
+    ap.add_argument("--check", action="store_true", help="与已提交基线比对（含 skip/cases），漂移即 exit 1")
     args = ap.parse_args()
 
     runs = [run_make_test(blank_home=False), run_make_test(blank_home=True)]
@@ -251,30 +313,25 @@ def main() -> int:
             print(f"[baseline] 缺 {OUT.relative_to(ROOT)} —— 先跑 make baseline")
             return 1
         # 两个口径都强制：空白口径已清掉部署指针（≈干净 runner），两行都绿才叫绿。
-        # 用例级 SKIP 只进 SUMMARY cases（信息），不参与此处的 pass/fail 比对。
-        text = OUT.read_text(encoding="utf-8")
-        drift = False
-        for key in ("本机 HOME", "空白 HOME"):
-            want = row_numbers(text, key)
-            got = row_numbers(md, key)
-            if want is None:
-                print(f"[baseline] 已提交基线里找不到「{key}」行 —— 文件被改坏，跑 make baseline 重生成")
-                return 1
-            if want != got:
-                print(f"[baseline] 「{key}」行数字漂移：已提交文件 ≠ 实测")
-                print("  文件：", want)
-                print("  实测：", got)
-                drift = True
-            else:
-                print(f"[baseline] OK 「{key}」行一致（{want}）")
-        if drift:
+        # 四类数字全比：pass/fail、skip、用例级 cases、RC —— 只比 pass/fail 会留下
+        # 「把失败改 SKIP 保绿」的通道（skip=0 → skip=99 曾照样 RC=0）。
+        rc = _compare_rows(OUT.read_text(encoding="utf-8"), md)
+        if rc:
             print("  ⇒ 跑 `make baseline` 重新生成并提交（不要手改）")
             for r in runs:
                 print(f"  {r['mode']}: rc={r['rc']} legacy={r['legacy']} "
                       f"contracts={r['contracts']} pkg={r['pkgtests']} cases={r['cases']}")
-            return 1
-        return 0
+        return rc
 
+    # 生成器自查 0：四类数字必须全抓到。抓不到就不写 —— 否则会写出一张永远 --check 红的表
+    # （或被 _cell 的「—（缺 SUMMARY 行）」兜成看起来正常的一行）。
+    for r in runs:
+        missing = [k for k in ("legacy", "contracts", "pkgtests", "cases") if not r.get(k)]
+        if missing or r.get("rc") is None:
+            print(f"[baseline] ERROR 「{r['mode']}」缺数字：{missing or ['rc']} —— 不写文件，先修 SUMMARY 行")
+            print(f"  raw: legacy={r['legacy']} contracts={r['contracts']} pkg={r['pkgtests']} "
+                  f"cases={r['cases']} rc={r.get('rc')}")
+            return 2
     # 生成器自查：不允许出现「反引号包裹的本机路径」（`/…` 或 `~/…`）。这类引用在干净 HOME 下
     # 会被 tools/check_declaration_consistency.py 判成「引用了仓库里没有的文件」——本仓真出现过
     # 一次（TEST_BASELINE.md 里 `~/.hermes/scripts/s2d_gate.py`），干净 HOME 的 make ci 因此红。
