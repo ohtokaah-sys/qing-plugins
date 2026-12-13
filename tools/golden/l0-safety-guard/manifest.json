@@ -11,7 +11,7 @@
   {
    "id": "L2_ssh_local",
    "file": "tools/golden/l0-safety-guard/cases/L2_ssh_local.json",
-   "sha256": "388c78501ab9499b58705e3a1bcf9118d7cbbe524b033ead21c12f92cc6ae402"
+   "sha256": "ff7f84ca75929287fda1497424401de66189681763fa8219b3fde0f43b0eaf26"
   },
   {
    "id": "L3_scp_out",
@@ -106,7 +106,7 @@
  ],
  "baseline": {
   "file": "tools/golden/l0-safety-guard/baseline.json",
-  "sha256": "77c5c5999859ef87fd4753b2a4bfe5a79e334739f54dcd0f0fd1f25f6cd7acfb"
+  "sha256": "205404f93daccd2570d5fd623164bb31d5242dfa8ebd9b116b2ff3d6a052a59c"
  },
  "env_restricted": true,
  "env_reason": "用例依赖私有配置 ~/.hermes/l0_hosts.yaml（含内网主机字段），公开环境不可复现"

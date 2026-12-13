@@ -216,7 +216,17 @@ def main():
     files = md_files()
     readme = (ROOT / "README.md")
     fails = []
-    if readme.exists():
+    # 空集合保护：md 被清空时 A/B 两类检查都零迭代 → 恒绿；跟踪文件为空时 B 类全部误判跳过
+    if not files:
+        print("FAIL 退化输入：仓内 0 个 .md —— 声明一致性没有检查对象")
+        return 2
+    if not tracked_files:
+        print("FAIL 退化输入：git ls-files 与文件系统扫描都是 0 个文件")
+        return 2
+    if not readme.exists():
+        # 原来 README 不存在就静默跳过 A 类；缺 README 本身就是声明缺失，必须红
+        fails.append("README.md 不存在 —— 包索引检查没有对象，不能静默跳过")
+    else:
         check_packages(readme.read_text(encoding="utf-8"), tracked_files, fails)
 
     missing = find_missing_paths(files, tracked_files)

@@ -106,16 +106,8 @@ def _cell(value, fmt: str) -> str:
 EXTERNAL_OBSERVATIONS: list[dict] = []
 
 
-def render(runs: list[dict]) -> str:
-    sha = _git("rev-parse", "--short", "HEAD")
-    full = _git("rev-parse", "HEAD")
-    dirty = "干净" if not [
-        l for l in _git("status", "--porcelain").splitlines()
-        if l.strip() and OUT.name not in l and str(OUT.relative_to(ROOT)) not in l
-    ] else "有未提交改动（本文件除外）"
-    stamp = time.strftime("%Y-%m-%d %H:%M:%S %Z")
-
-    lines = [
+def _render_header(sha: str, full: str, dirty: str, stamp: str) -> list[str]:
+    return [
         "# 测试基线（自动生成，勿手改）",
         "",
         "> **本文件随每次 `make baseline` 更新；引用方以 `--check` 为准**（`make ci` 会跑",
@@ -133,30 +125,32 @@ def render(runs: list[dict]) -> str:
         "| 环境 | legacy 回归 | 包级契约 | 包冒烟 | `make test` RC | 耗时 |",
         "|:--|:--|:--|:--|:--|:--|",
     ]
-    for r in runs:
-        lines.append(
-            f"| {r['mode']} | `{_cell(r['legacy'], 'pass={0} fail={1} skip={2}')}` "
-            f"| `{_cell(r['contracts'], 'pass={0} fail={1} of {2}')}` "
-            f"| `{_cell(r['pkgtests'], 'pass={0} fail={1} of {2} packages')}` "
-            f"| **{r['rc']}** | {r['sec']}s |"
-        )
-    for obs in EXTERNAL_OBSERVATIONS:
-        lines.append(f"| {obs['env']} | {obs['numbers']} | —（外部未报） | —（外部未报） | {obs['rc']} | — |")
-    lines += [
-        "",
-        "**用例级计数（SKIP 单列，不折算成 PASS）**：",
-        "",
-    ]
+
+
+def _render_table_row(r: dict) -> str:
+    return (
+        f"| {r['mode']} | `{_cell(r['legacy'], 'pass={0} fail={1} skip={2}')}` "
+        f"| `{_cell(r['contracts'], 'pass={0} fail={1} of {2}')}` "
+        f"| `{_cell(r['pkgtests'], 'pass={0} fail={1} of {2} packages')}` "
+        f"| **{r['rc']}** | {r['sec']}s |"
+    )
+
+
+def _render_case_lines(runs: list[dict]) -> list[str]:
+    lines = ["", "**用例级计数（SKIP 单列，不折算成 PASS）**：", ""]
     for r in runs:
         lines.append(f"- {r['mode']}：`{_cell(r['cases'], 'pass={0} fail={1} skip={2} of {3}')}`")
-    lines += [
+    return lines
+
+
+def _render_gate_lines() -> list[str]:
+    return [
         "",
         "**门禁口径**：`--check` 同时强制 **本机 HOME** 与 **空白 HOME** 两行（pass/fail/skip 与 RC 都要一致）。"
         "空白口径已清掉 `HERMES_*`/`DG_*` 部署指针，等价于干净 runner；两行都绿才算绿。"
         "用例级 SKIP（例如宿主机归因判据脚本 `[内部] $HERMES_HOME/scripts/s2d_gate.py` 不存在——不在本仓库，"
         "故这里不写仓内相对路径，只标 `[内部]` 前缀；检查器按「仓外引用」跳过它，不会误判成仓内文件）"
-        "单列在上一节并进 `SUMMARY cases`，"
-        "不折算成 PASS，也不触发红。",
+        "单列在上一节并进 `SUMMARY cases`，不折算成 PASS，也不触发红。",
         "",
         "**GitHub Actions（ubuntu-latest + py3.11）口径**：runner 上没有作者本机的 `[内部] ~/.hermes` 部署，"
         "所以「本机 HOME」行在 runner 上等价于「空白 HOME」行，脚本级数字与上表空白行一致（9/0/0、rc=0）。"
@@ -165,6 +159,11 @@ def render(runs: list[dict]) -> str:
         "故 `ci.yml` 的 `full` job 显式 `pip install pyyaml`；万一环境还是缺 PyYAML，那 3 条按用例级 SKIP 计"
         "（`SKIP-DETAIL` 写明「环境缺 PyYAML」），不伪装成断言失败。",
         "",
+    ]
+
+
+def _render_history_lines() -> list[str]:
+    return [
         "## 历史差异（已关闭）",
         "",
         "2026-12-13 外部复核（干净 runner 口径）曾观测到 `legacy_xcopy_backup_20261122.py` 的",
@@ -178,25 +177,54 @@ def render(runs: list[dict]) -> str:
         "",
     ]
 
-    any_fail = [r for r in runs if r["fails"]]
-    if any_fail:
-        lines += ["## 失败明细（原文行）", ""]
-        for r in any_fail:
-            lines.append(f"**{r['mode']}**（RC={r['rc']}）：")
-            lines += ["", "```"]
-            lines += r["fails"][:5]
-            lines += ["```", ""]
-    else:
-        lines += ["## 失败明细", "", "两个口径均无 `FAIL ` 行。", ""]
 
-    lines += ["## 两口径不一致时怎么办", "",
-              "不一致 = 夹具读了某个口径下不存在的东西（状态/路径/权限），按**差的那个口径**对外声明，",
-              "并在 `KNOWN_LIMITS.md` 建/更新条目；不要改断言凑绿，也不要手改本文件。", ""]
-    lines += ["## 原始 SUMMARY（可核对）", ""]
+def _render_failure_lines(runs: list[dict]) -> list[str]:
+    any_fail = [r for r in runs if r["fails"]]
+    if not any_fail:
+        return ["## 失败明细", "", "两个口径均无 `FAIL ` 行。", ""]
+    lines = ["## 失败明细（原文行）", ""]
+    for r in any_fail:
+        lines.append(f"**{r['mode']}**（RC={r['rc']}）：")
+        lines += ["", "```"]
+        lines += r["fails"][:5]
+        lines += ["```", ""]
+    return lines
+
+
+def _render_footer_lines() -> list[str]:
+    return ["## 两口径不一致时怎么办", "",
+            "不一致 = 夹具读了某个口径下不存在的东西（状态/路径/权限），按**差的那个口径**对外声明，",
+            "并在 `KNOWN_LIMITS.md` 建/更新条目；不要改断言凑绿，也不要手改本文件。", ""]
+
+
+def _render_raw_summary_lines(runs: list[dict]) -> list[str]:
+    lines = ["## 原始 SUMMARY（可核对）", ""]
     for r in runs:
         sums = [l for l in r["raw"].splitlines()
                 if l.startswith(("SUMMARY", "CASES", "SKIP-DETAIL", "TOTAL"))]
         lines += [f"**{r['mode']}** rc={r['rc']}", "", "```"] + (sums or ["（没有 SUMMARY 行）"]) + ["```", ""]
+    return lines
+
+
+def render(runs: list[dict]) -> str:
+    sha = _git("rev-parse", "--short", "HEAD")
+    full = _git("rev-parse", "HEAD")
+    dirty = "干净" if not [
+        l for l in _git("status", "--porcelain").splitlines()
+        if l.strip() and OUT.name not in l and str(OUT.relative_to(ROOT)) not in l
+    ] else "有未提交改动（本文件除外）"
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S %Z")
+
+    lines = _render_header(sha, full, dirty, stamp)
+    lines += [_render_table_row(r) for r in runs]
+    lines += [f"| {obs['env']} | {obs['numbers']} | —（外部未报） | —（外部未报） | {obs['rc']} | — |"
+              for obs in EXTERNAL_OBSERVATIONS]
+    lines += _render_case_lines(runs)
+    lines += _render_gate_lines()
+    lines += _render_history_lines()
+    lines += _render_failure_lines(runs)
+    lines += _render_footer_lines()
+    lines += _render_raw_summary_lines(runs)
     return "\n".join(lines)
 
 
