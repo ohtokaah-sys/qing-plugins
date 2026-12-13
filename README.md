@@ -7,6 +7,10 @@
 > **路径均为示例值**：`NAS_ROOT`、`DG_AUTO_ROOT`、`SEND_GUARD_SCRIPT` 等指向本机路径的变量
 > 一律从环境变量读取（见 `config.env.example`），仓库内出现的 `/mnt/data`、`/home/user` 是占位，按自己机器改。
 
+> **本仓部分插件是 advisory，不阻断**：包索引的「类型」列写的是每个包**实际**做什么，不是设计意图——
+> `拦截` 返回 block 阻止工具调用；`改写`/`提醒` 只改动注入给模型的内容或往回复末尾追加警告；`建议`/`观测` 只写日志，不阻止任何操作。
+> 判断某个包能不能挡住某类操作，看这一列，不看包名。
+
 ## 测试分层
 
 - ``make ci` 是本仓**唯一权威门禁**：12 项检查含 `golden`、`conformance`、`except_reason`、`degradation`，
@@ -20,7 +24,7 @@ make ci`（= `tools/ci_checks.py`，零第三方依赖）：语法、包结构�
 
 **文本存在 ≠ 被遵守。能机械化的规则，一律下沉到网关代码里执行。**
 
-这一组插件装在一个真实运行的个人 Agent 网关（Hermes）上。它们不在提示词里，在 hook 里：模型读不到、改不了、绕不过。每条插件对应一条已经出过事的规则，用代码而不是嘱咐来执法。
+这一组插件装在一个真实运行的个人 Agent 网关（Hermes）上。它们不在提示词里，在 hook 里：模型读不到、改不了。每条插件对应一条已经出过事的规则，用代码而不是嘱咐来执法——能拦的直接拦；拦不了的那几条降级成改写/提醒/日志，并在包索引「类型」列写明，不留静默放行。
 
 ## 设计命题
 
@@ -38,17 +42,17 @@ make ci`（= `tools/ci_checks.py`，零第三方依赖）：语法、包结构�
 
 ## 包索引
 
-| 包 | hook | 拦什么 | 出处 |
-|:--|:--|:--|:--|
-| `l0-safety-guard` | pre_llm / pre_tool / post_tool | 唯一生产主机约束、禁止写外挂盘、文件名安全、备份目录只读、MEDIA 发送前校验 | 事故复盘 + 4 条 Iron Law |
-| `destructive-gate` | pre_tool_call | `DELETE FROM` / `DROP TABLE` / 索引覆盖 / 生产文件覆盖 / 批量脚本缺 checkpoint | batch-gate 审计 |
-| `injection-guard` | transform_tool_result / pre_tool_call | 提示词注入（L1 正则 + L2 语义审查双层） | 外部网页/文件投毒 |
-| `claim-verify-gate` | transform_llm_output | 回复里声称「已验证/已修复」但没贴验证输出 | 反复出现的口头完成 |
-| `conclusion-anchor` | （异步侧） | 结论与长期记忆矛盾 | 结论漂移 |
-| `cron-create-gate` | pre_tool_call | 创建定时任务时不带失败告警/后置钩子 | cron 静默失败 |
-| `intent-drift-guard` | pre_llm_call | 新指令与刚完成任务冲突时的隐式覆盖 | 意图漂移 |
-| `memory_summary_hook` | pre_llm_call | 新会话首轮摘要陈旧 | 上下文预算 |
-| `system_prompt_stability` | pre_llm_call | 系统提示字节漂移导致缓存击穿 | 缓存命中率下降 |
+| 包 | hook | 类型 | 检查什么 | 出处 |
+|:--|:--|:--|:--|:--|
+| `l0-safety-guard` | pre_llm / pre_tool / post_tool | 拦截 | 唯一生产主机约束、禁止写外挂盘、文件名安全、备份目录只读、MEDIA 发送前校验 | 事故复盘 + 4 条 Iron Law |
+| `destructive-gate` | pre_tool_call | 拦截 | `DELETE FROM` / `DROP TABLE` / 索引覆盖 / 生产文件覆盖 / 批量脚本缺 checkpoint | batch-gate 审计 |
+| `injection-guard` | pre_tool_call / transform_tool_result | 拦截（L1）+ 改写（标注） | 提示词注入（L1 正则命中即 block，L2 语义审查在工具结果上加标注） | 外部网页/文件投毒 |
+| `claim-verify-gate` | transform_llm_output | 改写（追加警告，不阻断） | 回复里声称「已验证/已修复」但没贴验证输出 → 在回复末尾追加 ⚠️ 提示 | 反复出现的口头完成 |
+| `conclusion-anchor` | （已退役，不注册 hook） | 观测（当前未启用） | 结论与长期记忆矛盾（hook 注册行已注释，职责移交 output-orchestrator） | 结论漂移 |
+| `cron-create-gate` | pre_tool_call | 建议（只记日志，不阻断） | 创建定时任务时不带失败告警/后置钩子 → 写一条 advisory 日志 | cron 静默失败 |
+| `intent-drift-guard` | pre_llm_call | 提醒（注入上下文） | 新指令与刚完成任务冲突时的隐式覆盖 | 意图漂移 |
+| `memory_summary_hook` | pre_llm_call | 改写（注入摘要） | 新会话首轮摘要陈旧 | 上下文预算 |
+| `system_prompt_stability` | pre_llm_call | 观测（只写告警/事件日志） | 系统提示字节漂移导致缓存击穿 | 缓存命中率下降 |
 
 ## 架构
 
