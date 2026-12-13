@@ -47,7 +47,7 @@ $ CH=$(mktemp -d); env HOME=$CH python3 tests/golden/run_matrix.py l0-safety-gua
 ### destructive-gate —— 全部执行，1 例绑定部署判据库（已登记，非豁免）
 
 ```
-$ python3 tests/golden/run_matrix.py destructive-gate       → OK 36 cases, 0 diff   RC=0   （gem12 生产机）
+$ python3 tests/golden/run_matrix.py destructive-gate       → OK 36 cases, 0 diff   RC=0   （生产主机）
 ```
 
 `N1_foreign_ssh` 断言的是 NET-001 的**逐字文案**，而该文案由部署判据库
