@@ -40,12 +40,13 @@ def main():
 
     # 2) 真调用一次
     tmp = tempfile.mkdtemp(prefix="degraded-selftest-")
-    code = (
-        "import sys; sys.path.insert(0, r'%s/packages/l0-safety-guard');"
-        "import _degraded; _degraded.degraded('selftest', 'ok')" % ROOT
-    )
+    code = "import _degraded; _degraded.degraded('selftest', 'ok')"
+    # 2026-12-13：不再在子进程里改 sys.path，改用 PYTHONPATH 传包路径
+    pkg_path = str(ROOT / "packages" / "l0-safety-guard")
+    pp = os.pathsep.join([pkg_path] + ([os.environ["PYTHONPATH"]]
+                                       if os.environ.get("PYTHONPATH") else []))
     r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
-                       env={**os.environ, "HERMES_HOME": tmp})
+                       env={**os.environ, "HERMES_HOME": tmp, "PYTHONPATH": pp})
     log = pathlib.Path(tmp) / "state" / "degraded.jsonl"
     if r.returncode != 0:
         fails.append(f"助手指入失败 rc={r.returncode}: {(r.stderr or '')[:120]}")
