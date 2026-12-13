@@ -127,6 +127,10 @@ def main():
 
     results = []
     cases, baseline_path = load_cases(package, tmp)
+    # 退化输入（空集合）：manifest 里 0 条 case ⇒ 一条用例都没跑，不能报 OK 0 cases
+    if not cases:
+        print("FAIL 退化输入：%s manifest 里 0 条 case，等于没跑" % package)
+        return 2
     for case in cases:
         fn = getattr(mod, case["fn"], None)
         if fn is None:
@@ -159,6 +163,10 @@ def main():
         return 2
     with open(baseline_path, encoding="utf-8") as f:
         baseline = json.load(f)
+    # 退化输入（空表）：基线是空列表 ⇒ diffs 恒空、必然绿。空基线不是「无差异」，是「没判据」
+    if not baseline:
+        print("FAIL 退化输入：基线 %s 为空列表，无从比对" % baseline_path)
+        return 2
     base_map = {r["id"]: r for r in baseline}
     diffs = []
     for r in results:
