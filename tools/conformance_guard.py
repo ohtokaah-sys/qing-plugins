@@ -94,6 +94,51 @@ def proto_problems(tag, case_id, v, cmd):
     return [f"{case_id}/{tag}: {m}" for m in p]
 
 
+def _boom(*_a, **_k):
+    """契约用例夹具：让被适配的 hook 自己炸，稳定构造 ADAPTER-ERROR 分支。"""
+    raise RuntimeError("conformance 注入：适配器内部崩溃（契约用例）")
+
+
+def adapter_error_contract(dg, l0, cmd):
+    """spec §4.5 + §5：异常分支（ADAPTER-ERROR）也必须满足 §2 字段契约。
+
+    做法：把两个包被适配的 hook 临时替换成抛异常，再走公开入口 evaluate。
+    返回 (问题列表, 跑到的分支标签集合)。任何一步没跑成 → 进问题列表（不许 SKIP 当绿）。
+    """
+    targets = [
+        ("dg", "destructive_gate.hooks", "_on_pre_tool_call", dg),
+        ("l0", "l0_safety_guard.checks.pre_tool", "_pre_tool_call_inner", l0),
+    ]
+    problems, seen = [], set()
+    for tag, mod_name, fn_name, adapter in targets:
+        try:
+            mod = importlib.import_module(mod_name)
+        except Exception as exc:  # reason: 依赖结构变了 ⇒ 契约用例失效，必须红而不是静默跳过
+            problems.append(f"ADAPTER-ERROR/{tag}: 取不到适配依赖 {mod_name}（{exc!r}）")
+            continue
+        if not hasattr(mod, fn_name):
+            problems.append(f"ADAPTER-ERROR/{tag}: {mod_name}.{fn_name} 不存在（协议结构变了，用例失效）")
+            continue
+        orig = getattr(mod, fn_name)
+        setattr(mod, fn_name, _boom)
+        try:
+            v = adapter.evaluate("terminal", {"command": cmd})
+        except Exception as exc:  # reason: 异常分支自己没兜住 ⇒ 协议 §4.5 失效，必须红
+            problems.append(f"ADAPTER-ERROR/{tag}: evaluate 在适配器异常时又抛了 {exc!r}（fail-closed 失效）")
+            continue
+        finally:
+            setattr(mod, fn_name, orig)
+        seen.add(tag)
+        if v.decision != "block":
+            problems.append(f"ADAPTER-ERROR/{tag}: decision={v.decision!r}（spec §4.5 要求 block）")
+        if v.rule_id != "ADAPTER-ERROR":
+            problems.append(f"ADAPTER-ERROR/{tag}: rule_id={v.rule_id!r}（应为 ADAPTER-ERROR）")
+        problems.extend(proto_problems(tag, "ADAPTER-ERROR", v, cmd))
+    if seen != {"dg", "l0"}:
+        problems.append(f"ADAPTER-ERROR: 分支覆盖不全，只跑到 {sorted(seen)}（空集合/只跑一半不得算绿）")
+    return problems, seen
+
+
 def main():
     load("destructive_gate", PKGS / "destructive-gate")
     load("l0_safety_guard", PKGS / "l0-safety-guard")
@@ -147,6 +192,10 @@ def main():
             fail_ids.add(c["id"])
     print(f"SUMMARY conformance pass={len(cases)-len(fail_ids)-len(known)} "
           f"xfail={len(known)} fail={len(fail_ids)} of {len(cases)}")
+    # 契约用例（spec §5）：异常分支也必须有完整 evidence —— 与上面 10 条命令判据分开计数
+    err_problems, err_seen = adapter_error_contract(dg, l0, "python3 tools/gen_probe.py --limit 120")
+    print(f"CONTRACT ADAPTER-ERROR branches={len(err_seen)}/2 problems={len(err_problems)}")
+    fails.extend(err_problems)
     for f in fails:
         print("FAIL", f)
     return 2 if fails else 0

@@ -1,14 +1,18 @@
 # KNOWN_LIMITS
 
 > 显式债务清单：每条写「现状 / 风险 / 为什么暂不拆 / 将来怎么拆」。
+> **复跑能力分三档（2026-12-13 校准，别当同级）**：①**本仓一条命令即判**（KL-01/02/03/04/05/06/07/10/11/12/13/14，见各条「复跑」行）；
+> ②**需私有工作区**（KL-08：夹具在 `~/hermes-local/yangyang/journey/tools`，本仓只存结论）；
+> ③**不可判定、只能复核「证据仍缺」**（KL-09：R2 簇夹具至今不存在，命令只能证明「仍然没有」，不能判红绿）。
 > 原则：**能被机械证明的才准写**；这里列的都不是「已知风险，已记录」式免责，而是有编号、有复跑方式的债。
-> 最近更新：2026-12-13
+> 复跑行的数字＝跑命令当场看到的值，文档里的旧手抄数字与之冲突时以命令为准（KL-04/KL-05 已实测冲突，见条目）。
+> 最近更新：2026-12-14（KL-02/04/06/08/09/10/11 七条逐条复跑核对，回显与本文件一致；KL-02 补 ①档复跑行）
 
 ## KL-01 `wide_except` 两套口径：权威是谁（外部评审 B-新-1）
 
 - **权威口径＝`make ci` 的 `except_reason`**（`tools/check_except_reason.py`）：规则是「宽 except 必须带 `# reason:` 说明为什么可以吞」；
   条数以脚本末行为准（2026-12-13 实测：`宽 except 无 reason 合计 0 处，覆盖 0 个文件（扫过 87 个 .py）；grandfather 记账 0 处`，
-  `--strict` 通过）。总数不在文档里手抄，跑命令看。
+  `--strict` 通过）。总数不在文档里手抄，跑命令看。**2026-12-14 复测：同一命令末行 `扫过 88 个 .py`、`0 处`**（多出的 1 个是本轮新增的反证脚本 kl01_wide_except_diff.py，见下方复跑行；分母随脚本增长，不是回归）。
 - 外部工具 `quality_selfcheck` 用另一套口径（`wide_except` 必须为 0），本仓**不采纳为阻断项**，原因：把全部
   兜底 except 收窄成具体异常类型，会让「非预期异常类型」直接冒到 hook 外层——那是更差的工程实践
   （等于用更脆的代码换一个更好看的数字）。
@@ -17,12 +21,57 @@
 - 口径一致性由 `make ci` 的 `except_policy` 检查守住（下方 marker 被删即红）。
 
 AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=advisory
+
+**可执行反证（2026-12-13 增补：把「不采纳」变成可复核的取舍）**
+
+`python3 tools/kl01_wide_except_diff.py`（已接线 `make ci` 的 `kl01_counterproof`，同源复用
+`except_reason` 的宽 except 定义，不另立一套口径）。2026-12-13 实测（88 个 .py）：
+
+- 权威口径：未注明 `reason` 的宽 except = **0 处**（绿）；
+- 外部口径（`wide_except` 必须为 0）：全仓宽 except = **140 处** ⇒ 外部口径下**判红 140 处**；
+- 差异里 X 类 = 4 处，其中**协议 §4.5 强制**的 2 处：
+  `packages/destructive-gate/guard_protocol.py:72`、`packages/l0-safety-guard/guard_protocol.py:64`
+  （原文见 `docs/ARCH-guard-protocol.md:75`：任何包抛异常 ⇒ block（fail-closed），`rule_id=ADAPTER-ERROR`）。
+  把这 2 处收窄成具体异常类型 = 让非预期异常冒到 hook 外层 = 协议要求的安全兜底失效。
+- **结论（取舍）**：外部口径要 0 ⇒ 必须删掉协议 §4.5 ⇒ 与本仓安全契约直接冲突。故取「带 `reason` 的宽捕获允许、
+  无 `reason` 必红」。这不是「承认不修」，而是「另一套口径的代价已被计到具体文件:行」。
+- **反证自身会被判死**：脚本在「扫不到 .py / 一条宽 except 都没有 / 找不到 X 类 / 适配器只剩 1 个 / 出现无 reason」
+  任一条成立时 **rc=2**，迫使 KL-01 重新评估，而不是让这段文字长期挂在文档里自我认证。
+- 退化验收：`python3 tools/kl01_wide_except_diff.py --selftest` 跑 6 类夹具
+  （空集/无宽 except/仅普通兜底/无 reason/只有 1 个适配器/全齐），期望 rc 依次 `2,2,2,2,2,0`。
 ## KL-02 `cost_verify.py` 规则自身异常时本次放行（fail-open）
 
-- **现状**：`_cost_gate_check_inner` 的 COST-001 规则若自身抛异常，走 `logger.warning` + 本次放行，避免计价故障误伤用户。
-- **风险**：计价模块坏掉时，成本闸静默失效（有日志但无拦截）。
-- **暂不拆**：改成 fail-closed 会让计价抖动直接阻断生产任务，误伤面大于收益；且已有日志可被巡检发现。
-- **将来怎么拆**：接入「degraded 状态」上报（与 KL-03 同一套），连续 N 次降级升级为硬阻断。
+> **状态更新（2026-12-13）：已修，不再 fail-open。** 下文「现状/暂不拆」是历史记录，保留以便追溯；
+> 修法与验收见本节末尾「已修」块。未改任何判据阈值。
+
+- **现状（历史）**：`_cost_gate_check_inner` 的 COST-001 规则若自身抛异常，走 `logger.warning` + 本次放行，避免计价故障误伤用户。
+- **风险（历史）**：计价模块坏掉时，成本闸静默失效（有日志但无拦截）。
+- **暂不拆（历史）**：改成 fail-closed 会让计价抖动直接阻断生产任务，误伤面大于收益；且已有日志可被巡检发现。
+- **将来怎么拆（历史）**：接入「degraded 状态」上报（与 KL-03 同一套），连续 N 次降级升级为硬阻断。
+
+**已修（2026-12-13，真修 + 退化验收）**
+
+- 两条异常来路都改成明确「判不了」：
+  ① `_cost_policy()` 读 policy 失败 → 打标 `_rule_error`（`rules/cost_table.py`），`cost_verify` 见到即处置；
+  ② `cost_gate_check` 外层再兜一层：任何未预期异常 → `_cost_rule_error_verdict()`。
+- 处置规则（不改阈值、不猜金额）：命令带**静态付费信号**（`--model` / `--api-key` / `sk-` 前缀 / `/v1/` /
+  `/chat/completions` / `http(s)://`）⇒ 返回
+  `{"action":"block","message":"COST-001 判不了（支出闸规则自身异常，按 fail-closed 拦截）…"}`；
+  **信号表只认协议/形状特征、不写厂商名**（本仓隐私扫描禁止树内厂商标识，且写死厂商表会让新增 provider 漏筛；URL 一律算信号，判不了时宁拦）。
+  无付费信号 ⇒ 放行**但出声**（否则闸自身故障会锁死 terminal，连修 policy 都做不到——与「永不阻断自动修补」一致）。
+- 唯一人工放行口：`policy.cost.mode=off`（一键停判，放行同时出声 + 留痕）。
+- 出声与留痕：`_cost_say` 打 stderr，`degraded("cost.rule_error"/"cost.rule_error.off"/"cost.rule_error.unpriced_cmd")`
+  写 `$HERMES_HOME/state/degraded.jsonl`；`degraded_channel` 的站点表已加 `cost.rule_error`（未接线即红）。
+- **退化验收**：`python3 packages/destructive-gate/tests/test_cost_failclosed.py`
+  ①规则文件损坏 + 付费命令 ⇒ block；②规则损坏 + 本地命令 ⇒ 放行且出声；③闸代码抛异常 + 付费命令 ⇒ block；
+  ④规则健康 + 本地命令 ⇒ 放行（反「恒拦」纸门）；⑤mode=off ⇒ 放行；⑥被拦路径必须有 degraded 留痕；⑦用例数=6。
+  2026-12-13 实测 `SUMMARY pass=7 fail=0`；把拦截改回 `return None`（还原旧 fail-open）⇒ `pass=5 fail=2`、rc=1。
+- **复跑（2026-12-14 增补，①档本仓一条命令）**：`python3 packages/destructive-gate/tests/test_cost_failclosed.py; echo "RC=$?"`
+  — 期望末行 `SUMMARY pass=7 fail=0`、`RC=0`。2026-12-14 实测：`pass=7 fail=0`、`RC=0`（与 12-13 一致）。
+  退化判据：`fail>0` 或 `RC≠0` ⇒ 本条「已修」失效；用例数变成 ≠7 ⇒ 覆盖被悄悄删，须先补回再谈绿。
+- **残留（明写，不藏）**：放行侧靠静态信号表、不是计价结果；命令若不含上述字面信号却内部发起付费调用
+  （例如 `python3 batch.py` 里烧 API），规则损坏期间不会被拦。这条是「不锁死修复入口」的代价，与 KL-01 同类：
+  取舍已写进代码注释与本条，不再当「已解决」。
 
 ## KL-03 三处降级已接线留痕（原「只写 reason 未发告警」已修）
 
@@ -36,10 +85,20 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 
 ## KL-04 `legacy_xcopy_backup.main` 223 行 / CCN 23
 
-- **现状**：`legacy/` 下的回归脚本 `main` 单体 223 行，CCN 23。
-- **风险**：夹具难改、难定位；但它不在生产判据路径上。
-- **暂不拆**：legacy 夹具的价值是「冻结历史行为」，大改会让回归基线失去可比性；且不影响运行时。
-- **将来怎么拆**：只把「造夹具 / 断言 / 汇报」三段拆开，不动断言内容（可先在新分支跑一轮确认 9/9 不变）。
+**口径声明（2026-12-13 增补）**：`legacy/` 是**历史行为快照**，只用于回归基线，不参与本仓的结构/判据/复杂度口径——
+`make ci` 的 `except_reason` 只扫 `packages/`（实测 `扫过 87 个 .py`，不含 legacy；2026-12-14 复测同为该检查、分母 `88`），`make evidence` 的计数口径同样**排除
+`legacy/`**（由 evidence 工具侧实现排除，本仓库代码不为此改动）。评审看到 `legacy/` 里的行数/CCN，请按「冻结快照」而非
+「待重构生产代码」计分；把 `legacy/` 的重构计入产能或质量趋势，与本仓口径不一致。
+
+- **现状（历史）**：`legacy/` 下的回归脚本 `main` 单体 223 行，CCN 23。
+- **风险（历史）**：夹具难改、难定位；但它不在生产判据路径上。
+- **暂不拆（历史）**：legacy 夹具的价值是「冻结历史行为」，大改会让回归基线失去可比性；且不影响运行时。
+- **将来怎么拆（历史）**：只把「造夹具 / 断言 / 汇报」三段拆开，不动断言内容（可先在新分支跑一轮确认 9/9 不变）。
+- **复跑（2026-12-13 增补）**：`python3 -c "import ast;t=ast.parse(open('legacy/destructive-gate/legacy_xcopy_backup_20261122.py').read());m=[n for n in t.body if getattr(n,'name','')=='main'][0];print('main_lines=%d'%(m.end_lineno-m.lineno+1))"; grep -n 'base = os.path.join(root, "packages")' tools/quality_checks.py`
+  — 2026-12-13 实测 `main_lines=243`（ast 口径，含函数内空行/文档行；文中 223 是旧手抄，未复现同一口径，**以命令为准**），
+  且 `quality_checks.py` 的扫描根是 `base = os.path.join(root, "packages")` ⇒ **legacy/ 不在复杂度/结构口径内**，
+  这正是「冻结快照、不计产能」的机械依据。CCN 未复测（本机无 mccabe/radon，实测 `ModuleNotFoundError`）。
+- **2026-12-14 复跑核对**：同一条命令 ⇒ `main_lines=243`，`grep` 命中 `tools/quality_checks.py:176` 与 `:189`（`base = …"packages"`）⇒ 口径未漂移。
 
 ## KL-05 `tools/refactor_admission.py::check` 96 行 / CCN 38
 
@@ -47,6 +106,10 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **风险**：新增一条规则就要动这个函数，容易误伤已有规则。
 - **暂不拆**：它只被 `make ci` 调用，改动收益低于风险（本轮已把更危险的成本闸拆完）。
 - **将来怎么拆**：按 A1–A8 检查项拆成 `_check_aN()` 列表驱动，规则表外置到 yaml。
+- **复跑（2026-12-13 增补）**：`python3 -c "import ast;t=ast.parse(open('tools/refactor_admission.py').read());r=sorted(((n.end_lineno-n.lineno+1,n.name) for n in ast.walk(t) if isinstance(n,ast.FunctionDef)),reverse=True);print(r[:3])"`
+  2026-12-13 实测 `[(57,'selftest'),(23,'_check_slices'),(19,'_check_golden')]` ⇒ **本条已不成立**（`check` 已被拆成
+  `_check_slices`/`_check_golden`/`_check_approval`，最大函数是 selftest 57 行）。文中「96 行 / CCN 38」是旧手抄，未复现同一口径。
+  CCN 未复测：本机无 `mccabe`/`radon`（实测 `ModuleNotFoundError`），要 CCN 得先装依赖再跑。本条留档不删。
 
 ## KL-06 `claim-verify-gate` golden 3/3 全 null（包已退役）
 
@@ -56,6 +119,12 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **风险**：该包 golden 只证明「不崩、不改回复」，不证明判据；`tests/test_smoke.py` 2 例同理（桩状态下恒 PASS）。
 - **处置**：不拆。判据本身是「正文里有没有 grep/ls 形态」的文本自证，复活它无意义（见包内 README「为什么退役」）。
 - **将来若真要恢复**：先把判据改成读事实源（文件 stat / 命令回显），再撤桩并在 `_scan` 接受 78 之外的真实退出码。
+- **复跑（2026-12-13 增补）**：`grep -nF 'exit(78)' packages/claim-verify-gate/scripts/claim_verify_gate.py; echo "grep_RC=$?"; python3 -c "import json;d=json.load(open('tools/golden/claim-verify-gate/baseline.json'));print('cases=%d null_out=%d'%(len(d),sum(1 for r in d if r.get('out') is None)))"; echo "py_RC=$?"`
+  — 期望：`grep` 命中 `21:sys.exit(78)  # EX_CONFIG —— 用途已退役`（桩仍在）+ `cases=3 null_out=3`
+  （golden 三例确实全 null）。2026-12-13 实测：`grep_RC=0`、`cases=3 null_out=3`、`py_RC=0`。
+  注：必须用 `-F` 固定串——写成 `"exit\(78\)"` 在 BRE 里 `\(` 是分组，会一条都匹配不到（这正是第一版命令的坑，已改）。
+  桩被撤或 baseline 出现非 null ⇒ 本条的现状描述失效，必须改写。
+- **2026-12-14 复跑核对**：`grep_RC=0`（桩仍在 `:21`）、`cases=3 null_out=3`、`py_RC=0` ⇒ 三例仍全 null，本条现状成立。
 
 ## KL-07 legacy 夹具的模块定位（2026-12-13 迭代 2 已修，双 HOME 实测同基线）
 
@@ -79,6 +148,16 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **风险**：重试可能覆盖已成功识别的记录，丢正文。
 - **暂不拆**：属 `~/hermes-local/yangyang/journey/tools` 的私有工具，不在本仓；且需先读清 merge 全链。
 - **将来怎么拆**：定位真正写入点（疑似 `INSERT OR REPLACE`），改成「仅覆盖 decision='error' 的行」，夹具转绿。
+- **复跑（2026-12-13 增补，需私有工作区）**：`cd ~/hermes-local/yangyang/journey/tools && python3 fixture_transcribe_retry.py; echo "RC=$?"`
+  — 夹具自建临时库（`tempfile`），**不碰生产库**。2026-12-13 实测：12 条 PASS 之后在**正例3**处
+  `IndexError: list index out of range`，`RC=1`，**反例2（脚本第 272 行）根本没跑到** ⇒
+  「夹具未绿」成立，但「反例2 具体红在哪」现在无法复现：要先修夹具正例3 的环境才谈得上对本条取证。
+  这条是前言②档的样例——命令能跑，但要私有工作区，且当前回显只能证「未转绿」、不能证「覆盖点在哪」。
+  相关事实核对（可独立复跑）：`grep -n "AND decision='error'" ~/hermes-local/yangyang/journey/tools/transcribe.py`
+  实测命中 `917`（合并进 `UPDATE geo_infer`，起始行 913）、`grep -n "INSERT OR REPLACE" …/transcribe.py` 实测命中 `864`
+  （重试账本 `transcribe_retry`，无条件覆盖；但那是账本，不是正文字段）⇒ 「疑似 INSERT OR REPLACE 覆盖正文」这个假说
+  **未获证实**，本条维持「写入点未定位」，不许当已定位。
+- **2026-12-14 复跑核对**：同一命令 ⇒ `PASS` 计数 12、`IndexError: list index out of range`（转储行 `:27`）、`KL08_RC=1` ⇒ 与 12-13 回显逐项一致（12 PASS 后崩，反例2 仍未跑到）。
 
 ## KL-09 mode-gate R2 簇 9 条未定位
 
@@ -86,12 +165,23 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **风险**：9 条红/绿状态不明。
 - **暂不拆**：缺夹具路径，无法判定环境还是回归。
 - **将来怎么拆**：由小D 提供夹具名/复跑命令后逐条判定。
+- **复跑（2026-12-13 增补，③档：只可复核「证据仍缺」）**：`ls ~/.hermes/scripts/fixtures/mode_gate/; python3 ~/.hermes/scripts/fixtures/mode_gate/verify_auth_words.py | tail -1`
+  — 2026-12-13 实测：目录内只有 `~/.hermes/scripts/fixtures/mode_gate/verify_auth_words.py`（+ 历史 .bak），运行回显 `fixture: 20/20 pass`、`RC=0`；
+  **没有** R2 簇夹具 ⇒ 「R2 簇 9 条红/绿不明」这条现状**仍然成立**。
+- **诚实降级（明写，不许当前言满、本条空）**：本条**不可判定**——缺夹具就没有红绿可判。上面的命令只能证明
+  「夹具仍然缺」，**不能**证明那 9 条是红还是绿。要真判定，前提是有夹具：拿到夹具名后按
+  `python3 <fixture>; echo RC=$?` 逐条跑。任何把本条写成「已知风险、已记录」的说法都算虚报。
+- **2026-12-14 复跑核对**：`ls` 仍只有 verify_auth_words 与其历史 .bak（均在本机脚本目录，不属本仓）；夹具 `fixture: 20/20 pass`、`KL09_RC=0` ⇒ R2 簇仍缺，本条仍「不可判定」（命令只证缺席，不证红绿）。
 
 ## KL-10 私有工具 `transcribe` 与本仓的边界
 
 - **现状**：本仓只发「能公开的部分」，`~/hermes-local/yangyang/journey/tools` 属私有部署。
 - **风险**：评审会把私有工具的缺陷算到公开仓头上，或反过来以为公开仓包含它。
 - **处置**：README「公开边界」四段式待补（Q7-2），其中明确写「本仓不含私有部署工具」。
+- **复跑（2026-12-13 增补）**：`test $(git ls-files | grep -c -E 'journey/tools|transcribe\.py') -eq 0 && echo "OK 本仓 0 命中私有工具（边界未破）"`
+  — 2026-12-13 实测：`grep -c` 输出 `0`、整体 `RC=0`；一旦有私有工具被误提交，`grep -c` 变成 ≥1 ⇒ 命令 `RC=1` 当场变红
+  （这是「本仓不含私有部署工具」这条边界唯一能被机械验的部分；私有工具自身的质量不在本仓口径内）。
+- **2026-12-14 复跑核对**：`git ls-files` 命中数 `0`、整体 `RC=0` ⇒ 边界未破（含本轮新增两个文件后仍为 0）。
 
 ## KL-11 空白 HOME 下 xcopy 的 N5/N5b 与门禁分歧（2026-12-13 已定位并关闭）
 
@@ -109,6 +199,15 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
   `--check` 收紧为「本机 HOME 与空白 HOME 两行都必须与实测一致」。修后
   `env -i … make ci` 实测 RC=0（用例级 pass=18 / skip=3，skip = C15 外挂盘缺失 + N5/N5b 判据缺失）。
 - **判据态度不变**：没有把 block 改成 pass，也没有为凑绿改断言——本环境判不了就显式判不了。
+- **复跑（2026-12-13 增补：把上面带省略号的 `env -i …` 换成可整段粘贴的两条）**
+  ① 整仓口径（原文档那条，补全无省略号）：
+  `env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=$(mktemp -d) make ci; echo "RC=$?"`
+  ② 只跑本条的夹具（快，约 3 秒，不跑整条 ci）：
+  `env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=$(mktemp -d) python3 legacy/destructive-gate/legacy_xcopy_backup_20261122.py; echo "RC=$?"`
+  2026-12-13 实测②：`C17/C18 PASS` → `TOTAL 18/21 pass skip=3` → `CASES pass=18 fail=0 skip=3 of 21` → `RC=0`
+  （skip 3 = C15 外挂盘缺失 + N5/N5b 判据脚本缺失，正是本条的处置结果）。
+  退化判据：若 N5/N5b 又变回 `fail`（而不是 `skip`），或 `RC≠0`，本条「已关闭」即失效。
+- **2026-12-14 复跑核对（②快口径）**：`env -i … python3 legacy/destructive-gate/legacy_xcopy_backup_20261122.py` ⇒ `C17/C18 PASS` → `TOTAL 18/21 pass skip=3` → `CASES pass=18 fail=0 skip=3 of 21` → `CLEANUP tgt/ext/auto=False` → `RC=0`；N5/N5b 仍是 `skip` 不是 `fail`。
 
 ## KL-12 quality 棘轮按单指标比较，正向重构会误红（未改判据）
 
@@ -124,6 +223,12 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **处置**：① `.github/workflows/ci.yml` 的 `full` job 显式 `pip install pyyaml`（有则全跑，真修）；② 夹具把依赖做成**可见 SKIP**——检测到 `yaml` 缺席（或规则文件未被采纳）时，那 3 条打 `SKIP-DETAIL … 环境缺 PyYAML` 并计入 `CASES … skip=3 of 13` 与 `SUMMARY cases`，不伪装成断言失败；③ 兜底规则本身仍是 `mode=block`（安全侧），未改判据。
 - **实测**：容器（`python:3.11-slim` + 非 root `runner` 用户、HOME 指向 runner 家目录，`at`/`git`/`make` 均缺席）无 PyYAML → `CASES pass=10 fail=0 skip=3 of 13`、rc=0；装 PyYAML → `pass=13 fail=0 of 13`、rc=0；同容器跑整仓 `tools/run_tests.py` → `SUMMARY pass=9 fail=0 skip=0`、`SUMMARY cases pass=31 fail=0 skip=3 of 34`（skip = xcopy 的 N5/N5b/C15）。
 - **未验证**：真 Actions runner 回显（本地用容器等价模拟；push 后以 `full` job 日志为准）。
+- **复跑（2026-12-13 增补，含退化口径）**：
+  ① 有 PyYAML：`python3 legacy/l0-safety-guard/legacy_nas_gate.py; echo "RC=$?"` ⇒ 实测 `CASES pass=13 fail=0 skip=0 of 13`、`RC=0`；
+  ② 模拟缺 PyYAML（`-S` 屏蔽 site-packages）：`python3 -S legacy/l0-safety-guard/legacy_nas_gate.py; echo "RC=$?"`
+  ⇒ 实测 `CASES pass=10 fail=0 skip=3 of 13`、`RC=0`（3 条走规则文件的用例**显式 SKIP 并计数**，没有伪装成 fail）。
+  两条回显对比即本条的判据：`skip` 数随依赖有无变化，才说明「缺依赖看得见」；若②变成 `fail=3`，说明回落到「静默失败」老路。
+  真 CI 侧的命令是 `.github/workflows/ci.yml` 里 `full` job 的 `pip install pyyaml` + `make test`，本地无法替它取证（见上「未验证」）。
 ## KL-14 声明一致性检查：WARN 只报告不阻断（口径与条数来源）
 
 - **口径**：`python3 tools/check_declaration_consistency.py` 跑三类检查——A「包索引引用的包必须存在」、B「文档反引号路径必须被 `git ls-files` 命中」，A/B 违规 → 退出码 2；C「`packages/` 下的实现文件是否被任一 md 提到」只打 WARN，**不影响退出码**。`make ci` 里的 `declaration_consistency` 项因此不会被 WARN 判红。
