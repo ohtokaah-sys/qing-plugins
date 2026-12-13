@@ -13,9 +13,14 @@
 
 ## 测试分层
 
-- `` `make ci` `` 是本仓**唯一权威门禁**：13 项检查含 `golden`、`conformance`、`except_reason`、`degraded_channel`，
-  绿＝全部绿（外部 `quality_selfcheck` 的 `wide_except` 是更严的外部视角，口径差异见 `KNOWN_LIMITS.md` KL-01）。
-  实现是 `tools/ci_checks.py`，零第三方依赖：语法、包结构、hook 声明、隐私扫描、声明完整性。**CI 不止这一层**：`.github/workflows/ci.yml` 同时跑 `make quality`（规模/复杂度/结构基线）与 gitleaks 密钥扫描，三项任一红都算 CI 红。
+- `make ci` 是本仓**唯一权威门禁**＝`tools/ci_checks.py` 的 13 项检查 + `tools/gen_baseline.py --check` 基线复算：
+  语法 / 结构 / hook / 隐私扫描 + 扫描器活性 / 声明完整性 / 仓内卫生 / 宽 except 纪律 / 声明一致性 /
+  `golden` / `conformance` / 降级留痕 / 异常策略；绿＝全部绿
+  （外部 `quality_selfcheck` 的 `wide_except` 是更严的外部视角，口径差异见 `KNOWN_LIMITS.md` KL-01）。
+  `ci_checks.py` 本身零第三方依赖；`make test` 走规则文件路径的用例需要 **PyYAML**（`packages/l0-safety-guard` 解析 YAML 规则），
+  缺它时那 3 条显式 SKIP（KL-13），CI 的 `full` job 显式安装。
+  **CI 是三个 job**（`.github/workflows/ci.yml`）：`portable`（py3.10/3.11/3.12 跑 `tools/ci_checks.py` + `make quality` 规模/复杂度基线）、
+  `full`（py3.11 装 PyYAML 跑 `make ci`，即 13 项 + 基线两口径）、`secrets`（gitleaks 密钥扫描）。任一 job 红都算 CI 红。
 - `make test`（三条命令：`tools/run_tests.py` + `tests/pkg/test_package_contracts.py` + `tools/run_pkg_tests.py`）：`legacy/` 回归脚本 + 9 个包的契约 + 包冒烟。具体数字不写在这里，
   跑下方「复跑命令」看 SUMMARY 末行——文档里的 pass 数总会过期，以命令输出为准。
 - 声明一致性（`tools/check_declaration_consistency.py`）：**只有 FAIL 判红，WARN 不阻断**；口径、当前条数来源与退化输入实测见 `KNOWN_LIMITS.md` 的 KL-14。
@@ -97,7 +102,7 @@ cp qing-plugins/config.env.example ~/.hermes/.env.plugins   # 填自己的端点
 ## 测试
 
 ```bash
-make ci            # 权威门禁（13 项）：语法/包结构/hook 声明/隐私扫描/声明完整性/宽 except 纪律/golden/conformance/降级留痕
+make ci            # 权威门禁：13 项 ci_checks（语法/结构/hook/隐私+扫描器活性/声明/仓内卫生/宽 except/声明一致性/golden/conformance/降级留痕/异常策略）+ 基线两口径复算
 make test          # 回归层：三个入口（tools/run_tests.py legacy 回归 + tests/pkg 包契约 + tools/run_pkg_tests.py 包冒烟），任一非零即失败；一个脚本都没找到也算失败
 ```
 
@@ -108,17 +113,18 @@ make test          # 回归层：三个入口（tools/run_tests.py legacy 回归
 测试基线的数字**不手写**：由 `make baseline`（`tools/gen_baseline.py`）在本机 HOME 与空白 HOME 两个口径下
 各跑一次 `make test`，把 pass/fail/skip、包级契约、包冒烟、`make test` RC、当时 HEAD sha 和失败原文行
 一起写进 [docs/TEST_BASELINE.md](docs/TEST_BASELINE.md)。README 只链接该文件；`make ci` 会跑
-`tools/gen_baseline.py --check` 重算并比对，数字与文件不符就红（禁手改）。
+`tools/gen_baseline.py --check` 重算并比对**两行各自的 pass/fail（含 `of`）与 `make test` RC**，不符就红（禁手改）；
+skip、用例级 cases 与耗时只写进文件作信息，不参与比对。
 
 - 刷新基线：`make baseline`（然后提交生成出来的 `docs/TEST_BASELINE.md`）
 - 独立复现（不依赖本仓工作树）：
   ```bash
   D=$(mktemp -d) && git archive HEAD | tar -x -C "$D" && cd "$D" && make test   # 本机 HOME
-  T=$(mktemp -d) && HOME=$T make test                                          # 空白 HOME
+  env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=$(mktemp -d) make test     # 空白 HOME（须清 HERMES_*/DG_*，只换 HOME 是假空白）
   ```
-- 空白 HOME 口径：**两侧观测不一致，未定位** —— 见 `docs/TEST_BASELINE.md`（本机观测与外部观测两行并列，
-  含复现命令与失败项原文）以及 `KNOWN_LIMITS.md` KL-11。该行在基线文件里属**信息行，不作门禁**；
-  基线门禁（`make ci` 的 `gen_baseline.py --check`）只强制「本机 HOME」行。
+- 空白 HOME 口径：`make baseline` 的空白行用 `mktemp -d` 当 `HOME` **并清掉 `HERMES_*`/`DG_*` 部署指针**（≈干净 runner）；
+  `gen_baseline.py --check` **两行都强制**。本环境判不了的用例显式 SKIP 并计入 `SUMMARY cases`，不折算 PASS——
+  宿主机归因判据脚本（`[内部] $HERMES_HOME/scripts/s2d_gate.py`，不在本仓）缺失时 N5/N5b 即走这条（KL-11 已定位并关闭）。
 - 数字来源与刷新：`make baseline` 重新生成 `docs/TEST_BASELINE.md`（数字由命令写，禁手改）。
 
 公开边界（隔离口径的真实前提——不是缺陷，也不是「已全绿」的例外清单）：
@@ -127,11 +133,10 @@ make test          # 回归层：三个入口（tools/run_tests.py legacy 回归
   （`chmod 555`），`make test` RC=1。
 - `legacy_xcopy_backup_20261122.py` 用绝对路径拼 shell 命令，**路径含空格**会被词法切开。实测
   `HOME="…/sp ace_xxx"` 时该脚本只有 4/21 例通过、rc=1；`mktemp -d` 不产空格，故常规隔离口径 21/21 通过。
-- **已知差异（KL-11）**：`legacy_xcopy_backup_20261122.py` 的 `N5 同目录 .bak.s2d-<ts>→放行` 与
-  `N5b 同目录 .bak(mtime)→放行` 两条，在外部复核环境（空 HOME）里门禁判「无最近备份」→ block，夹具期望 pass。
-  本机同 HEAD 空 HOME 复跑为 pass（8 次，含 `/tmp` 与 `~/.hermes` 下两种路径、`HERMES_ROOT` 有/无），
-  差异原因未定位。夹具确实自造 `.bak.s2d-<ts>` 与 s2d 中央库条目（`TGT_ROOT=~/.hermes/cache/scratch/dgxcopy-tgt-*`），
-  所以问题在「门禁怎么认这份自造备份」，不在「夹具依赖了你的真实备份区」。
+- **KL-11（已定位并关闭）**：`legacy_xcopy_backup_20261122.py` 的 `N5 同目录 .bak.s2d-<ts>→放行` 与
+  `N5b 同目录 .bak(mtime)→放行` 的「放行」依赖宿主机 `[内部] $HERMES_HOME/scripts/s2d_gate.py` 的归因判据（不在本仓）；
+  该脚本不在时门禁 fail-closed，外部环境只能 block。现在判据脚本缺失时这两条**显式 SKIP**（`SKIP-DETAIL` + `SUMMARY cases skip=N`），
+  判据本身不变（没有把 block 改成 pass）。细节见 `KNOWN_LIMITS.md` KL-11。
 - 外挂盘夹具根：原来写死 `/dev/shm`，容器/精简环境没有该 tmpfs 时 `makedirs` 抛异常（早期外部复核报的
   `xcopy rc=1 0.2s` 是这一形态，而旧 runner 只留末行、把 `CLEANUP …` 当成了失败原因）。现为
   `DG_EXT_ROOT` → `/dev/shm` → `TMPDIR` 逐级回退，同设备时打 `NOTE` 继续跑；`tools/run_tests.py`
