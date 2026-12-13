@@ -268,19 +268,8 @@ def _extract_write_targets(args: Any) -> list[str]:
     """
     if not isinstance(args, dict):
         return []
-    chunks = []
-    for key in ("code", "command"):
-        val = args.get(key)
-        if isinstance(val, str) and val:
-            chunks.append(val)
-    # 2026-11-01 修（B1）：文件类工具不走 code/command，路径直接在 args 键里
-    # （mcp__*__move_file 用 source/destination，write_file/adapter 用 path/file_path/target），
-    # 原来这些 args 一个写目标都提取不到 ⇒ §2D 对 MCP 写通道完全失效。
-    explicit = []
-    for key in ("path", "file_path", "target", "source", "destination", "dest"):
-        val = args.get(key)
-        if isinstance(val, str) and val.strip():
-            explicit.append(os.path.abspath(os.path.expanduser(val.strip())))
+    chunks = _write_text_chunks(args)
+    explicit = _write_explicit_paths(args)
     text = _strip_comment_lines("\n".join(chunks))
     if not text:
         return [p for p in explicit if os.path.exists(p)]
@@ -296,27 +285,58 @@ def _extract_write_targets(args: Any) -> list[str]:
 
     out: list[str] = []
     for tok in found:
-        tok = tok.strip("'\"")
-        if not tok or tok in _WRITE_SKIP_EXACT or tok.startswith("-"):
-            continue
-        if not (tok.startswith("/") or tok.startswith("~") or tok.startswith("./") or tok.startswith("../")):
-            continue  # 相对路径：歧义太大，不判（文档已声明局限）
-        try:
-            p = os.path.abspath(os.path.expanduser(tok))
-        except (OSError, ValueError):
-            continue
-        if p == "/":
-            # 2026-10-12 修（与 _indirect_write_targets 同族）：**文件系统根**不可能是合法写目标，
-            # 出现即为分词/消解噪声（典型：`"$VAR"/` 被拆出孤立 `/`）。若不剔除，该命令会被要求
-            # 给 `/` 做 §2D 准备——而根目录永远不可能有台账记录 ⇒ 命令被**永久硬拦**（实测复现）。
-            # 安全性：本函数仅喂 §2D 校验；`rm -rf /` 等不可逆操作由 patterns 硬拦截独立把关，
-            # 不依赖此处，故剔除 `/` 不放宽危险操作。
-            continue
-        if p.startswith(_WRITE_SKIP_PREFIXES):
+        p = _normalize_write_target(tok)
+        if p is None:
             continue
         if p not in out:
             out.append(p)
     return out
+
+
+def _write_text_chunks(args: dict) -> list:
+    """code / command 两类文本块（文件类工具没有这两键，走 explicit 通道）。"""
+    chunks = []
+    for key in ("code", "command"):
+        val = args.get(key)
+        if isinstance(val, str) and val:
+            chunks.append(val)
+    return chunks
+
+
+def _write_explicit_paths(args: dict) -> list:
+    """文件类工具的显式路径键（B1：这些 args 原先一个写目标都提取不到 ⇒ §2D 对 MCP 写通道失效）。"""
+    # 2026-11-01 修（B1）：文件类工具不走 code/command，路径直接在 args 键里
+    # （mcp__*__move_file 用 source/destination，write_file/adapter 用 path/file_path/target），
+    # 原来这些 args 一个写目标都提取不到 ⇒ §2D 对 MCP 写通道完全失效。
+    explicit = []
+    for key in ("path", "file_path", "target", "source", "destination", "dest"):
+        val = args.get(key)
+        if isinstance(val, str) and val.strip():
+            explicit.append(os.path.abspath(os.path.expanduser(val.strip())))
+    return explicit
+
+
+def _normalize_write_target(tok: str):
+    """单个候选 token → 绝对路径；不是合法写目标则 None（相对路径/跳过前缀/根/噪声）。"""
+    tok = tok.strip("'\"")
+    if not tok or tok in _WRITE_SKIP_EXACT or tok.startswith("-"):
+        return None
+    if not (tok.startswith("/") or tok.startswith("~") or tok.startswith("./") or tok.startswith("../")):
+        return None  # 相对路径：歧义太大，不判（文档已声明局限）
+    try:
+        p = os.path.abspath(os.path.expanduser(tok))
+    except (OSError, ValueError):
+        return None
+    if p == "/":
+        # 2026-10-12 修（与 _indirect_write_targets 同族）：**文件系统根**不可能是合法写目标，
+        # 出现即为分词/消解噪声（典型：`"$VAR"/` 被拆出孤立 `/`）。若不剔除，该命令会被要求
+        # 给 `/` 做 §2D 准备——而根目录永远不可能有台账记录 ⇒ 命令被**永久硬拦**（实测复现）。
+        # 安全性：本函数仅喂 §2D 校验；根目录删除等不可逆操作由 patterns 硬拦截独立把关，
+        # 不依赖此处，故剔除 `/` 不放宽危险操作。
+        return None
+    if p.startswith(_WRITE_SKIP_PREFIXES):
+        return None
+    return p
 
 
 def _extract_v4a_files(args: Any) -> list:
