@@ -248,6 +248,13 @@ def main(argv=None):
         data = {"_note": "旧代码豁免账本：只许降不许升；新增文件不得入账",
                 "files": files,
                 "fixtures_exempt": {m: args.debt_id for m in missing}}
+        # 2026-12-13 修：原实现只写 files/fixtures_exempt，把 debt_totals 丢掉 ⇒ 之后的 --assert-debt
+        # 拿不到基线总量，判定「无法证明总量未升」直接硬红（本轮 CI 踩了两次）。
+        total = 0
+        for r in res["measured"]:
+            v = r.get("violations") or []
+            total += len(v) if isinstance(v, (list, tuple)) else int(v)
+        data["debt_totals"] = {"violations": total}
         json.dump(data, open(args.write_baseline, "w", encoding="utf-8"),
                   ensure_ascii=False, indent=2, sort_keys=True)
         print(f"baseline written: {args.write_baseline} files={len(files)} "
