@@ -7,22 +7,24 @@
 > `HERMES_*`/`DG_*` 部署指针的干净口径）下跑一次 `make test`，数字直接取自 SUMMARY 行。
 > README 只链接本文件，不再手写 pass/fail/RC。
 
-- 生成时间：2026-12-13 22:03:18 CST
-- 生成时 HEAD：`8643719`（`86437197f126544454617774c34242ac3a4407af`），工作树：干净
+- 生成时间：2026-12-13 22:26:49 CST
+- 生成时 HEAD：`543e211`（`543e211a2db07c4949116bb92b4c5b99d08710f0`），工作树：干净
   （本文件自身提交后 HEAD 会前移一次，故 sha 可能落后一格；数字与代码同源，--check 只比数字）
 - 命令：`make baseline`；单口径超时 900s
 
 | 环境 | legacy 回归 | 包级契约 | 包冒烟 | `make test` RC | 耗时 |
 |:--|:--|:--|:--|:--|:--|
-| 本机 HOME（继承 $HOME） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9 packages` | **0** | 32.8s |
+| 本机 HOME（继承 $HOME） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9 packages` | **0** | 34.8s |
 | 空白 HOME（mktemp -d + 清空部署指针） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9 packages` | **0** | 2.4s |
 
 **用例级计数（SKIP 单列，不折算成 PASS）**：
 
-- 本机 HOME（继承 $HOME）：`pass=20 fail=0 skip=1 of 21`
-- 空白 HOME（mktemp -d + 清空部署指针）：`pass=18 fail=0 skip=3 of 21`
+- 本机 HOME（继承 $HOME）：`pass=33 fail=0 skip=1 of 34`
+- 空白 HOME（mktemp -d + 清空部署指针）：`pass=31 fail=0 skip=3 of 34`
 
 **门禁口径**：`--check` 同时强制 **本机 HOME** 与 **空白 HOME** 两行（pass/fail/skip 与 RC 都要一致）。空白口径已清掉 `HERMES_*`/`DG_*` 部署指针，等价于干净 runner；两行都绿才算绿。用例级 SKIP（例如宿主机归因判据脚本 `[内部] $HERMES_HOME/scripts/s2d_gate.py` 不存在——不在本仓库，故这里不写仓内相对路径，只标 `[内部]` 前缀；检查器按「仓外引用」跳过它，不会误判成仓内文件）单列在上一节并进 `SUMMARY cases`，不折算成 PASS，也不触发红。
+
+**GitHub Actions（ubuntu-latest + py3.11）口径**：runner 上没有作者本机的 `[内部] ~/.hermes` 部署，所以「本机 HOME」行在 runner 上等价于「空白 HOME」行，脚本级数字与上表空白行一致（9/0/0、rc=0）。runner 需要 **PyYAML**（`l0-safety-guard` 的规则文件是 YAML）：缺它时 `checks/gate.py` 不报错而是静默回落内置兜底规则，`legacy_nas_gate` 里走规则文件路径的 ①②③ 会因此「不命中」——这不是实现回归，故 `ci.yml` 的 `full` job 显式 `pip install pyyaml`；万一环境还是缺 PyYAML，那 3 条按用例级 SKIP 计（`SKIP-DETAIL` 写明「环境缺 PyYAML」），不伪装成断言失败。
 
 ## 历史差异（已关闭）
 
@@ -51,7 +53,7 @@
 ```
 SKIP-DETAIL legacy_xcopy_backup_20261122.py :: C15 自动发现根→放行 · /mnt/external-disk 不存在/不可写（示例外挂盘缺失）⇒ 本环境不可判定
 SUMMARY pass=9 fail=0 skip=0
-SUMMARY cases pass=20 fail=0 skip=1 of 21
+SUMMARY cases pass=33 fail=0 skip=1 of 34
 SUMMARY pkg_contracts pass=9 fail=0 of 9
 SUMMARY pkg_tests pass=18 fail=0 of 9 packages
 ```
@@ -63,7 +65,7 @@ SKIP-DETAIL legacy_xcopy_backup_20261122.py :: N5 同目录 .bak.s2d-<ts>→放�
 SKIP-DETAIL legacy_xcopy_backup_20261122.py :: N5b 同目录 .bak(mtime)→放行 · act=block 归因判据不可用（$HERMES_HOME/scripts/s2d_gate.py 缺）⇒ 本环境不可判定；msg='🚫 破坏性操作门禁 · rm -rf 递归删除 n5b-plain.txt 无最近备份。先执行： cp -a <path> <path> 然'
 SKIP-DETAIL legacy_xcopy_backup_20261122.py :: C15 自动发现根→放行 · /mnt/external-disk 不存在/不可写（示例外挂盘缺失）⇒ 本环境不可判定
 SUMMARY pass=9 fail=0 skip=0
-SUMMARY cases pass=18 fail=0 skip=3 of 21
+SUMMARY cases pass=31 fail=0 skip=3 of 34
 SUMMARY pkg_contracts pass=9 fail=0 of 9
 SUMMARY pkg_tests pass=18 fail=0 of 9 packages
 ```
