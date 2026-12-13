@@ -157,8 +157,8 @@ def check_golden_degenerate():
 
 
 # ---------------------------------------------------------------- ③ 隐私
-RE_SCANNED = re.compile(r"^SCANNED (\d+)$", re.M)
-RE_TOTAL = re.compile(r"^TOTAL (\d+)$", re.M)
+RE_SCANNED = re.compile(r"^SCANNED (\d+)", re.M)
+RE_TOTAL = re.compile(r"^TOTAL (\d+)", re.M)
 
 
 def evaluate_privacy(rc, out):
