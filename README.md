@@ -13,12 +13,11 @@
 
 ## 测试分层
 
-- ``make ci` 是本仓**唯一权威门禁**：12 项检查含 `golden`、`conformance`、`except_reason`、`degradation`，
-绿＝全部绿（外部 `quality_selfcheck` 的 `wide_except` 是更严的外部视角，口径差异见 `KNOWN_LIMITS.md` KL-01）。
-
-make ci`（= `tools/ci_checks.py`，零第三方依赖）：语法、包结构、hook 声明、隐私扫描、声明完整性。**CI 只跑这一层**。
-- `make test`（= `tools/run_tests.py`）：`legacy/` 下的回归脚本，需要真实部署环境（第三方依赖、本机路径、真实网关），
-  公开版不保证在干净环境跑通；改动门禁逻辑前应先在本机跑通。
+- `` `make ci` `` 是本仓**唯一权威门禁**：13 项检查含 `golden`、`conformance`、`except_reason`、`degradation`，
+  绿＝全部绿（外部 `quality_selfcheck` 的 `wide_except` 是更严的外部视角，口径差异见 `KNOWN_LIMITS.md` KL-01）。
+  实现是 `tools/ci_checks.py`，零第三方依赖：语法、包结构、hook 声明、隐私扫描、声明完整性。**CI 只跑这一层**。
+- `make test`（= `tools/run_tests.py`）：`legacy/` 回归脚本 + `packages/*/tests` 契约与冒烟。干净隔离 HOME 下已实测全绿，
+  唯一前提是先建 `$HOME/.hermes/cache/scratch`（部分脚本用它放临时产物），否则有 1 项脚手架失败——见下方双口径基线。
 
 ## 一句话
 
@@ -102,15 +101,28 @@ make test          # 回归层：执行 legacy/*/*.py 全部脚本，任一非�
 ```
 
 `make test` 的真实行为（此前文档写成「逐个跑 `packages/*/tests/*.py`」，与代码不符，已更正）：
-`tools/run_tests.py` 递归执行 `legacy/` 下的**回归脚本**，测试形态是脚本 + fixture + 期望输出，
-不需要 mock 框架；涉及模型的用例在未配置环境变量时跳过。
+`tools/run_tests.py` 递归执行 `legacy/` 下的**回归脚本**，再跑 `packages/*/tests` 的契约与冒烟；
+测试形态是脚本 + fixture + 期望输出，不需要 mock 框架；涉及模型的用例在未配置环境变量时跳过。
 
-干净 clone 的实测基线（2026-12-13，`make test`）：legacy 回归 `SUMMARY pass=9 fail=0 skip=0`，
-包级契约 `pass=9 fail=0 of 9`、包冒烟 `pass=18 fail=0 of 9`，`make` 退出码 **0**。
-（供对照：2026-12-12 曾为 `pass=6 fail=3`、`make` 退出码 2；三条失败项 `legacy_v7_intent_matrix.py`
-（缺 `dg_v7` 模块）、`legacy_wrapper_norm_20261112.py`（`time -p` / `sudo --user root` 等命令包装器未归一化）、
-`legacy_ephemeral_batch_20261114.py`（批量去重与子进程计数不符）**均为测试脚手架 bug、非判据回归**，
-已于 2026-12-13 修完并复测为上表基线。）
+实测基线（2026-12-13 11:23–11:33，两条口径都跑了同一个 HEAD）：
+
+| 环境 | legacy 回归 | 包级契约 | 包冒烟 | `make` RC |
+|:--|:--|:--|:--|:--|
+| 本机 HOME（已部署的 `~/.hermes`） | `pass=9 fail=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9` | 0 |
+| 隔离 HOME（`mktemp -d`，**预建** `$HOME/.hermes/cache/scratch`） | `pass=9 fail=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9` | 0 |
+| 隔离 HOME，**未建** `~/.hermes/cache/scratch` | `pass=8 fail=1` | 未执行（legacy 失败即停） | 未执行 | 2 |
+
+隔离 HOME 复现命令（第三行那 1 项失败是脚手架前提，不是判据回归）：
+
+```bash
+HOME=$(mktemp -d) bash -c 'mkdir -p "$HOME/.hermes/cache/scratch"; make test'
+```
+
+不建目录时的失败项是 `legacy_wrapper_norm_20261112.py`：`FileNotFoundError: .../.hermes/cache/scratch/dg-wrappernorm-*`，
+该脚本拿 `$HOME/.hermes/cache/scratch` 放临时产物。判据本身无回归。
+
+（历史对照：2026-12-12 曾为 `pass=6 fail=3`、`make` 退出码 2；当时三条失败项 `legacy_v7_intent_matrix.py`、
+`legacy_wrapper_norm_20261112.py`、`legacy_ephemeral_batch_20261114.py` 均为测试脚手架 bug、非判据回归，已于 2026-12-13 修完。）
 
 ## 从旧仓库迁移
 
