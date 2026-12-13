@@ -5,6 +5,7 @@
 B-新-2 指出的「有目标、无执法」。把循环收进一个脚本，Makefile 和 ci_checks 都调它。
 """
 
+import json
 import pathlib
 import subprocess
 import sys
@@ -20,15 +21,22 @@ def main():
     if not pkgs:
         print("FAIL 没有找到任何 golden manifest")
         return 1
-    bad = []
+    bad, skipped = [], []
     for pkg in pkgs:
+        man = json.loads((GDIR / pkg / "manifest.json").read_text(encoding="utf-8"))
+        if man.get("env_restricted"):
+            # 显式 SKIP：用例依赖私有配置/本机门禁，公开环境不可复现。不算通过、不算失败，但必须可见。
+            print(f"{pkg:26s} SKIP(env) {man.get('env_reason', '')[:70]}")
+            skipped.append(pkg)
+            continue
         r = subprocess.run([sys.executable, str(RUNNER), pkg], capture_output=True, text=True)
         line = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()
         tail = line[-1][:80] if line else ""
         print(f"{pkg:26s} {'OK ' if r.returncode == 0 else 'FAIL'} {tail}")
         if r.returncode != 0:
             bad.append(pkg)
-    print(f"SUMMARY golden packages={len(pkgs)} fail={len(bad)}")
+    print(f"SUMMARY golden packages={len(pkgs)} ran={len(pkgs)-len(skipped)} "
+          f"skip_env={len(skipped)} fail={len(bad)}")
     return 1 if bad else 0
 
 

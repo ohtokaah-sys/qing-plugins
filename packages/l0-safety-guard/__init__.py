@@ -38,7 +38,32 @@ except ImportError:  # pragma: no cover - 干净环境分支
 try:
     import yaml  # optional: 零第三方依赖环境下由各调用点降级（patterns 走 fail-closed）
 except ImportError:  # pragma: no cover - 干净环境分支
-    yaml = None
+    yaml = None  # 下面用 shim 顶替
+
+
+class _YamlAbsent:
+    """无 PyYAML 时的替身：解析一律返回空 dict，并留一条降级痕迹（偏严：附加规则缺失）。
+
+    A-新-1 要求「降级必须出声」：这里不抛、不静默成功，而是落 degraded 记录后返回空规则。
+    """
+
+    _logged = False
+
+    @staticmethod
+    def safe_load(*_a, **_k):
+        if not _YamlAbsent._logged:
+            _YamlAbsent._logged = True
+            try:
+                from .._degraded import degraded
+                degraded("l0.yaml_absent", "PyYAML 不可用：附加规则按空处理（内置判据仍在）")
+            except Exception:
+                # reason: 留痕模块不可用时只放弃留痕，不改变按「无 PyYAML→空规则」的判定
+                pass
+        return {}
+
+
+if yaml is None:
+    yaml = _YamlAbsent()
 
 
 # ── S1：主机/路径/NAS/备份判据已迁 paths/rules.py（源 L1-385）──
