@@ -143,9 +143,14 @@ def _record_memory_access(color: str, reason: str, session_id: str, extra: dict 
             json.dump(rec, f, ensure_ascii=False)
             f.write("\n")
             fcntl.flock(f.fileno(), fcntl.LOCK_UN)
-    except Exception:
-    # reason: flock 解锁失败时 fd 随 with 关闭自动释放：显式解锁失败不等于锁泄漏
-        pass
+    except Exception as _e:
+    # reason: flock 解锁失败时 fd 随 with 关闭自动释放：显式解锁失败不等于锁泄漏（改为写降级留痕，不再静默）
+        try:
+            from .._degraded import degraded
+            degraded("l0.flock_unlock", f"{type(_e).__name__}: {_e}")
+        except Exception:
+        # reason: 留痕模块自身不可用时只放弃留痕，不把锁问题升级成崩溃
+            pass
 
 
 def _memory_flag_path(session_id) -> str:
