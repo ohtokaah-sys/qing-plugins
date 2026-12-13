@@ -41,6 +41,7 @@ def load(pending_path):
 
 
 def build_fixture():
+    os.makedirs(SCRATCH, exist_ok=True)   # 隔离 HOME 下 ~/.hermes/cache/scratch 不存在：先建，否则 FileNotFoundError
     base = tempfile.mkdtemp(prefix="dg-wrappernorm-", dir=SCRATCH)
     bakdir = os.path.join(base, "backup", "s2droot")
     plain = os.path.join(base, "plain_tmp_dir")
