@@ -17,6 +17,9 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 GRANDFATHER = ROOT / "tools" / "declaration_grandfather.txt"
 EXTERNAL_PREFIX = ("/", "~", "http://", "https://", "git@")
+# 分支名长得像路径（release/iso-home-20261213），文档里引用分支是正当的，不能判成「文件不存在」
+RATIO_RE = re.compile(r"^[0-9.]+/[0-9.]+$")   # 4/21、9/0 这类测试计数不是路径
+BRANCH_PREFIXES = ("release/", "feat/", "fix/", "chore/", "hotfix/", "refactor/", "origin/")
 PATH_RE = re.compile(r"`([A-Za-z0-9_./-]+)`")
 PKG_CELL_RE = re.compile(r"`([a-z0-9][a-z0-9-]{2,40})`")
 
@@ -58,6 +61,10 @@ def check_paths(files, tracked_files, fails, grand=set()):
             if ref.startswith("qing-plugins/"):   # 文档以仓名打头时按仓根解析
                 ref = ref[len("qing-plugins/"):]
             ref = ref.rstrip("/")
+            if RATIO_RE.match(ref):
+                continue  # 比例/计数（4/21）不是路径引用
+            if ref.startswith(BRANCH_PREFIXES):
+                continue  # 分支名不是路径引用
             if ref.startswith(EXTERNAL_PREFIX) or ref in known_dirs:
                 continue
             if ref.startswith(".") or "<" in ref or ref in (".py", ".sh", ".md"):
