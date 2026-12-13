@@ -2,6 +2,13 @@
 
 同一组 10 条合成命令，逐条比对：两个包各自裁决 + 合并裁决（按 priority 打破重叠）。
 任一不符 → rc=2。变异验收：把任一包适配器改成恒 allow，这里必须变红。
+
+## 退化输入保护（2026-12-13 外部评审 A1 修）
+
+  - 空集合：cases 为空数组时原实现 `pass=0 xfail=0 fail=0 of 0` → rc=0（纸门）。现在 rc=2。
+  - 单条 case 缺 id/cmd/expect → rc=2（否则 KeyError 半途炸，前面几条的判据白跑）。
+  - 字段契约（spec §2）：每条裁决都验 rule_id 非空、evidence 必填键、allow/warn/block 语义分界。
+    变异验收：任一把 allow 的 rule_id 从 "NO-RULE" 改成 "" → 这里必须红。
 """
 
 import importlib
@@ -16,6 +23,7 @@ CASES = ROOT / "tests" / "conformance" / "guard_cases.json"
 
 # 门禁会按字面拦危险命令，夹具里用占位符表达，这里展开（同时避免把真实危险串写进仓）
 VARS = {"{{RMRF}}": "rm " + "-rf", "{{NAS}}": "/" + "mnt" + "/" + "nas"}
+DECISIONS = {"allow", "warn", "block"}
 
 
 def load(name, path):
@@ -28,7 +36,8 @@ def load(name, path):
 
 
 def merge(v1, v2):
-    """spec §4：两 block → 高 priority 者胜；一 block 一 allow → block；异常 → block。"""
+    """
+spec §4：两 block → 高 priority 者胜；一 block 一 allow → block；异常 → block。"""
     verdicts = [v for v in (v1, v2) if v is not None]
     blocks = [v for v in verdicts if v.decision == "block"]
     if blocks:
@@ -41,6 +50,33 @@ def merge(v1, v2):
     return "allow", None, ""
 
 
+def proto_problems(tag, case_id, v, cmd):
+    """spec §2 字段契约。返回问题列表（空=合规）；这些不是判据阈值，是「字段能不能被消费」。"""
+    p = []
+    if v.decision not in DECISIONS:
+        p.append(f"decision 非法值 {v.decision!r}（只许 allow/warn/block）")
+    if not isinstance(v.rule_id, str) or not v.rule_id.strip():
+        p.append("rule_id 为空（必填非空：allow 用 NO-RULE，取不到判据号用 UNSPECIFIED）")
+    ev = v.evidence
+    if not isinstance(ev, dict):
+        p.append(f"evidence 不是 dict：{type(ev).__name__}")
+    else:
+        for k in ("surface", "tool", "rule_id"):
+            if not ev.get(k):
+                p.append(f"evidence 缺必填键 {k}")
+        if ev.get("rule_id") and v.rule_id and ev["rule_id"] != v.rule_id:
+            p.append(f"evidence.rule_id={ev['rule_id']!r} 与顶层 {v.rule_id!r} 不一致")
+        if cmd.strip() and not ev.get("command"):
+            p.append("有 command 入参但 evidence.command 缺失（spec §2：原样命令必填）")
+    if v.decision in ("warn", "block") and not (v.reason or "").strip():
+        p.append(f"{v.decision} 但 reason 为空")
+    if v.decision == "allow" and v.rule_id != "NO-RULE":
+        p.append(f"allow 的 rule_id 必须 NO-RULE，实际 {v.rule_id!r}")
+    if v.decision in ("warn", "block") and v.rule_id == "NO-RULE":
+        p.append(f"{v.decision} 不得用 NO-RULE")
+    return [f"{case_id}/{tag}: {m}" for m in p]
+
+
 def main():
     load("destructive_gate", PKGS / "destructive-gate")
     load("l0_safety_guard", PKGS / "l0-safety-guard")
@@ -48,6 +84,16 @@ def main():
     l0 = importlib.import_module("l0_safety_guard.guard_protocol")
 
     cases = json.loads(CASES.read_text(encoding="utf-8"))
+    # 退化输入：空夹具 ⇒ 一条用例没跑，不能报 pass=0 fail=0 就算绿
+    if not cases:
+        print(f"FAIL 退化输入：{CASES} 是空数组，一致性一条都没验")
+        return 2
+    bad_schema = [c for c in cases
+                  if not all(k in c for k in ("id", "cmd", "expect"))]
+    if bad_schema:
+        print(f"FAIL 夹具缺字段（id/cmd/expect）：{[c.get('id', '?') for c in bad_schema]}")
+        return 2
+
     fails = []
     known = []
     print(f"{'case':5s} {'command':38s} {'dg':6s} {'l0':6s} {'merged':7s} owner")
@@ -59,15 +105,24 @@ def main():
         v1 = dg.evaluate("terminal", args)
         v2 = l0.evaluate("terminal", args)
         merged, owner, rule = merge(v1, v2)
+        proto = (proto_problems("dg", c["id"], v1, cmd)
+                 + proto_problems("l0", c["id"], v2, cmd))
         exp = c["expect"]
         got = {"destructive-gate": v1.decision, "l0-safety-guard": v2.decision,
                "merged": merged, "owner": owner}
         ok = all(got.get(k) == v or v == "any" for k, v in exp.items())
+        if proto:
+            # 字段契约不过 ⇒ 一律硬失败，不走 xfail（xfail 只用来挂判据分歧，不能顺带吞掉字段缺失）
+            print(f"{c['id']:5s} {c['cmd'][:38]:38s} {v1.decision:6s} {v2.decision:6s} "
+                  f"{merged:7s} {owner}")
+            fails.extend(proto)
+            continue
         if not ok and c.get("known_gap"):
             print(f"XFAIL {c['id']} {c['known_gap']} 实际={got}")
             known.append(c["id"])
             continue
-        print(f"{c['id']:5s} {c['cmd'][:38]:38s} {v1.decision:6s} {v2.decision:6s} {merged:7s} {owner}")
+        print(f"{c['id']:5s} {c['cmd'][:38]:38s} {v1.decision:6s} {v2.decision:6s} "
+              f"{merged:7s} {owner}")
         if not ok:
             fails.append(f"{c['id']} 期望={exp} 实际={got}")
     print(f"SUMMARY conformance pass={len(cases)-len(fails)-len(known)} "
