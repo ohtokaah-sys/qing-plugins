@@ -104,23 +104,35 @@ make test          # 回归层：legacy 回归脚本 + packages/*/tests 契约�
 `tools/run_tests.py` 递归执行 `legacy/` 下的**回归脚本**，再跑 `packages/*/tests` 的契约与冒烟；
 测试形态是脚本 + fixture + 期望输出，不需要 mock 框架；涉及模型的用例在未配置环境变量时跳过。
 
-实测基线（2026-12-13 11:39，HEAD `1851732`，两条口径跑的是同一棵树）：
+实测基线（2026-12-13 12:00 复测，验证树 = `253393c`，在**用 `git archive` 从该 sha 导出的干净树**上跑，
+不是本仓脏工作树；两套 HOME 各跑一次）：
 
 | 环境 | legacy 回归 | 包级契约 | 包冒烟 | `make` RC |
 |:--|:--|:--|:--|:--|
 | 本机 HOME（已部署的 `~/.hermes`） | `pass=9 fail=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9` | 0 |
-| 隔离 HOME（`HOME=$(mktemp -d)`，无任何预置） | `pass=9 fail=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9` | 0 |
+| 空白 HOME（`HOME=$(mktemp -d)`，无任何预置） | `pass=9 fail=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9` | 0 |
 
-复现命令（隔离口径就是这一条，不需要预设环境）：
+复现命令（两条都跑，不要只跑一条）：
 
 ```bash
-HOME=$(mktemp -d) make test     # 期望：三条 SUMMARY 全部 fail=0，RC=0
+D=$(mktemp -d) && git archive 253393c | tar -x -C "$D" && cd "$D" && make test   # 本机 HOME
+T=$(mktemp -d) && HOME=$T make test                                               # 空白 HOME
 ```
 
-（历史：同日 11:25、11:30 两次跑隔离 HOME 时 `legacy_wrapper_norm_20261112.py` 报
-`FileNotFoundError: .../.hermes/cache/scratch/dg-wrappernorm-*`，`pass=8 fail=1`、RC=2 —— 脚本依赖
-`$HOME/.hermes/cache/scratch` 却没自建目录，属脚手架前提而非判据回归，11:37 由 `1851732` 让脚本自建目录后复测全绿。
-再往前 2026-12-12 曾为 `pass=6 fail=3`、RC=2，三条失败项 `legacy_v7_intent_matrix.py`、
+sha 口径：上表数字绑的是**代码树 `253393c`**。在 README 里写死 sha 一定会过期（本段只要再有文档提交，
+HEAD 就变了），所以复跑前先确认代码零差异：
+`git diff 253393c HEAD -- . ':(exclude)README.md' ':(exclude)KNOWN_LIMITS.md'` 为空 ⇒ 表内数字对当前
+HEAD 仍成立；非空 ⇒ 视为过期，按上面两条命令重跑后再改表。
+
+历史更正（2026-12-13 12:00）：11:39 版此表写的基线 HEAD `1851732` 属分支 `release/iso-home-20261213`，
+**不在 main 线**（`git merge-base --is-ancestor 1851732 <当时 main>` 为假），当时 main 的 `ac68b62` 仍缺该
+修复——对 `ac68b62` 做 `git archive` 后跑空白 HOME，实测 `pass=8 fail=1`、RC=2，唯一红是
+`legacy_wrapper_norm_20261112.py` 的 `FileNotFoundError: .../.hermes/cache/scratch/dg-wrappernorm-*`
+（脚本 `mkdtemp(dir=$HOME/.hermes/cache/scratch)` 却没自建目录，属脚手架前提，非判据回归）。
+`253393c` 已把该修复落到 main 线并复测，上表即复测结果；把这一行修法撤掉会立刻复现同一条红（已做变异验证）。
+另：外部复核报「`legacy_xcopy_backup_20261122.py` 在隔离 HOME 下 rc=1」在 `253393c` 干净树未复现
+（同一棵树 `PASS legacy_xcopy_backup_20261122.py rc=0`，21/21）；若仍红，请贴该脚本的 `FAIL` 行原文再定位。
+再往前 2026-12-12 基线曾为 `pass=6 fail=3`、RC=2，三条失败项 `legacy_v7_intent_matrix.py`、
 `legacy_wrapper_norm_20261112.py`、`legacy_ephemeral_batch_20261114.py` 也全属脚手架 bug、非判据回归。）
 
 ## 从旧仓库迁移
