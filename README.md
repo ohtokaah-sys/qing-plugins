@@ -150,7 +150,7 @@ HOME=$(mktemp -d) make test     # 期望：三条 SUMMARY 全部 fail=0，RC=0
 
 ## 许可
 
-见 `LICENSE-TODO.md`（尚未选型）。
+MIT，见 `LICENSE`（`Copyright (c) 2026 ohtokaah-sys`）。选型过程留档在 `LICENSE-TODO.md`。
 
 每个包另有合成冒烟测试：`packages/<包名>/tests/test_smoke.py`（stdlib-only、无网络、不读生产状态），
 由 `make pkgtest` 统一执行。
