@@ -51,7 +51,8 @@
 3. 一 `block` 一 `warn` ⇒ 结果 `block`。
 4. 两包都 `allow` ⇒ `allow`。
 5. 任何包抛异常 ⇒ 结果 `block`（fail-closed），`rule_id="ADAPTER-ERROR"`。
-   **这条直接对应 README「Fail Open，绝不静默」的自认反例**：适配层崩了必须拦，不许放行。
+   **这条直接对应 README「设计命题」第 3 条推论「fail-closed 要出声」**：拦截要给可读理由，异常时倾向拦截，
+   但必须留下告警、不能静默放行——适配层崩了也必须拦，不许放行。
 
 ## 5. 一致性验收
 
