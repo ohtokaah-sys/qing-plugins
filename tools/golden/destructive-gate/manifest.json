@@ -182,5 +182,7 @@
  "baseline": {
   "file": "tools/golden/destructive-gate/baseline.json",
   "sha256": "bed07d4ab9d3a54278d6a449c00744572a38e1f402de8ec67bf2fe91408bffc7"
- }
+ },
+ "env_restricted": true,
+ "env_reason": "golden 用例里含 `>` 重定向命令，本机门禁自身会先拦（自干扰）；且判定依赖 /etc 下的真判据库"
 }
