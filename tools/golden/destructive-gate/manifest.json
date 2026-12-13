@@ -190,14 +190,14 @@
  ],
  "baseline": {
   "file": "tools/golden/destructive-gate/baseline.json",
-  "sha256": "9260a44df8d5ee8e01892758b8fd0fc2334ab34554b5dabea8fad4d57862d72b"
+  "sha256": "42906264721b977d07d0bef8760dbabee0e4aef60fd05b86edfc2ab32b0e4c2d"
  },
  "portability": {
   "hermetic": true,
   "verified_at": "2026-12-13",
   "reference_env": "任意 Linux：本机 + python:3.11-slim 容器，两次 stdout 逐字节相同（sha256 见 README §5）",
   "clean_env_expected_diff": [],
-  "how": "tests/golden/run_matrix.py 的 prepare_sandbox()/pin_deployment_pointers() 把环境钉成一套：①沙箱父目录排除 /tmp（/var/tmp 优先，GOLDEN_SANDBOX_BASE 可覆盖）②HOME=<TMP>/home ③TMPDIR=<TMP>/tmp ④HERMES_*/DG_*/DESTRUCTIVE_GATE_* 部署指针清零 ⑤根域判据库指针指到沙箱空目录并刷新 _patterns 缓存（等价『未部署根域』）",
+  "how": "tests/golden/run_matrix.py 的 prepare_sandbox()/pin_deployment_pointers() 把环境钉成一套：①沙箱父目录排除 /tmp（/var/tmp 优先，GOLDEN_SANDBOX_BASE 可覆盖）②HOME=<TMP>/home ③TMPDIR=<TMP>/tmp ④HERMES_*/DG_*/DESTRUCTIVE_GATE_* 部署指针清零 ⑤根域判据库指针指到沙箱空目录并刷新 _patterns 缓存（等价『未部署根域』）⑥显式给 HERMES_OUTPUT_SLUG=golden，让 _output_slug() 的第①条解析路径命中、不再依赖配置/目录名推导",
   "why_clean_env_differs": "已消灭：原 N1 文案来自部署库 /etc/hermes/destructive-gate/patterns.yaml、且主机名经 l0_hosts.yaml 归一；原 S3 产出区路径按录制机 HOME 展开，旧归一化只认单段家目录字面量。现在判据源固定为仓内 patterns.yaml，归一化按 HOME→<HOME> 先替、TMP→<TMP> 后替。",
   "deployment_mode": "GOLDEN_DEPLOYMENT=1 跳过根域指针钉死，供人工比对部署库口径（此时 N1 预期 diff）；CI 与 make golden 不设置该变量",
   "verified_commands": [
