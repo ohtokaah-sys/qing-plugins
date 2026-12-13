@@ -29,23 +29,15 @@ def sver(v):
     return tuple(int(x) for x in v.split("."))
 
 
-def check(path, root):
-    errs = []
-    try:
-        data = json.load(open(path, encoding="utf-8"))
-    except (OSError, ValueError) as e:
-        return [f"T1 读取失败: {e}"]
-    for k in ("schema", "version", "values", "_history"):
-        if k not in data:
-            errs.append(f"T1 缺键 {k}")
-    if errs:
-        return errs
+def _check_header(data, errs):
     miss = [k for k in KEYS if k not in data["values"]]
     if miss:
         errs.append(f"T1 values 缺键 {miss}")
     if not SEMVER.match(str(data["version"])):
         errs.append(f"T3 顶层 version 不是 x.y.z: {data['version']}")
-    hist = data["_history"]
+
+
+def _check_entries(hist, root, errs):
     if not hist:
         errs.append("T5 _history 为空")
     prev = None
@@ -66,12 +58,32 @@ def check(path, root):
         adr = h.get("adr") or ""
         if adr and not os.path.isfile(os.path.join(root, adr)):
             errs.append(f"T2 第 {i + 1} 条 adr 文件不存在: {adr}")
+
+
+def _check_sync(data, hist, errs):
     if hist and hist[-1].get("values") != data["values"]:
         diff = {k: (hist[-1].get("values", {}).get(k), data["values"].get(k))
                 for k in KEYS if hist[-1].get("values", {}).get(k) != data["values"].get(k)}
         errs.append(f"T4 顶层 values 与最后一次登记不一致（改了值没留档）: {diff}")
     if hist and hist[-1].get("version") != data["version"]:
         errs.append(f"T4 顶层 version {data['version']} != 最后一条 {hist[-1].get('version')}")
+
+
+def check(path, root):
+    errs = []
+    try:
+        data = json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return [f"T1 读取失败: {e}"]
+    for k in ("schema", "version", "values", "_history"):
+        if k not in data:
+            errs.append(f"T1 缺键 {k}")
+    if errs:
+        return errs
+    _check_header(data, errs)
+    hist = data["_history"]
+    _check_entries(hist, root, errs)
+    _check_sync(data, hist, errs)
     return errs
 
 
