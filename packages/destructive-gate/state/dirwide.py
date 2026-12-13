@@ -239,7 +239,9 @@ def _dirwide_orphan_block(scan_text: str, exec_text: str, _info: Optional[dict])
         return _s8
 
     _seen = set()
-    _c2_cands = [x for x in _dirwide_targets(_s8_text) if x[1] and not x[2]]
+    # 2026-12-14 修：原此处引用 _s8_text，但它只存在于另一个函数里 ⇒ 运行时 NameError，
+    # 被外层 except 吞掉 ⇒ C2 孤儿回退点判定整段失效（fail-open）。改用本函数入参 scan_text。
+    _c2_cands = [x for x in _dirwide_targets(scan_text) if x[1] and not x[2]]
     # 一次性判定一次子进程批量做完（逐项起进程会撞 30s 钩子上限 —— 见 _s2d_prefetch_exempt 事故记录）
     _s2d_prefetch_exempt([
         (os.path.split(r.rstrip(os.sep))[0] or ".") if any(ch in r for ch in "*?[") else r
