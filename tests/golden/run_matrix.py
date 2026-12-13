@@ -103,6 +103,12 @@ def prepare_sandbox():
     for key in ("TMPDIR", "TMP", "TEMP"):
         os.environ[key] = sandbox_tmp
     os.environ["HERMES_HOME"] = home
+    # ④产出区 slug 钉死：_output_slug()（evaluators/push_guard.py:37）解析顺序是
+    #   ①HERMES_OUTPUT_SLUG ②<HERMES_HOME>/config/output_redirect.yaml ③由 HERMES_HOME 推导
+    #   ④回落 main+告警。只靠 ②③ 拿结果等于把可复现性押在「沙箱目录叫 hermes_home」这种巧合上：
+    #   谁改了 HERMES_HOME 目录名、或哪个 runner 带一份 output_redirect.yaml，重定向路径就变。
+    #   显式给 ① ⇒ 任何环境都收敛到同一 slug，重定向文案 `<HOME>/hermes-local/产出区/golden/…` 稳定。
+    os.environ["HERMES_OUTPUT_SLUG"] = "golden"
     os.environ["HERMES_RISK_OVERRIDE_LOG"] = os.path.join(tmp, "risk_overrides.log")
     for rel in ("docs/existing.md", "docs/second.md"):
         f2 = os.path.join(tmp, rel)
@@ -284,7 +290,7 @@ def main():
     mods = loader.plugin_modules(module_name)
     pin_deployment_pointers(mods, tmp)  # 根域判据库不参与夹具：本机/容器同一判据源
     print("SANDBOX hermetic: HOME=<HOME> TMPDIR=<TMP>/tmp HERMES_HOME=<TMP>/hermes_home "
-          "deploy-pointers=cleared")
+          "HERMES_OUTPUT_SLUG=golden deploy-pointers=cleared")
 
     cases, baseline_path = load_cases(package, tmp)
     # 退化输入（空集合）：manifest 里 0 条 case ⇒ 一条用例都没跑，不能报 OK 0 cases

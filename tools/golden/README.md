@@ -52,10 +52,14 @@ $ CH=$(mktemp -d); env HOME=$CH python3 tests/golden/run_matrix.py l0-safety-gua
 
 ```
 $ python3 tests/golden/run_matrix.py destructive-gate   → OK 36 cases, 0 diff   RC=0   （本机）
-$ docker run --rm -v "$PWD":/w -w /w -e HOME=/tmp/h python:3.11-slim bash -lc \
-    'mkdir -p /tmp/h; python3 -m pip install -q pyyaml; python3 tests/golden/run_matrix.py destructive-gate'
+$ docker run --rm -u $(id -u):$(id -g) -v "$PWD":/w -w /w -e HOME=/tmp/h python:3.11-slim \
+    bash -lc 'mkdir -p /tmp/h; python3 -m pip install -q --user pyyaml; \
+              python3 tests/golden/run_matrix.py destructive-gate'
                                                         → OK 36 cases, 0 diff   RC=0   （容器）
 ```
+
+容器命令一律带 `-u $(id -u):$(id -g)`：以 root 跑会把 `__pycache__` 以 root 属主写进挂载的仓，
+之后非 root 的本机跑会被那份不可写缓存绊到。
 
 两条命令的 **stdout 逐字节相同**（`SANDBOX hermetic: …` + `OK 36 cases, 0 diff`），
 sha256 见同次提交的交付说明（I4-G）。
@@ -71,9 +75,11 @@ sha256 见同次提交的交付说明（I4-G）。
 
 修法（`tests/golden/run_matrix.py`）：`_sandbox_base()` 显式排除 `/tmp`（`/var/tmp` 优先）+
 `HOME=<TMP>/home` + `TMPDIR=<TMP>/tmp` + `HERMES_*/DG_*/DESTRUCTIVE_GATE_*` 清零 +
-`pin_deployment_pointers()` 把三个根域指针（ROOT_DIR、ROOT_PATTERNS、ROOT_FLAG）指到沙箱空目录
-**并刷新 `_patterns` 缓存**（`rules/patterns.py` 在 import 时就缓存了判据，且各模块是值拷贝，
-只改指针不刷新缓存等于白改）+ 归一化改为 HOME→`<HOME>` 先替、TMP→`<TMP>` 后替。
+显式 `HERMES_OUTPUT_SLUG=golden`（钉住 `_output_slug()` 的第①条解析路径——否则产出区 slug
+靠「沙箱目录名恰好叫 hermes_home」这种巧合成立）+ `pin_deployment_pointers()` 把三个根域指针
+（ROOT_DIR、ROOT_PATTERNS、ROOT_FLAG）指到沙箱空目录**并刷新 `_patterns` 缓存**
+（`rules/patterns.py` 在 import 时就缓存了判据，且各模块是值拷贝，只改指针不刷新缓存等于白改）
++ 归一化改为 HOME→`<HOME>` 先替、TMP→`<TMP>` 后替。
 
 代价（明说）：**部署判据库的逐字文案退出 golden**——`N1` 现在断言仓内 `patterns.yaml` 的文案。
 要人工比对「部署库在位」口径：
@@ -84,8 +90,9 @@ $ GOLDEN_DEPLOYMENT=1 python3 tests/golden/run_matrix.py destructive-gate
 ```
 
 `N1b_net_offenders`（纯函数，清单文件位置由 fixture 的 `HERMES_HOME` 决定）覆盖同一判定逻辑，
-两个口径都不依赖文案。本次重录基线只 splice 了 `N1_foreign_ssh` 一条：重录前把旧基线复制到
-仓库外留档，逐条比对确认其余 35 条逐字未变（`fail=0` 是重录后的结果，不是把 diff 抹平）。
+两个口径都不依赖文案。两次重录基线各只 splice 一条：判据源固定时改了 `N1_foreign_ssh`，
+slug 钉死后改了 `S3_tmp_output`（`产出区/hermes_home/…` → `产出区/golden/…`）。每次重录前都把
+旧基线复制到仓库外留档、逐条比对确认其余条目逐字未变（`fail=0` 是重录后的结果，不是把 diff 抹平）。
 
 ## 4. 用例维护约定
 
@@ -106,10 +113,9 @@ $ GOLDEN_DEPLOYMENT=1 python3 tests/golden/run_matrix.py destructive-gate
 # ① 本机
 $ make golden            → SUMMARY golden packages=9 ran=9 skip_env=0 cases=77 fail=0   RC=0
 $ make ci                → pass=14 fail=0                                              RC=0
-# ② 容器（干净环境，HOME 故意指到 /tmp 制造最坏情况）
-$ docker run --rm -v "$PWD":/w -v <scratch>:/out -w /w -e HOME=/tmp/h python:3.11-slim \
-    bash -lc 'apt-get update -qq >/dev/null; apt-get install -y -qq make >/dev/null; mkdir -p /tmp/h; \
-              python3 -m pip install -q pyyaml >/dev/null; \
+# ② 容器（干净环境，HOME 故意指到 /tmp 制造最坏情况；-u 防 root 写 __pycache__ 进仓）
+$ docker run --rm -u $(id -u):$(id -g) -v "$PWD":/w -v <scratch>:/out -w /w -e HOME=/tmp/h python:3.11-slim \
+    bash -lc 'mkdir -p /tmp/h; python3 -m pip install -q --user pyyaml >/dev/null; \
               python3 tests/golden/run_matrix.py destructive-gate > /out/container.stdout 2>/dev/null'
 $ diff -u <本机 stdout> /out/container.stdout        → 空（逐字节一致）
 ```
