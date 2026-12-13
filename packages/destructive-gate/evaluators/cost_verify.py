@@ -109,6 +109,7 @@ def _cost_unit_price(pol: dict, model_hint: str, cls: str):
     try:
         unit = cl._amount(tk, entry, True)     # peak 档 = 保守（按贵的算）
     except Exception as exc:
+    # reason: 计价失败返回 (None,None,原因)：上层按无法核对处理，偏严
         return None, None, f"计价失败：{type(exc).__name__}"
     if unit is None:
         return None, entry, "该条目无价目档"
@@ -159,63 +160,21 @@ def _cost_render(kind: str, model: str, cls_label: str, marker: str, scale: int,
     return "\n".join(lines)
 
 
-def _cost_gate_check_inner(tool_name: str, args: Any, session_id: str, turn_id: str) -> Optional[dict]:
-    pol = _cost_policy()
-    global _COST_LAST_POL
-    _COST_LAST_POL = pol
-    mode = _cost_mode(pol)
-    if mode == "off":
-        return None
-    if tool_name not in _COST_EXEC_TOOLS:
-        return None
-    text = _cost_cmd_text(tool_name, args)
-    if not text.strip():
-        return None
-    lib = _cost_lib()
-    if lib is None:
-        return None
-    try:
-        profile = lib.current_profile()
-    except Exception:
-        profile = "default"
-    pmode = _cost_profile_mode(pol, profile)
-
-    hit = _cost_hit(text, pol)
-    if hit is None:
-        return None                      # 没信号 ⇒ 不记账（否则台账被无关调用灌满）
-    kind, marker, cls, model_hint = hit
-    if cls == "internal":
-        cls_name = "internal"
-    elif cls == "enterprise_site_license":
-        cls_name = "enterprise_site_license"
-    elif cls == "external_paid":
-        cls_name = "external_paid"
+def _cost_cls_names(cls: str) -> tuple[str, str]:
+    """把归属类别归一成 cls_name + 中文标签（未知一律 unknown）。"""
+    if cls in ("internal", "enterprise_site_license", "external_paid"):
+        cls_name = cls
     else:
         cls_name = "unknown"
     cls_label = {"internal": "内网/自家机时",
                  "enterprise_site_license": "企业版点数·金额不可得",
                  "external_paid": "外网按量计费",
                  "unknown": "归属未知"}[cls_name]
-    target = f"{tool_name}:{_cost_sha(text)}"
+    return cls_name, cls_label
 
-    # 内网 / 企业点数：只记账，永不拦（卡面红线：不得拦内网调用）
-    if cls_name in ("internal", "enterprise_site_license"):
-        _cost_record(lib, mode, "allow", f"cost_{cls_name}", marker, cls_name,
-                     target, session_id, turn_id, profile)
-        return None
 
-    # 只读命令只是「提到」了模型名 ⇒ 记账不拦（防误拦）
-    if _cost_readonly(text, pol):
-        _cost_record(lib, mode, "allow", "cost_readonly_mention", marker, cls_name,
-                     target, session_id, turn_id, profile)
-        return None
-
-    # 单次探测（curl -o /dev/null / -w %{http_code} / /models 列表）⇒ 只记账不拦
-    if _cost_probe(text):
-        _cost_record(lib, mode, "allow", "cost_probe_only", marker, cls_name,
-                     target, session_id, turn_id, profile)
-        return None
-
+def _cost_estimate_all(pol: dict, text: str, model_hint: str, cls_name: str, session_id: str):
+    """规模/单价/已发生/阈值 → 估算。只读纯计算，不记账不拦。"""
     scale, scale_how = _cost_scale(text, pol)
     unit, entry, _note = _cost_unit_price(pol, model_hint, cls_name)
     occurred, occurred_note = _cost_occurred(session_id, pol)
@@ -227,54 +186,73 @@ def _cost_gate_check_inner(tool_name: str, args: Any, session_id: str, turn_id: 
         total = est + (occurred or 0.0)
         if occurred is None:
             total = est                   # 已发生不可得：只用预估，文案写明
+    return scale, scale_how, unit, entry, occurred, occurred_note, threshold, est, total
 
-    # 判定
-    block_reason = ""
+
+def _cost_allow_early(lib, mode: str, text: str, pol: dict, cls_name: str, marker: str,
+                      target: str, session_id: str, turn_id: str, profile: str) -> bool:
+    """「只记账不拦」的三个前置分支。返回 True 表示已放行（已记账）。"""
+    if cls_name in ("internal", "enterprise_site_license"):
+        # 内网 / 企业点数：只记账，永不拦（卡面红线：不得拦内网调用）
+        _cost_record(lib, mode, "allow", f"cost_{cls_name}", marker, cls_name,
+                     target, session_id, turn_id, profile)
+        return True
+    if _cost_readonly(text, pol):
+        # 只读命令只是「提到」了模型名 ⇒ 记账不拦（防误拦）
+        _cost_record(lib, mode, "allow", "cost_readonly_mention", marker, cls_name,
+                     target, session_id, turn_id, profile)
+        return True
+    if _cost_probe(text):
+        # 单次探测（curl -o /dev/null / -w %{http_code} / /models 列表）⇒ 只记账不拦
+        _cost_record(lib, mode, "allow", "cost_probe_only", marker, cls_name,
+                     target, session_id, turn_id, profile)
+        return True
+    return False
+
+
+def _cost_decide(lib, mode: str, pol: dict, unit, scale: float, total, occurred,
+                 threshold: float, marker: str, cls_name: str, target: str,
+                 session_id: str, turn_id: str, profile: str):
+    """阈值/授权判定。返回 (block_reason, auth)；block_reason 为 None 表示已放行。"""
     if unit is None:
         # 未知价目（价目表无条目/模型未识别）：
         #   规模够大（≥ bulk_min_calls）⇒ 无法估算也要拦，要求用户先报成本；
         #   单次/小规模 ⇒ 只记账不拦（30 天回放实测：host/模型名大量只出现在探测脚本里，
         #   单次规模下按 unpriced 拦 = 24/24 全误报，会直接卡死日常探测与配置编辑）。
         # 红线「不得默认估 0」不变：这里不估算、不写 0，只断言「无法估算 + 规模未达拦截门槛」。
-        bulk_min = int(pol.get("bulk_min_calls")
-                       or _COST_DEFAULTS.get("bulk_min_calls", 100))
+        bulk_min = int(pol.get("bulk_min_calls") or _COST_DEFAULTS.get("bulk_min_calls", 100))
         if scale < bulk_min and (occurred is None or occurred <= threshold):
             _cost_record(lib, mode, "allow", "cost_unpriced_single", marker, cls_name,
                          target, session_id, turn_id, profile)
-            return None
-        block_reason = "unpriced"
+            return None, None
         auth = _cost_authz(pol, session_id, profile)
         if auth.get("granted") and auth.get("no_limit"):
             # 用户明说「不设上限 / 不限制」⇒ 无需与阈值或额度比较，可放行（仍记账）
             _cost_record(lib, mode, "allow", "cost_unpriced_authorized_nolimit", marker, cls_name,
                          target, session_id, turn_id, profile)
-            return None
-    elif total is not None and total > threshold:
+            return None, auth
+        return "unpriced", auth
+    if total is not None and total > threshold:
         auth = _cost_authz(pol, session_id, profile)
         if not auth.get("granted"):
-            block_reason = "over_threshold"
-        elif auth.get("ceiling") is not None and total > float(auth["ceiling"]):
-            block_reason = "over_ceiling"
-        elif not auth.get("no_limit") and auth.get("ceiling") is None:
+            return "over_threshold", auth
+        if auth.get("ceiling") is not None and total > float(auth["ceiling"]):
+            return "over_ceiling", auth
+        if not auth.get("no_limit") and auth.get("ceiling") is None:
             # GRANT 但既无额度也无「不设上限」⇒ 只能证明「有授权」，按授权放行
             _cost_record(lib, mode, "allow", "cost_authorized_no_ceiling", marker, cls_name,
                          target, session_id, turn_id, profile)
-            return None
-        else:
-            _cost_record(lib, mode, "allow", "cost_authorized", marker, cls_name,
-                         target, session_id, turn_id, profile)
-            return None
-    else:
-        _cost_record(lib, mode, "allow", "cost_under_threshold", marker, cls_name,
+            return None, auth
+        _cost_record(lib, mode, "allow", "cost_authorized", marker, cls_name,
                      target, session_id, turn_id, profile)
-        return None
+        return None, auth
+    _cost_record(lib, mode, "allow", "cost_under_threshold", marker, cls_name,
+                 target, session_id, turn_id, profile)
+    return None, None
 
-    if pmode != "enforce":
-        _cost_record(lib, mode, "allow", f"{block_reason}:profile_ledger_only", marker, cls_name,
-                     target, session_id, turn_id, profile)
-        return None
 
-    # 熔断：当日拦截次数（只数 block，不数 shadow_block）
+def _cost_cap_line(pol: dict, lib, block_reason: str, marker: str) -> str:
+    """当日拦截上限的提示行（熔断计数不可得只出声，不改判定）。"""
     cap_line = ""
     try:
         n_today = int(lib.daily_block_count(_COST_GATE) or 0)
@@ -286,10 +264,19 @@ def _cost_gate_check_inner(tool_name: str, args: Any, session_id: str, turn_id: 
                 lib.alert(_COST_GATE, _COST_RULE,
                           f"当日拦截已达上限 {n_today}/{limit}；最近一次：{block_reason} / {marker}")
             except Exception:
+            # reason: 发「当日拦截已达上限」告警失败不得连带阻断后续判断：告警是旁路，拦截判定已在上一步完成
                 pass
     except Exception as exc:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         _cost_say(f"[COST-001] 熔断计数不可得：{type(exc).__name__}: {exc}")
+    return cap_line
 
+
+def _cost_block_verdict(lib, mode: str, block_reason: str, marker: str, cls_name: str, target: str,
+                        session_id: str, turn_id: str, profile: str, model_hint: str, cls_label: str,
+                        scale, scale_how, unit, est, occurred, occurred_note, total, threshold,
+                        entry, auth, cap_line: str) -> Optional[dict]:
+    """落台账 + 渲染文案 + shadow 语义。返回 None（shadow/放行）或 block dict。"""
     verdict = "shadow_block" if mode == "shadow" else "block"
     reason_code = block_reason
     if not (auth or {}).get("granted"):
@@ -308,10 +295,62 @@ def _cost_gate_check_inner(tool_name: str, args: Any, session_id: str, turn_id: 
     return {"action": "block", "message": msg}
 
 
+def _cost_gate_check_inner(tool_name: str, args: Any, session_id: str, turn_id: str) -> Optional[dict]:
+    pol = _cost_policy()
+    global _COST_LAST_POL
+    _COST_LAST_POL = pol
+    mode = _cost_mode(pol)
+    if mode == "off":
+        return None
+    if tool_name not in _COST_EXEC_TOOLS:
+        return None
+    text = _cost_cmd_text(tool_name, args)
+    if not text.strip():
+        return None
+    lib = _cost_lib()
+    if lib is None:
+        return None
+    try:
+        profile = lib.current_profile()
+    except Exception:
+    # reason: 取不到 profile 兜底 default 档：不猜别的档位，按默认档计价
+        profile = "default"
+    pmode = _cost_profile_mode(pol, profile)
+
+    hit = _cost_hit(text, pol)
+    if hit is None:
+        return None                      # 没信号 ⇒ 不记账（否则台账被无关调用灌满）
+    kind, marker, cls, model_hint = hit
+    cls_name, cls_label = _cost_cls_names(cls)
+    target = f"{tool_name}:{_cost_sha(text)}"
+
+    if _cost_allow_early(lib, mode, text, pol, cls_name, marker, target, session_id, turn_id, profile):
+        return None
+
+    scale, scale_how, unit, entry, occurred, occurred_note, threshold, est, total = _cost_estimate_all(
+        pol, text, model_hint, cls_name, session_id)
+    block_reason, auth = _cost_decide(lib, mode, pol, unit, scale, total, occurred, threshold,
+                                      marker, cls_name, target, session_id, turn_id, profile)
+    if block_reason is None:
+        return None
+
+    if pmode != "enforce":
+        _cost_record(lib, mode, "allow", f"{block_reason}:profile_ledger_only", marker, cls_name,
+                     target, session_id, turn_id, profile)
+        return None
+
+    cap_line = _cost_cap_line(pol, lib, block_reason, marker)
+    return _cost_block_verdict(lib, mode, block_reason, marker, cls_name, target, session_id, turn_id,
+                               profile, model_hint, cls_label, scale, scale_how, unit, est, occurred,
+                               occurred_note, total, threshold, entry, auth, cap_line)
+
+
+
 def _cost_sha(text: str) -> str:
     try:
         return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:12]
     except Exception:
+    # reason: 哈希算不出返回 '?':占位值与任何真实 sha 都不等，比对必判不一致（偏严）
         return "?"
 
 
@@ -322,6 +361,7 @@ def _cost_record(lib, mode: str, verdict: str, reason: str, marker: str, cls: st
                        reason_code=f"{reason}|{marker[:40]}|{cls}"[:120], target=target,
                        session=session_id, turn=turn_id, profile=profile)
     except Exception as exc:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         _cost_say(f"[COST-001] 台账写入失败：{type(exc).__name__}: {exc}")
 
 
@@ -336,5 +376,6 @@ def cost_gate_check(tool_name: str = "", args: Any = None, **kwargs: Any) -> Opt
         turn_id = str(kwargs.get("turn_id") or kwargs.get("turn") or "")
         return _cost_gate_check_inner(tool_name, args, session_id, turn_id)
     except Exception as exc:
+    # reason: 已知 fail-open（见 KNOWN_LIMITS）：COST-001 规则自身异常时本次放行，避免计价故障误伤用户；已出告警日志，列为待修
         _cost_say(f"[COST-001] 规则自身异常（本次放行，需修）：{type(exc).__name__}: {exc}")
         return None

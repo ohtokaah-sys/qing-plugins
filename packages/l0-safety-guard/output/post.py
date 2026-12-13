@@ -232,6 +232,7 @@ def _write_payload_text(args: dict) -> str:
             try:
                 parts.append(json.dumps(v, ensure_ascii=False, default=str))
             except Exception:  # noqa: BLE001
+            # reason: json.dumps 失败退 str(v)：保证审计文本仍可见，不丢条目
                 parts.append(str(v))
     return "\n".join(p for p in parts if p)
 
@@ -298,6 +299,7 @@ def _call_audit_model(user_msg, response_text):
     try:
         key = _read_audit_key()
     except Exception as exc:
+    # reason: 审计 key 读不到记 _AUDIT_UNAVAILABLE 原因：状态外露，属出声降级
         _AUDIT_UNAVAILABLE["why"] = "%s: %s: %s" % (_key_path_raw, type(exc).__name__, exc)
         logger.error("l0-safety-guard: 🔴 二审模型不可用（%s）—— 高风险操作将被阻断，普通对话放行",
                      _AUDIT_UNAVAILABLE["why"])
@@ -358,6 +360,7 @@ DS回复：{response_text}
             tags.append(f"⚡{rule} 二审模型：{reason}")
         return tags
     except Exception as exc:
+    # reason: 沿用 2026-10-21 二轮审查结论：不再静默 return []，缺 key 时显式标记
         # 2026-10-21 二轮审查修（队列 13f58669）：原来这里静默 return []，只有「读不到 key」
         #   会置不可用，**超时/HTTP 错/非 JSON** 这些同样「本审次没发生」的情况却没置位 ⇒
         #   高风险操作会在审计实际未执行的情况下放行。统一按「审计不可用」处理。

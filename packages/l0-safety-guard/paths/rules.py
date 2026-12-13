@@ -32,8 +32,14 @@ import subprocess as _sp
 import threading
 import time as _time
 
-import requests
-import yaml
+try:
+    import requests  # optional
+except ImportError:  # pragma: no cover - 干净环境分支
+    requests = None
+try:
+    import yaml  # optional: 零第三方依赖环境下由各调用点降级（patterns 走 fail-closed）
+except ImportError:  # pragma: no cover - 干净环境分支
+    yaml = None
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +94,7 @@ def _load_l0_hosts() -> dict:
         logger.error("l0-safety-guard: 找不到 %s → 无主机被放行（fail-closed）", _L0_HOSTS_FILE)
         return empty
     except Exception as exc:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.error("l0-safety-guard: 读取 %s 失败(%s) → 无主机被放行（fail-closed）", _L0_HOSTS_FILE, exc)
         return empty
     if not isinstance(data, dict):
@@ -119,6 +126,7 @@ def _load_extra_hosts() -> set:
         with open(_L0_HOSTS_FILE, "r", encoding="utf-8") as fh:
             data = yaml.safe_load(fh) or {}
     except Exception:  # noqa: BLE001
+    # reason: NAS 路径规则读不到返回空集：内置判据仍在，附加规则缺失不影响拦截主链
         return set()
     if not isinstance(data, dict):
         return set()

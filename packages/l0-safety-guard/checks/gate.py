@@ -12,7 +12,10 @@ import json
 import os
 import re
 
-import yaml
+try:
+    import yaml  # optional: 零第三方依赖环境下由各调用点降级（patterns 走 fail-closed）
+except ImportError:  # pragma: no cover - 干净环境分支
+    yaml = None
 
 from ..paths.nas import _DELEG_MAP, _DELEG_PREFIX, _OUTPUT_DIR
 from ..paths.rules import _path_within, logger
@@ -168,6 +171,7 @@ def _inject_quote_reminder(**kwargs):
     try:
         _save_subagent_result_if_match(user_msg, session_id)
     except Exception as _e:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("l0-safety-guard: 子Agent产出落盘失败（不影响回复）: %s", _e)
     
     if not user_msg:
@@ -224,6 +228,7 @@ def _post_tool_call(tool_name: str, args: dict, result, **kwargs):
         # 惰性清理：超过 72h 的 pending 条目
         _deleg_map_cleanup(72)
     except Exception:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.debug("l0-safety-guard: _post_tool_call error", exc_info=True)
     return None
 
@@ -271,6 +276,7 @@ def _load_nas_gate_rules():
         _nas_gate_cache.update({"mtime": m, "rules": rules, "bad": False})
         return rules
     except Exception as e:
+    # reason: NAS 规则读失败把缓存标 bad=True：下次强制重读，不沿用坏缓存
         _nas_gate_cache.update({"mtime": m, "rules": None, "bad": True})
         logger.error("l0-safety-guard: nas_gate 规则加载失败（⇒ 内置兜底）: %s", e)
         return None
@@ -356,6 +362,7 @@ def _nas_gate_check(tool_name: str, args: dict):
                     "head": blob[:300],
                 }, ensure_ascii=False) + "\n")
         except Exception as e:
+        # reason: 仅记录日志，不改变后续流程（旁路降级）
             logger.debug("l0-safety-guard: nas_gate 落痕失败: %s", e)
     if mode != "block":
         logger.warning("l0-safety-guard: [warn] NAS 闸门命中（未拦）tool=%s frags=%s sigs=%s",

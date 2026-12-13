@@ -17,7 +17,8 @@ from ..shell.tokens import (
     _strip_prefix,
     _unparsed_delete_prefix_segments,
 )
-from .s2d import _S2D_PENDING, _ledger_closed, _s2d_exempt, _s2d_prefetch_exempt
+from . import s2d as _s2d
+from .s2d import _ledger_closed, _s2d_exempt, _s2d_prefetch_exempt
 from .store import _c2_confirm_scope, _c2_detect_text, _glob_children, _is_s2d_store_related, _live_s2d_backs_under
 
 # ---- 以下为自 __init__.py 逐字节搬移的原文（不含任何改写）----
@@ -72,7 +73,7 @@ _REDIR_TOK_RE = re.compile(r"^\d*(?:>>?|<<?)\S*$")                     # 纯重�
 def _has_live_s2d_backup() -> bool:
     """台账里是否还有「未结案 + 备份文件仍存在」的记录。"""
     try:
-        with open(_S2D_PENDING, encoding="utf-8") as f:
+        with open(_s2d._S2D_PENDING, encoding="utf-8") as f:
             pending = json.load(f)
     except FileNotFoundError:
         return False        # 根本没有台账 ⇒ 没有活备份要护，放行不是 fail-open
@@ -80,7 +81,7 @@ def _has_live_s2d_backup() -> bool:
         # 台账存在但读不了/半截写坏 ⇒ 按最坏解释：可能有活备份 ⇒ 让兜底照拦
         #   （2026-11-12 终版双模型自审 hn_ds：静默 False 会让兜底整体失效）
         logger.warning("destructive-gate: s2d ledger unreadable (%s), unparsed-prefix guard fails closed",
-                       _S2D_PENDING)
+                       _s2d._S2D_PENDING)
         return True
     if not isinstance(pending, dict):
         logger.warning("destructive-gate: s2d ledger malformed, unparsed-prefix guard fails closed")
@@ -140,7 +141,7 @@ def _dirwide_s2d_block(scan_text: str, exec_text: str = "", _info: Optional[dict
         if not cands:
             return None
         try:
-            with open(_S2D_PENDING, encoding="utf-8") as f:
+            with open(_s2d._S2D_PENDING, encoding="utf-8") as f:
                 pending = json.load(f)
         except FileNotFoundError:
             return None          # 没有台账 = 没有未结案回退点
@@ -149,7 +150,7 @@ def _dirwide_s2d_block(scan_text: str, exec_text: str = "", _info: Optional[dict
             # 目录级删除会连带销毁已记不起来的活备份）
             return (f"🚫 破坏性操作门禁 · §2D 台账不可读\n\n"
                     f"规则号：目录级删除保护（fail-closed）\n"
-                    f"台账 {_S2D_PENDING} 解析失败：{type(_exc).__name__}: {_exc}\n"
+                    f"台账 {_s2d._S2D_PENDING} 解析失败：{type(_exc).__name__}: {_exc}\n"
                     "处置：先修台账（或确认无未结案回退点后重建），再执行目录级删除。")
         if not isinstance(pending, dict):
             return ("🚫 破坏性操作门禁 · §2D 台账结构异常（应为 dict）—— 拒绝目录级删除，先修台账。")
@@ -304,6 +305,7 @@ def _dirwide_s2d_block(scan_text: str, exec_text: str = "", _info: Optional[dict
                     )
         return None
     except Exception:  # noqa: BLE001 —— 见 docstring：内部异常 → 放行
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("destructive-gate: dirwide-s2d guard internal error, fail-open", exc_info=True)
         return None
 
@@ -341,6 +343,7 @@ def _relocate_s2d_block(scan_text: str, exec_text: str = "", _info: Optional[dic
                 f"原始命令（截断 300 字）：\n{scan_text[:300]}"
             )
     except Exception:  # noqa: BLE001 —— 见上方注释：内部异常 → 放行
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("destructive-gate: unparsed-prefix guard internal error, fail-open", exc_info=True)
     try:
         if not _MV_RM_CMD_RE.search(scan_text):
@@ -349,7 +352,7 @@ def _relocate_s2d_block(scan_text: str, exec_text: str = "", _info: Optional[dic
         if not names:
             return None
         try:
-            with open(_S2D_PENDING, encoding="utf-8") as f:
+            with open(_s2d._S2D_PENDING, encoding="utf-8") as f:
                 pending = json.load(f)
         except (OSError, ValueError):
             return None
@@ -376,5 +379,6 @@ def _relocate_s2d_block(scan_text: str, exec_text: str = "", _info: Optional[dic
             )
         return None
     except Exception:  # noqa: BLE001 —— 见 docstring：内部异常 → 放行
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("destructive-gate: relocate-s2d guard internal error, fail-open", exc_info=True)
         return None

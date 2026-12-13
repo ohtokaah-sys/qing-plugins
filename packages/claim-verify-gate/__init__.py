@@ -29,6 +29,7 @@ def _scan(text: str) -> list | None:
             return data.get("violations", [])
         return None
     except Exception as e:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning(f"claim-verify-gate: scan failed — {e}")
         return None
 

@@ -248,6 +248,7 @@ def _locate_in_script_bodies(text: str, needle: str):
             try:
                 _tg = _scan_write_targets(line)
             except Exception as e:
+            # reason: 沿用 2026-11-28 tri10 审查结论：写目标提取失败不再静默 []，改记 unknown 让判据变严
                 # 2026-11-28 审查（tri10）：原为静默 [] —— 提取失败等于「这行没有写目标」，
                 # 会让带写操作的脚本行漏拦且无日志。保持语义不变，但必须出声（另案 ALT-20261128-08 再判是否改 fail-closed）。
                 # 注意：不打印 line 内容本身（那是被审脚本正文，进日志等于外泄 + 可被换行注入），只记长度与位置。

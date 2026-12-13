@@ -113,6 +113,7 @@ def _extra_script_bodies(text: str) -> str:
         if body:
             chunks.append(body)
     except Exception:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("destructive-gate: GW-002 补扫读脚本正文失败", exc_info=True)
     # 2026-11-12（D10）：正文来源统一收在 _at_script_bodies（`-f` 与 `<` 两种形态）
     chunks.extend(_at_script_bodies(text))
@@ -183,6 +184,7 @@ def _restart_intent(tool_name: str, args: Any, scan_text: str) -> Optional[str]:
                 if not _flag_removal(scan_text):
                     return '重启 hermes 网关（restart-flag 写入 · 写目标解析）'
     except Exception as e:  # noqa: BLE001
+    # reason: 沿用 2026-11-12 D9 结论：解析器内部异常不再静默 pass，改为降级文案，规则仍触发
         # 2026-11-12（t_7a2279ef / D9）：原来静默 pass ⇒ 写目标解析器内部异常时本规则
         # **静默失效**（flag 写入既不拦也不留痕，日志里一个字都没有；探针注入异常即可让
         # restart-flag 写入直接过闸）。改为出声 + fail-closed：判不出来就当有意图，走软确认
@@ -207,5 +209,6 @@ def _restart_intent(tool_name: str, args: Any, scan_text: str) -> Optional[str]:
                     if str(wp).rstrip('/').endswith(_FLAG_TOKEN):
                         return '重启 hermes 网关（restart-flag 写入 · 脚本正文写目标）'
             except Exception:  # noqa: BLE001
+            # reason: 仅记录日志，不改变后续流程（旁路降级）
                 logger.warning("destructive-gate: GW-002 脚本正文写目标解析失败", exc_info=True)
     return None

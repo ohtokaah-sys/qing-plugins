@@ -1,0 +1,19 @@
+[
+ {
+  "fn": "_is_system_msg",
+  "id": "ID1_marked",
+  "out": false
+ },
+ {
+  "fn": "_task_anchor",
+  "id": "ID2_anchor",
+  "out": {
+   "__exception__": "AttributeError: 'str' object has no attribute 'get'"
+  }
+ },
+ {
+  "fn": "_is_system_msg",
+  "id": "ID3_plain",
+  "out": false
+ }
+]

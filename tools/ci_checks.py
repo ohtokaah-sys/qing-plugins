@@ -28,9 +28,11 @@ HOOKS = ("pre_llm_call", "pre_tool_call", "post_tool_call",
          "transform_llm_output", "transform_tool_result")
 
 fails = []
+runs = []
 
 
 def check(name, fn):
+    runs.append(name)
     try:
         detail = fn()
         print(f"PASS {name}" + (f" | {detail}" if detail else ""))
@@ -83,6 +85,42 @@ def repo_clean():
     return line[0]
 
 
+def repo_hygiene():
+    """仓内卫生：符号链接不许指向仓外、不许悬空；不许有 .v1/.bak/.orig 之类备份物入库。
+
+    两类都真实发生过：patterns.yaml 曾是 mode=120000 的绝对软链指向 /etc/hermes/...（外部
+    clone 得到悬空链接）；packages/destructive-gate/__init__.py.v1 曾入库三个月。
+    """
+    import re as _re
+    bad = []
+    for root, dirs, files in os.walk(ROOT):
+        dirs[:] = [d for d in dirs if d not in (".git", "__pycache__")]
+        for name in files + dirs:
+            full = os.path.join(root, name)
+            if os.path.islink(full):
+                target = os.readlink(full)
+                rel = os.path.relpath(full, ROOT)
+                if os.path.isabs(target):
+                    bad.append(f"绝对软链 {rel} -> {target}")
+                elif not os.path.exists(full):
+                    bad.append(f"悬空软链 {rel} -> {target}")
+    tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.split("\n")
+    for path in tracked:
+        if _re.search(r"(\.v\d+|\.orig|\.bak|~)$", path):
+            bad.append(f"备份物入库 {path}")
+    assert not bad, "; ".join(bad[:5])
+    return f"软链/备份物 0 违规（{len(tracked)} 个跟踪文件）"
+
+
+def _run(script):
+    """跑同仓脚本，最后一行回显作为检查结果，rc!=0 即 AssertionError。"""
+    r = subprocess.run([sys.executable, script], cwd=ROOT, capture_output=True, text=True)
+    out = (r.stdout or r.stderr).strip()
+    tail = out.splitlines()[-1] if out else ""
+    assert r.returncode == 0, script + " rc=%d: " % r.returncode + tail
+    return tail
+
+
 def scanner_alive():
     """植入一个假密钥，扫描器必须命中——保证规则不是空转。"""
     sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -106,6 +144,9 @@ check("hooks", hooks_declared)
 check("repo_clean", repo_clean)
 check("scanner_alive", scanner_alive)
 check("declarations", declarations)
+check("repo_hygiene", repo_hygiene)
+check("except_reason", lambda: _run("tools/check_except_reason.py"))
+check("declaration_consistency", lambda: _run("tools/check_declaration_consistency.py"))
 
-print(f"SUMMARY pass={6 - len(fails)} fail={len(fails)}")
+print(f"SUMMARY pass={len(runs) - len(fails)} fail={len(fails)} of {len(runs)} checks")
 sys.exit(1 if fails else 0)

@@ -1,0 +1,10 @@
+{
+ "id": "CG1_write_prompt",
+ "fn": "should_advise",
+ "args": [
+  "create",
+  {
+   "prompt": "每天把结果写入 report.md"
+  }
+ ]
+}
