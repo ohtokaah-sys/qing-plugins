@@ -27,7 +27,7 @@ from .store import _c2_confirm_scope, _c2_detect_text, _glob_children, _is_s2d_s
 # 背景（实测事故 2026-10-20 11:37）：交付包整理时为了让 bundle 干净，
 #   `mv bundle/*.bak.s2d-* <包根>/_backup/` 把 §2D 刚建好的**活回退点**一起搬走。
 #   后果链：verify 判「备份缺失」拒结案 → s2d-autoverify SKIP → reconcile 判
-#   🔴 S2D-RECONCILE-DANGER（s2d-audit 每 30 分钟推微信）→ at 到点 `cp -a` 变空操作
+#   🔴 S2D-RECONCILE-DANGER（s2d-audit 每 30 分钟推IM 通道）→ at 到点 `cp -a` 变空操作
 #   ⇒ **回退网静默消失**，且目标内容早已改完（真要回退时无料可退）。
 #   事后检测已有（audit/reconcile/autoverify）；本条按「事前阻断 > 事后检测」补在最前。
 # 口径（窄）：只拦「mv/rm 的操作对象**恰好是尚未结案**记录里的那个 backup 文件」。
