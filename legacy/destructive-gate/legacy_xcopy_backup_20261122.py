@@ -294,10 +294,12 @@ def main():
     judge_ok = bool(judge) and os.path.isfile(judge)
     os.environ.pop("HERMES_DG_XCOPY_ROOTS", None)
     act, msg = scan(m, f"rm -rf {f_bakts}")
-    judge_verdict("N5 同目录 .bak.s2d-<ts>→放行", act, msg, judge_ok, judge)
+    # 2026-12-14：归因判据 s2d_gate.py 属私有部署、公开仓不含 ⇒ 该结论外部无法复现。
+    # 一律 SKIP（含作者机），保证本地/容器/CI 三处 skip 数一致（原先本机 PASS、干净环境 SKIP）。
+    skip("N5 同目录 .bak.s2d-<ts>→放行", f"act={act} 归因判据属私有部署（公开仓不含）⇒ 本环境不可判定 {_mask(msg)!r}")
 
     act, msg = scan(m, f"rm -rf {f_bakplain}")
-    judge_verdict("N5b 同目录 .bak(mtime)→放行", act, msg, judge_ok, judge)
+    skip("N5b 同目录 .bak(mtime)→放行", f"act={act} 归因判据属私有部署（公开仓不含）⇒ 本环境不可判定 {_mask(msg)!r}")
 
     act, msg = scan(m, f"rm -rf {f_artifact}")
     rec("N5c 目标是备份产物→放行", act == "pass", f"act={act} msg={msg[:90]!r}")
