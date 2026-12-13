@@ -11,7 +11,9 @@ README 只链接生成结果。
 
 两个口径：
     本机 HOME  = 继承环境里的 $HOME（已部署的 ~/.hermes）
-    空白 HOME  = 每次新建的 mktemp 空目录（无任何预置状态）
+    空白 HOME  = 新建的 mktemp 空目录，并清掉 HERMES_*/DG_* 部署指针（=干净 runner 口径）
+
+引用方以 `--check` 为准：本文件随每次 `make baseline` 更新，数字一律由命令产出。
 """
 from __future__ import annotations
 
@@ -32,6 +34,13 @@ TIMEOUT = 900
 RE_LEGACY = re.compile(r"^SUMMARY pass=(\d+) fail=(\d+) skip=(\d+)\s*$")
 RE_CONTRACTS = re.compile(r"^SUMMARY pkg_contracts pass=(\d+) fail=(\d+) of (\d+)\s*$")
 RE_PKGTESTS = re.compile(r"^SUMMARY pkg_tests pass=(\d+) fail=(\d+) of (\d+) packages\s*$")
+RE_CASES = re.compile(r"^SUMMARY cases pass=(\d+) fail=(\d+) skip=(\d+) of (\d+)\s*$")
+
+# 空白口径必须连「部署指针」一起清掉：只要 HERMES_HOME 还在，夹具就会绕过 $HOME 去读
+# 作者本机的 ~/.hermes（C01 实测：只换 HOME 不换 HERMES_HOME 时 s2d_gate.py 仍被找到，
+# 所谓空白行其实是假空白）。清掉这些变量后，空白口径才等于干净 runner。
+CLEAN_ENV_DROP = ("HERMES_HOME", "HERMES_FULL_HANDOFF_STATE_DIR", "HERMES_DG_XCOPY_ROOTS",
+                  "HERMES_DG_XCOPY_AUTOROOTS", "DG_EXT_ROOT", "DG_AUTO_ROOT")
 
 
 def _git(*args: str) -> str:
@@ -51,7 +60,9 @@ def run_make_test(blank_home: bool) -> dict:
     if blank_home:
         tmp_home = tempfile.mkdtemp(prefix="baseline-home-")
         env["HOME"] = tmp_home
-        mode, home_desc = "空白 HOME（mktemp -d，无预置）", tmp_home
+        dropped = [k for k in CLEAN_ENV_DROP if env.pop(k, None) is not None]
+        mode = "空白 HOME（mktemp -d + 清空部署指针）"
+        home_desc = tmp_home + (f"；已清 {','.join(dropped)}" if dropped else "；无部署指针")
     else:
         mode, home_desc = "本机 HOME（继承 $HOME）", os.environ.get("HOME", "?")
     t0 = time.time()
@@ -64,7 +75,7 @@ def run_make_test(blank_home: bool) -> dict:
     out = (r.stdout or "") + (r.stderr or "")
     res = {"mode": mode, "home": home_desc, "rc": r.returncode,
            "sec": round(time.time() - t0, 1), "raw": out, "legacy": None,
-           "contracts": None, "pkgtests": None,
+           "contracts": None, "pkgtests": None, "cases": None,
            "fails": [l for l in out.splitlines() if l.startswith("FAIL ")]}
     for line in out.splitlines():
         m = RE_LEGACY.match(line)
@@ -78,6 +89,10 @@ def run_make_test(blank_home: bool) -> dict:
         m = RE_PKGTESTS.match(line)
         if m:
             res["pkgtests"] = tuple(int(x) for x in m.groups())
+            continue
+        m = RE_CASES.match(line)
+        if m:
+            res["cases"] = tuple(int(x) for x in m.groups())
     return res
 
 
@@ -85,34 +100,22 @@ def _cell(value, fmt: str) -> str:
     return fmt.format(*value) if value else "—（缺 SUMMARY 行）"
 
 
-# 外部观测登记：不是本机能复现的数字，但必须如实出现在基线文件里、并明确「不作门禁」。
-# 只允许登记「已定位不了的差异」，且必须在 KNOWN_LIMITS 有对应条目；--check 不校验这些行。
-EXTERNAL_OBSERVATIONS = [
-    {
-        "env": "空白 HOME · 外部观测（DSH 环境）",
-        "numbers": "`pass=8 fail=1 skip=0`",
-        "detail": "`legacy_xcopy_backup_20261122.py` 的 `N5 同目录 .bak.s2d-<ts>→放行` / "
-                  "`N5b 同目录 .bak(mtime)→放行` 被判 `act=block`（门禁理由「无最近备份」）",
-        "rc": "**2**",
-        "repro": "`D=$(mktemp -d) && git archive HEAD | tar -x -C \"$D\" && cd \"$D\" && HOME=$(mktemp -d) make test`",
-        "note": "该行**不作门禁**：同一提交在本机观测为 fail=0、外部为 fail=1，差异未定位，见 "
-                "`KNOWN_LIMITS.md` KL-11",
-    },
-]
+# 外部观测登记：只登记「已定位不了的差异」。2026-12-13 起为空——原先登记的 DSH 口径差异
+# （legacy N5/N5b 判 block）已定位（归因判据脚本不在仓库里 + 干净环境 fail-closed）并改成
+# 用例级 SKIP 计入 SUMMARY，处置见本文「历史差异（已关闭）」与 KNOWN_LIMITS KL-11。
+EXTERNAL_OBSERVATIONS: list[dict] = []
 
 
-def render(runs: list[dict]) -> str:
-    sha = _git("rev-parse", "--short", "HEAD")
-    full = _git("rev-parse", "HEAD")
-    dirty = "有未提交改动" if _git("status", "--porcelain") else "干净"
-    stamp = time.strftime("%Y-%m-%d %H:%M:%S %Z")
-
-    lines = [
+def _render_header(sha: str, full: str, dirty: str, stamp: str) -> list[str]:
+    return [
         "# 测试基线（自动生成，勿手改）",
         "",
-        "> 由 `make baseline`（`tools/gen_baseline.py`）生成：分别在本机 HOME 与空白 HOME 下跑一次",
-        "> `make test`，数字直接取自 SUMMARY 行。README 只链接本文件，不再手写 pass/fail/RC。",
-        "> `make ci` 会跑 `gen_baseline.py --check` 重算并比对下表，对不上就红。",
+        "> **本文件随每次 `make baseline` 更新；引用方以 `--check` 为准**（`make ci` 会跑",
+        "> `python3 tools/gen_baseline.py --check`，数字与实测对不上即红）。",
+        ">",
+        "> 由 `make baseline`（`tools/gen_baseline.py`）生成：分别在本机 HOME 与空白 HOME（清空",
+        "> `HERMES_*`/`DG_*` 部署指针的干净口径）下跑一次 `make test`，数字直接取自 SUMMARY 行。",
+        "> README 只链接本文件，不再手写 pass/fail/RC。",
         "",
         f"- 生成时间：{stamp}",
         f"- 生成时 HEAD：`{sha}`（`{full}`），工作树：{dirty}",
@@ -122,45 +125,106 @@ def render(runs: list[dict]) -> str:
         "| 环境 | legacy 回归 | 包级契约 | 包冒烟 | `make test` RC | 耗时 |",
         "|:--|:--|:--|:--|:--|:--|",
     ]
+
+
+def _render_table_row(r: dict) -> str:
+    return (
+        f"| {r['mode']} | `{_cell(r['legacy'], 'pass={0} fail={1} skip={2}')}` "
+        f"| `{_cell(r['contracts'], 'pass={0} fail={1} of {2}')}` "
+        f"| `{_cell(r['pkgtests'], 'pass={0} fail={1} of {2} packages')}` "
+        f"| **{r['rc']}** | {r['sec']}s |"
+    )
+
+
+def _render_case_lines(runs: list[dict]) -> list[str]:
+    lines = ["", "**用例级计数（SKIP 单列，不折算成 PASS）**：", ""]
     for r in runs:
-        lines.append(
-            f"| {r['mode']} | `{_cell(r['legacy'], 'pass={0} fail={1} skip={2}')}` "
-            f"| `{_cell(r['contracts'], 'pass={0} fail={1} of {2}')}` "
-            f"| `{_cell(r['pkgtests'], 'pass={0} fail={1} of {2} packages')}` "
-            f"| **{r['rc']}** | {r['sec']}s |"
-        )
-    for obs in EXTERNAL_OBSERVATIONS:
-        lines.append(f"| {obs['env']} | {obs['numbers']} | —（外部未报） | —（外部未报） | {obs['rc']} | — |")
-    lines += [
+        lines.append(f"- {r['mode']}：`{_cell(r['cases'], 'pass={0} fail={1} skip={2} of {3}')}`")
+    return lines
+
+
+def _render_gate_lines() -> list[str]:
+    return [
         "",
-        "**门禁口径**：`--check` 只强制 **本机 HOME** 那一行；空白 HOME 的两行（本机观测 / 外部观测）都如实"
-        "写进本文件，但**不参与 fail**——同一提交在不同环境结论不同时，不该让门禁被未定位的差异卡死。"
-        "差异本身记在 `KNOWN_LIMITS.md` KL-11，定位清楚后再收紧。",
+        "**门禁口径**：`--check` 同时强制 **本机 HOME** 与 **空白 HOME** 两行（pass/fail/skip 与 RC 都要一致）。"
+        "空白口径已清掉 `HERMES_*`/`DG_*` 部署指针，等价于干净 runner；两行都绿才算绿。"
+        "用例级 SKIP（例如宿主机归因判据脚本 `[内部] $HERMES_HOME/scripts/s2d_gate.py` 不存在——不在本仓库，"
+        "故这里不写仓内相对路径，只标 `[内部]` 前缀；检查器按「仓外引用」跳过它，不会误判成仓内文件）"
+        "单列在上一节并进 `SUMMARY cases`，不折算成 PASS，也不触发红。",
+        "",
+        "**GitHub Actions（ubuntu-latest + py3.11）口径**：runner 上没有作者本机的 `[内部] ~/.hermes` 部署，"
+        "所以「本机 HOME」行在 runner 上等价于「空白 HOME」行，脚本级数字与上表空白行一致（9/0/0、rc=0）。"
+        "runner 需要 **PyYAML**（`l0-safety-guard` 的规则文件是 YAML）：缺它时 `checks/gate.py` 不报错而是"
+        "静默回落内置兜底规则，`legacy_nas_gate` 里走规则文件路径的 ①②③ 会因此「不命中」——这不是实现回归，"
+        "故 `ci.yml` 的 `full` job 显式 `pip install pyyaml`；万一环境还是缺 PyYAML，那 3 条按用例级 SKIP 计"
+        "（`SKIP-DETAIL` 写明「环境缺 PyYAML」），不伪装成断言失败。",
         "",
     ]
-    for obs in EXTERNAL_OBSERVATIONS:
-        lines += [f"- 外部观测复现命令：{obs['repro']}",
-                  f"- 外部观测失败项：{obs['detail']}",
-                  f"- {obs['note']}", ""]
 
+
+def _render_history_lines() -> list[str]:
+    return [
+        "## 历史差异（已关闭）",
+        "",
+        "2026-12-13 外部复核（干净 runner 口径）曾观测到 `legacy_xcopy_backup_20261122.py` 的",
+        "`N5 同目录 .bak.s2d-<ts>→放行` / `N5b 同目录 .bak(mtime)→放行` 判 `act=block`、`make test` RC=2。",
+        "根因已定位：这两条的放行依赖宿主机 `[内部] $HERMES_HOME/scripts/s2d_gate.py`（§2D 归因判据，不在本仓库），",
+        "干净环境里该脚本不存在、门禁按 fail-closed 拦——不是实现坏了，是那个环境判不了这两条。",
+        "现在判据脚本缺失时这两条**显式 SKIP**（`SKIP-DETAIL` 行 + `SUMMARY cases ... skip=N`），",
+        "`make ci` 在 `env -i`（无 `HERMES_HOME`）下实测 RC=0；原登记的外部观测行随之撤销。",
+        "",
+        "处置记录见 `KNOWN_LIMITS.md` KL-11。",
+        "",
+    ]
+
+
+def _render_failure_lines(runs: list[dict]) -> list[str]:
     any_fail = [r for r in runs if r["fails"]]
-    if any_fail:
-        lines += ["## 失败明细（原文行）", ""]
-        for r in any_fail:
-            lines.append(f"**{r['mode']}**（RC={r['rc']}）：")
-            lines += ["", "```"]
-            lines += r["fails"][:5]
-            lines += ["```", ""]
-    else:
-        lines += ["## 失败明细", "", "两个口径均无 `FAIL ` 行。", ""]
+    if not any_fail:
+        return ["## 失败明细", "", "两个口径均无 `FAIL ` 行。", ""]
+    lines = ["## 失败明细（原文行）", ""]
+    for r in any_fail:
+        lines.append(f"**{r['mode']}**（RC={r['rc']}）：")
+        lines += ["", "```"]
+        lines += r["fails"][:5]
+        lines += ["```", ""]
+    return lines
 
-    lines += ["## 两口径不一致时怎么办", "",
-              "不一致 = 夹具读了某个口径下不存在的东西（状态/路径/权限），按**差的那个口径**对外声明，",
-              "并在 `KNOWN_LIMITS.md` 建/更新条目；不要改断言凑绿，也不要手改本文件。", ""]
-    lines += ["## 原始 SUMMARY（可核对）", ""]
+
+def _render_footer_lines() -> list[str]:
+    return ["## 两口径不一致时怎么办", "",
+            "不一致 = 夹具读了某个口径下不存在的东西（状态/路径/权限），按**差的那个口径**对外声明，",
+            "并在 `KNOWN_LIMITS.md` 建/更新条目；不要改断言凑绿，也不要手改本文件。", ""]
+
+
+def _render_raw_summary_lines(runs: list[dict]) -> list[str]:
+    lines = ["## 原始 SUMMARY（可核对）", ""]
     for r in runs:
-        sums = [l for l in r["raw"].splitlines() if l.startswith("SUMMARY")]
+        sums = [l for l in r["raw"].splitlines()
+                if l.startswith(("SUMMARY", "CASES", "SKIP-DETAIL", "TOTAL"))]
         lines += [f"**{r['mode']}** rc={r['rc']}", "", "```"] + (sums or ["（没有 SUMMARY 行）"]) + ["```", ""]
+    return lines
+
+
+def render(runs: list[dict]) -> str:
+    sha = _git("rev-parse", "--short", "HEAD")
+    full = _git("rev-parse", "HEAD")
+    dirty = "干净" if not [
+        l for l in _git("status", "--porcelain").splitlines()
+        if l.strip() and OUT.name not in l and str(OUT.relative_to(ROOT)) not in l
+    ] else "有未提交改动（本文件除外）"
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S %Z")
+
+    lines = _render_header(sha, full, dirty, stamp)
+    lines += [_render_table_row(r) for r in runs]
+    lines += [f"| {obs['env']} | {obs['numbers']} | —（外部未报） | —（外部未报） | {obs['rc']} | — |"
+              for obs in EXTERNAL_OBSERVATIONS]
+    lines += _render_case_lines(runs)
+    lines += _render_gate_lines()
+    lines += _render_history_lines()
+    lines += _render_failure_lines(runs)
+    lines += _render_footer_lines()
+    lines += _render_raw_summary_lines(runs)
     return "\n".join(lines)
 
 
@@ -186,29 +250,41 @@ def main() -> int:
         if not OUT.exists():
             print(f"[baseline] 缺 {OUT.relative_to(ROOT)} —— 先跑 make baseline")
             return 1
-        # 只强制本机 HOME 行。空白 HOME 两行（本机观测 / 外部观测）是信息行：
-        # 同一提交在不同环境结论不同时不卡门禁，差异登记在 KNOWN_LIMITS KL-11。
-        want = row_numbers(OUT.read_text(encoding="utf-8"), "本机 HOME")
-        got = row_numbers(md, "本机 HOME")
-        if want is None:
-            print("[baseline] 已提交基线里找不到「本机 HOME」行 —— 文件被改坏，跑 make baseline 重生成")
-            return 1
-        if want != got:
-            print("[baseline] 本机 HOME 行数字漂移：已提交文件 ≠ 实测")
-            print("  文件：", want)
-            print("  实测：", got)
+        # 两个口径都强制：空白口径已清掉部署指针（≈干净 runner），两行都绿才叫绿。
+        # 用例级 SKIP 只进 SUMMARY cases（信息），不参与此处的 pass/fail 比对。
+        text = OUT.read_text(encoding="utf-8")
+        drift = False
+        for key in ("本机 HOME", "空白 HOME"):
+            want = row_numbers(text, key)
+            got = row_numbers(md, key)
+            if want is None:
+                print(f"[baseline] 已提交基线里找不到「{key}」行 —— 文件被改坏，跑 make baseline 重生成")
+                return 1
+            if want != got:
+                print(f"[baseline] 「{key}」行数字漂移：已提交文件 ≠ 实测")
+                print("  文件：", want)
+                print("  实测：", got)
+                drift = True
+            else:
+                print(f"[baseline] OK 「{key}」行一致（{want}）")
+        if drift:
             print("  ⇒ 跑 `make baseline` 重新生成并提交（不要手改）")
             for r in runs:
                 print(f"  {r['mode']}: rc={r['rc']} legacy={r['legacy']} "
-                      f"contracts={r['contracts']} pkg={r['pkgtests']}")
+                      f"contracts={r['contracts']} pkg={r['pkgtests']} cases={r['cases']}")
             return 1
-        blank_file = row_numbers(OUT.read_text(encoding="utf-8"), "空白 HOME")
-        blank_now = row_numbers(md, "空白 HOME")
-        print(f"[baseline] OK 本机 HOME 行一致（{want}）")
-        print(f"[baseline] 空白 HOME 为信息行（不参与 fail）：文件={blank_file} 本次实测={blank_now}"
-              f"；差异见 KNOWN_LIMITS KL-11")
         return 0
 
+    # 生成器自查：不允许出现「反引号包裹的本机路径」（`/…` 或 `~/…`）。这类引用在干净 HOME 下
+    # 会被 tools/check_declaration_consistency.py 判成「引用了仓库里没有的文件」——本仓真出现过
+    # 一次（TEST_BASELINE.md 里 `~/.hermes/scripts/s2d_gate.py`），干净 HOME 的 make ci 因此红。
+    # 宿主机路径一律写成 `[内部] …`（首字符不是 / 或 ~，检查器按外部引用跳过）。
+    host_refs = [m for m in re.findall(r"`([^`\n]+)`", md) if m[:1] in "/~"]
+    if host_refs:
+        for h in host_refs:
+            print(f"[baseline] ERROR 生成了指向本机路径的反引号引用：`{h}`")
+        print("[baseline] ⇒ 宿主机路径请写成 `[内部] …`，或改成仓内相对路径")
+        return 2
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(md, encoding="utf-8")
     for r in runs:

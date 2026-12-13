@@ -1,6 +1,6 @@
 # 加载链实测（loader 语义）：顶层 .py 会被预执行，子包不会
 
-日期：2026-12-10　执行人：小D　环境：host-a，真实插件加载器（`[内部]` 私有部署路径 ~/.hermes/plugins/plugin_loader.py，未公开）
+日期：2026-12-10　执行人：小D　环境：<生产主机>，真实插件加载器（`[内部]` 私有部署路径 ~/.hermes/plugins/plugin_loader.py，未公开）
 
 ## 结论
 
@@ -9,7 +9,7 @@
 3. 两种形态的 `register()` 每次调用都只注册 1 个 hook；二次 `load_plugin_module` 复用缓存，不重复注册。
 4. 模块实例无重复：`sys.modules` 中该插件共 5 个模块（包 + `_trace` + `hooks` + `rules` + `rules.patterns`）。
 
-按维护者「发现顶层 .py 被预执行就把 hooks 移进子包」的准入要求，**P1 采用 `hooks/` 子包**。
+按用户「发现顶层 .py 被预执行就把 hooks 移进子包」的准入要求，**P1 采用 `hooks/` 子包**。
 
 ## 命令与回显
 

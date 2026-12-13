@@ -47,12 +47,14 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **暂不拆**：它只被 `make ci` 调用，改动收益低于风险（本轮已把更危险的成本闸拆完）。
 - **将来怎么拆**：按 A1–A8 检查项拆成 `_check_aN()` 列表驱动，规则表外置到 yaml。
 
-## KL-06 `claim-verify-gate` golden 0/3 非空
+## KL-06 `claim-verify-gate` golden 3/3 全 null（包已退役）
 
-- **现状**：入口 `_scan` 需要外部 `GATE_SCRIPT`，本机路径下扫不到 ⇒ 基线冻结的是「扫描不可用→None」的降级路径。
-- **风险**：该包 golden 只证明「不崩」，不证明判据。
-- **暂不拆**：造一个假 GATE_SCRIPT 需要先定义其输出契约，属新工作量。
-- **将来怎么拆**：写 仓内 tests/fixtures/ 下的假 GATE_SCRIPT（计划中），把 golden 打到 `_scan` 的真实解析分支上。
+- **现状**：扫描脚本 `scripts/claim_verify_gate.py` 自 2026-10-08 起是拒止桩（`sys.exit(78)`），
+  `__init__.py:27-30` 只认 `returncode == 1` ⇒ `_scan()` 恒 `None` ⇒ 转换恒 `None`；
+  golden 3 例锁定的正是这条「恒 None」路径（`tools/golden/claim-verify-gate/baseline.json` 全 `null`）。
+- **风险**：该包 golden 只证明「不崩、不改回复」，不证明判据；`tests/test_smoke.py` 2 例同理（桩状态下恒 PASS）。
+- **处置**：不拆。判据本身是「正文里有没有 grep/ls 形态」的文本自证，复活它无意义（见包内 README「为什么退役」）。
+- **将来若真要恢复**：先把判据改成读事实源（文件 stat / 命令回显），再撤桩并在 `_scan` 接受 78 之外的真实退出码。
 
 ## KL-07 legacy 夹具的模块定位（2026-12-13 迭代 2 已修，双 HOME 实测同基线）
 
@@ -90,16 +92,34 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **风险**：评审会把私有工具的缺陷算到公开仓头上，或反过来以为公开仓包含它。
 - **处置**：README「公开边界」四段式待补（Q7-2），其中明确写「本仓不含私有部署工具」。
 
-## KL-11 空白 HOME 下 xcopy 的 N5/N5b 与门禁分歧（未定位）
+## KL-11 空白 HOME 下 xcopy 的 N5/N5b 与门禁分歧（2026-12-13 已定位并关闭）
 
 - **现象**：`legacy_xcopy_backup_20261122.py` 的 `N5 同目录 .bak.s2d-<ts>→放行` 与 `N5b 同目录 .bak(mtime)→放行`
   两条，在外部复核的空 HOME 环境里得到 `act=block`，门禁理由「🚫 破坏性操作门禁 · rm -rf 递归删除 … 无最近备份」，
   夹具期望 `pass` ⇒ 脚本 rc=1，整仓 `pass=8 fail=1`、RC=2。
-- **本机复现结果**：同 HEAD 干净导出树、空 HOME 下 8 次复跑（`/tmp` 与 `~/.hermes` 下两种 HOME 路径、
-  `HERMES_ROOT` 有/无、`DG_EXT_ROOT` 有/无、`DG_AUTO_ROOT` 指向不存在/只读/可写三种）全部 21/21 pass。
-  **差异原因未定位**，已按最差口径在 README 声明（空白 HOME 行写 8/1、RC=2）。
-- **已排除**：盘根假设（`/dev/shm` 缺失 → 已加 `DG_EXT_ROOT`→`/dev/shm`→`TMPDIR` 回退）；runner 只印末行
-  （已改为印 `FAIL-DETAIL` 首行）；夹具依赖真实备份区（夹具自造 `.bak.s2d-*` 与中央库条目）。
-- **下一步定位需要的外部信息**：`$HOME`、`$TMPDIR`、`env | grep -E 'HERMES|DG_'`、以及该机的
-  `~/.hermes/plugins/destructive-gate/__init__.py` 是否与仓内 `packages/destructive-gate/` 同源。
-- **判据态度**：这条不影响门禁本身的正确性（block 是安全侧），只影响夹具期望；修之前不改断言来「凑绿」。
+- **根因（2026-12-13 定位）**：这两条的「放行」走 `_backup_attributable` → 宿主机 `[内部] $HERMES_HOME/scripts/s2d_gate.py`
+  的 `is-valid-backup` 归因判据。该脚本是 §2D 运行时执法者、**不在本仓库**；它不存在时门禁 fail-closed，
+  任何实现都给不出「放行」。外部环境的 HOME 里没有这个脚本，两条只能 block。
+- **为什么本机 8 次复跑都 21/21 全过**：复跑只换了 `HOME`、没清 `HERMES_HOME`（本机 export 了它）——
+  门禁按 `HERMES_HOME` 解析判据脚本，仍然找到本机那份。`HOME=$(mktemp -d)` 不是干净环境；
+  真正干净的复现是 `env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=$(mktemp -d) make ci`（实测 rc=1，失败项即本条目）。
+- **处置**：判据脚本缺失时这两条**显式 SKIP**（`SKIP-DETAIL` 行 + `CASES ... skip=N` + `SUMMARY cases`），
+  不折算成 PASS、也不记 fail；`tools/gen_baseline.py` 的空白口径同步清掉 `HERMES_*`/`DG_*` 部署指针，
+  `--check` 收紧为「本机 HOME 与空白 HOME 两行都必须与实测一致」。修后
+  `env -i … make ci` 实测 RC=0（用例级 pass=18 / skip=3，skip = C15 外挂盘缺失 + N5/N5b 判据缺失）。
+- **判据态度不变**：没有把 block 改成 pass，也没有为凑绿改断言——本环境判不了就显式判不了。
+
+## KL-12 quality 棘轮按单指标比较，正向重构会误红（未改判据）
+
+- **现象**：`tools/quality_checks.py` 的红线是逐指标比的——`:220-227` 里 `file_lines` 或 `func_max` 任一大于基线就记 `WORSE`。拆分长函数会让 `func_max` 下降、`file_lines` 上升，整体变好的改动照样判红；合并小函数则反向误红。
+- **风险**：把「拆函数 / 合并函数」这类正确重构挡在门外，诱发「为了过闸不改」的反向激励。
+- **已有缓冲**：`:248` / `:272` 记录 `debt_totals`（全仓违规总量），`--assert-debt`（`:312`）按总量是否上升判定；但 `make quality` 仍先跑单指标红线，所以缓冲不消红。
+- **处置**：本轮不改判据（红绿语义＝须先问）。遇到这类误红，在 PR 里贴 `make quality` 原文与两个指标的前后值，按 KNOWN_LIMITS 记账（基线 `tools/quality_baseline.json` 只在人工确认后由 `python3 tools/quality_checks.py --write-baseline tools/quality_baseline.json` 重生成，不手改）；判据改成复合债分属独立提案，须配夹具验收。
+
+## KL-13 缺 PyYAML 时 NAS 闸门静默回落兜底规则（2026-12-13 定位）
+
+- **现象**：`packages/l0-safety-guard/checks/gate.py` 的 NAS 闸门规则从 YAML 文件读；`yaml` 导入失败时它不报错，只记一条 `degraded("l0.yaml_absent")`，然后**回落内置兜底规则**（`mode=block` + 默认 `hit_log`）。于是「按规则文件构造的期望」全部落空，表现为闸门不命中。
+- **怎么暴露的**：PR #9 的 `full` job（GitHub `ubuntu-latest` + py3.11）上 `make test` 是 `pass=8 fail=1 rc=2`，本机干净 HOME 是 `pass=9 fail=0`。逐条对比定位到 `legacy/l0-safety-guard/legacy_nas_gate.py`：无 PyYAML 时 ①②③（走规则文件路径）必然判「不命中」，另 10 条走「显式传规则 dict」，照样过——这个分布本身就是判据：不是实现回归，是环境缺依赖。
+- **处置**：① `.github/workflows/ci.yml` 的 `full` job 显式 `pip install pyyaml`（有则全跑，真修）；② 夹具把依赖做成**可见 SKIP**——检测到 `yaml` 缺席（或规则文件未被采纳）时，那 3 条打 `SKIP-DETAIL … 环境缺 PyYAML` 并计入 `CASES … skip=3 of 13` 与 `SUMMARY cases`，不伪装成断言失败；③ 兜底规则本身仍是 `mode=block`（安全侧），未改判据。
+- **实测**：容器（`python:3.11-slim` + 非 root `runner` 用户、HOME 指向 runner 家目录，`at`/`git`/`make` 均缺席）无 PyYAML → `CASES pass=10 fail=0 skip=3 of 13`、rc=0；装 PyYAML → `pass=13 fail=0 of 13`、rc=0；同容器跑整仓 `tools/run_tests.py` → `SUMMARY pass=9 fail=0 skip=0`、`SUMMARY cases pass=31 fail=0 skip=3 of 34`（skip = xcopy 的 N5/N5b/C15）。
+- **未验证**：真 Actions runner 回显（本地用容器等价模拟；push 后以 `full` job 日志为准）。

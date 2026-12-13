@@ -70,6 +70,8 @@ def main():
 
     # 3) 三个站点真的接线（站点=包目录：判定点可能被纯搬家移到子模块，
     #    判据不变——同一文件里必须同时出现锚点 tag 和 degraded( 调用）
+    if not SITES:
+        fails.append("SITES 为空 —— 接线检查没有对象（空集合不能算通过）")
     for rel, tag in SITES:
         if not _site_wired(rel, tag):
             fails.append(f"{rel}: 未见 degraded({tag}) 调用")
