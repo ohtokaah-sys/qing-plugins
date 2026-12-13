@@ -24,25 +24,24 @@ jobs:
       - name: Quality gate (baseline, 存量债只 WARN 不阻断)
         run: make quality
 
-  baseline:
-    # 为什么单列一个 job：tools/gen_baseline.py --check 内部会跑两遍 `make test`（本机 HOME + 空白
-    # HOME 各一次），单 Python 版本足够，不必乘 matrix。接进 workflow 是因为评审 B1 指出原来只有
-    # 本地 `make ci` 跑 baseline —— PR 上永远不会红，等于没接。
+  full:
+    # make ci 全量 = ci_checks（13 项：语法/结构/隐私/声明完整性/golden/conformance）+ gen_baseline
+    # --check（本机 HOME 与空白 HOME 两口径）。干净 runner 上必须绿——任何偷偷依赖作者本机
+    # ~/.hermes 的用例都会在这里暴露（处置见 docs/TEST_BASELINE.md「历史差异」与 KNOWN_LIMITS KL-11）；
+    # 确实本环境判不了的用例显式 SKIP 并计入 SUMMARY，不折算成 PASS。
+    # 为什么不再单列 baseline job：make ci 已含 gen_baseline --check，单列会重复跑两遍 make test。
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 2   # 声明一致性检查要读 HEAD~1 的 grandfather 上限
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      - name: Test baseline drift
-        # --check 的判据 = 只强制 docs/TEST_BASELINE.md 里「本机 HOME」行的数字；
-        # 空白 HOME 的两行（本机观测 / 外部观测）是信息行，不参与 fail。clean runner 的 $HOME
-        # 本身是空的（没有部署的 ~/.hermes），等价于「空白 HOME」口径，因此 KL-11 那条未定位
-        # 的外部差异不会进入判据 —— 这就是这里不用「无参重生成再 diff」的原因：那样会把 runner
-        # 环境差异当成漂移，PR 永远红。
-        run: python tools/gen_baseline.py --check
+          python-version: "3.11"
+      - name: make ci
+        run: make ci
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
 
   secrets:
     runs-on: ubuntu-latest
