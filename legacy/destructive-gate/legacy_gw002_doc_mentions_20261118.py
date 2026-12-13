@@ -73,11 +73,8 @@ def check(name, got, want):
 
 
 tmp = tempfile.mkdtemp(prefix="gw002-fixture-")
-try:
-    # ── CASE 1 · 本案真凶：文档字符串里引用命令（move_blocks_v2.py 原样片段）
-    doc_py = os.path.join(tmp, "move_like.py")
-    with open(doc_py, "w") as f:
-        f.write('''#!/usr/bin/env python3
+# 11-18 误报现场 move_blocks*.py 的正文形状（原样片段：文档字符串里嵌着 restart-flag 命令）
+DOC_FRAGMENT = '''#!/usr/bin/env python3
 ptr_b = """
 **症状**：`touch ~/.hermes/state/restart-flag` 后日志刷 `PRECHECK FAILED`，
 flag 还在原地、gateway 没重启。修法见 hermes-restart-oneshot.sh。
@@ -86,7 +83,12 @@ def main():
     print(ptr_b)
 if __name__ == "__main__":
     main()
-''')
+'''
+try:
+    # ── CASE 1 · 本案真凶：文档字符串里引用命令（move_blocks_v2.py 原样片段）
+    doc_py = os.path.join(tmp, "move_like.py")
+    with open(doc_py, "w") as f:
+        f.write(DOC_FRAGMENT)
     check("CASE1 文档字符串里的命令示例不算写意图", gw002_body_hit(f"python3 {doc_py}"), False)
 
     # ── CASE 2 · 反向控制：Python 真写（三引号之外）必须照旧命中
@@ -118,17 +120,24 @@ def go():
     check("CASE5 沙箱夹具真写仍报（已知残留）", gw002_body_hit(f"bash {sandbox_sh}"), True)
 
     # ── CASE 6 · 本案 22:29 那条：链路脚本 DRY 模式，静态仍含 touch ⇒ 仍报（已知残留）
-    chain = os.path.expanduser("~/.hermes/scripts/post_c1_restart_chain.sh")
-    if os.path.exists(chain):
-        check("CASE6 DRY 链路脚本仍报（静态判不了运行期开关）",
-              gw002_body_hit(f"bash {chain}"), True)
+    #    2026-12-13（迭代 2）：原版读 ~/.hermes/scripts/post_c1_restart_chain.sh，隔离 HOME
+    #    （HOME=/tmp/isolated_home make test）下该文件不存在 ⇒ 这条 CASE 静默消失，两套 HOME
+    #    覆盖度不同。改为按原脚本形状合成夹具：断言的是静态扫描口径，不该依赖生产文件在不在。
+    chain = os.path.join(tmp, "post_c1_restart_chain_synth.sh")
+    with open(chain, "w") as f:
+        f.write('#!/bin/bash\nDRY="${DRY:-0}"\n'
+                'touch "$HOME/.hermes/state/restart-flag"\n')
+    check("CASE6 DRY 链路脚本仍报（静态判不了运行期开关）",
+          gw002_body_hit(f"bash {chain}"), True)
 
     # ── CASE 7 · 端到端复核：11-18 00:02/00:03 那两条命令，现在应判干净
-    for p in ("/home/user/.hermes/kanban/workspaces/t_e12c3ce7/artifacts/move_blocks.py",
-              "/home/user/.hermes/kanban/workspaces/t_e12c3ce7/artifacts/move_blocks_v2.py"):
-        if os.path.exists(p):
-            check(f"CASE7 原误报命令现已判干净: {os.path.basename(p)}",
-                  gw002_body_hit(f"python3 {p}"), False)
+    #    同上：历史产物目录在隔离 HOME 下不存在，按记录的原样片段重建两份副本再判。
+    for nm in ("move_blocks.py", "move_blocks_v2.py"):
+        p = os.path.join(tmp, nm)
+        with open(p, "w") as f:
+            f.write(DOC_FRAGMENT)
+        check(f"CASE7 原误报命令现已判干净: {nm}",
+              gw002_body_hit(f"python3 {p}"), False)
 
     # ── CASE 8 · 剥离函数本身：三引号整段消失、单引号真代码留存
     s = 'a = """x\ntouch ~/.hermes/state/restart-flag\n"""\ntouch /tmp/ok\n'
