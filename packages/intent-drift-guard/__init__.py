@@ -50,9 +50,9 @@ def _load_authz_module(gr_dir: str):
 
     网关进程在启动时就把模块装进 sys.modules；改 .py 后不重载 = 生产写的是旧代码
     （2026-11-26 复核 D5 的痛点：活体行缺 platform/enabled，看着像"不是当前源码路径"）。
-    这里每次调用 stat 一次 mtime，变了就 importlib.reload；没变直接复用。
+    这里每次调用 stat 一次 mtime，变了就按文件重新加载；没变直接复用。
     """
-    import importlib
+    import importlib.util
     import sys as _sys
 
     path = os.path.join(gr_dir, "authz_classify.py")
@@ -63,10 +63,12 @@ def _load_authz_module(gr_dir: str):
     mod = _AUTHZ_CACHE.get("mod")
     if mod is not None and mt is not None and mt == _AUTHZ_CACHE.get("mtime"):
         return mod
-    if "authz_classify" in _sys.modules:
-        mod = importlib.reload(_sys.modules["authz_classify"])
-    else:
-        mod = importlib.import_module("authz_classify")
+    spec = importlib.util.spec_from_file_location("authz_classify", path)
+    if spec is None or spec.loader is None:
+        raise ImportError("authz_classify 不可定位: %s" % path)
+    mod = importlib.util.module_from_spec(spec)
+    _sys.modules["authz_classify"] = mod
+    spec.loader.exec_module(mod)
     _AUTHZ_CACHE["mod"], _AUTHZ_CACHE["mtime"] = mod, mt
     return mod
 
@@ -78,13 +80,8 @@ def _authz_ledger(**kwargs):
     账本写失败只打日志，不影响主链。
     """
     try:
-        import sys as _sys
-
         _home = os.environ.get("HERMES_REAL_HOME") or os.path.expanduser("~")
         _gr = os.path.join(_home, ".hermes", "scripts", "gate_rules")
-        if _gr not in _sys.path:
-            _sys.path.append(_gr)
-        import authz_classify as _A  # noqa: WPS433
 
         _A = _load_authz_module(_gr)
 
