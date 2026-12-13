@@ -104,7 +104,7 @@ make test          # 回归层：legacy 回归脚本 + packages/*/tests 契约�
 `tools/run_tests.py` 递归执行 `legacy/` 下的**回归脚本**，再跑 `packages/*/tests` 的契约与冒烟；
 测试形态是脚本 + fixture + 期望输出，不需要 mock 框架；涉及模型的用例在未配置环境变量时跳过。
 
-实测基线（2026-12-13 12:48 复测，**本表实测 HEAD = `af5162c`**，用它 `git archive` 导出的干净树跑，
+实测基线（2026-12-13 13:10 复测，**本表实测 HEAD = `779c7d2`**，用它 `git archive` 导出的干净树跑，
 不是本仓脏工作树）：
 
 | 环境 | legacy 回归 | 包级契约 | 包冒烟 | `make` RC |
