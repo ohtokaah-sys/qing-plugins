@@ -100,6 +100,7 @@ def render(runs: list[dict]) -> str:
         "",
         f"- 生成时间：{stamp}",
         f"- 生成时 HEAD：`{sha}`（`{full}`），工作树：{dirty}",
+        "  （本文件自身提交后 HEAD 会前移一次，故 sha 可能落后一格；数字与代码同源，--check 只比数字）",
         f"- 命令：`make baseline`；单口径超时 {TIMEOUT}s",
         "",
         "| 环境 | legacy 回归 | 包级契约 | 包冒烟 | `make test` RC | 耗时 |",
