@@ -115,9 +115,10 @@ make test          # 回归层：legacy 回归脚本 + packages/*/tests 契约�
   D=$(mktemp -d) && git archive HEAD | tar -x -C "$D" && cd "$D" && make test   # 本机 HOME
   T=$(mktemp -d) && HOME=$T make test                                          # 空白 HOME
   ```
-- 当前已知差异：本机 HOME 口径全绿；空白 HOME 口径在外部复核环境里是 `legacy 8 过 1 败、RC=2`（`legacy_xcopy_backup`
-  的 N5/N5b 被门禁判「无最近备份」→ block）。对外按差的那个口径声明，差异记录见 `KNOWN_LIMITS.md` KL-11；
-  两个口径的**实测数字**一律看 `docs/TEST_BASELINE.md`（由命令生成），本文不重复抄写。
+- 空白 HOME 口径：**两侧观测不一致，未定位** —— 见 `docs/TEST_BASELINE.md`（本机观测与外部观测两行并列，
+  含复现命令与失败项原文）以及 `KNOWN_LIMITS.md` KL-11。该行在基线文件里属**信息行，不作门禁**；
+  基线门禁（`make ci` 的 `gen_baseline.py --check`）只强制「本机 HOME」行。
+- 数字来源与刷新：`make baseline` 重新生成 `docs/TEST_BASELINE.md`（数字由命令写，禁手改）。
 
 公开边界（隔离口径的真实前提——不是缺陷，也不是「已全绿」的例外清单）：
 
