@@ -3,7 +3,7 @@
   "write_file",
   {
    "content": "x",
-   "path": "/home/user/hermes-local/yangyang/notes.md"
+   "path": "/home/user/hermes-local/notes.md"
   }
  ],
  "fn": "_scan_tool_call",
