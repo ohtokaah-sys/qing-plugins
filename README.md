@@ -93,7 +93,7 @@ cp qing-plugins/config.env.example ~/.hermes/.env.plugins   # 填自己的端点
 ## 测试
 
 ```bash
-make ci            # 声明/结构层：语法、包结构、hook 声明、隐私扫描、声明完整性（CI 只跑这一层）
+make ci            # 权威门禁（13 项）：语法/包结构/hook 声明/隐私扫描/声明完整性/宽 except 纪律/golden/conformance/降级留痕
 make test          # 回归层：执行 legacy/*/*.py 全部脚本，任一非零即失败；一个都没找到也算失败
 ```
 
@@ -103,10 +103,10 @@ make test          # 回归层：执行 legacy/*/*.py 全部脚本，任一非�
 
 干净 clone 的实测基线（2026-12-13，`make test`）：legacy 回归 `SUMMARY pass=9 fail=0 skip=0`，
 包级契约 `pass=9 fail=0 of 9`、包冒烟 `pass=18 fail=0 of 9`，`make` 退出码 **0**。
-（2026-12-12 曾是 `pass=6 fail=3`、rc=2；三条失败均为测试脚手架 bug，非判据回归，已修。）
-失败项：`legacy_v7_intent_matrix.py`（缺 `dg_v7` 模块）、`legacy_wrapper_norm_20261112.py`
-（`time -p` / `sudo --user root` 等命令包装器未归一化）、`legacy_ephemeral_batch_20261114.py`
-（批量去重与子进程计数不符）。**修完之前不宣称「测试全绿」。**
+（供对照：2026-12-12 曾为 `pass=6 fail=3`、`make` 退出码 2；三条失败项 `legacy_v7_intent_matrix.py`
+（缺 `dg_v7` 模块）、`legacy_wrapper_norm_20261112.py`（`time -p` / `sudo --user root` 等命令包装器未归一化）、
+`legacy_ephemeral_batch_20261114.py`（批量去重与子进程计数不符）**均为测试脚手架 bug、非判据回归**，
+已于 2026-12-13 修完并复测为上表基线。）
 
 ## 从旧仓库迁移
 
