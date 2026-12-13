@@ -31,7 +31,15 @@ CAP_RE = re.compile(r"^\s*#\s*ENTRY_CAP\s*=\s*(\d+)\s*$", re.M)
 
 def tracked():
     out = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout
-    return set(x for x in out.split("\n") if x)
+    files = set(x for x in out.split("\n") if x)
+    if files:
+        return files
+    # 非 git 树（源码导出包）：退化为文件系统扫描，避免把全部引用误报成缺失
+    return set(
+        str(p.relative_to(ROOT))
+        for p in ROOT.rglob("*")
+        if p.is_file() and ".git" not in p.parts and "__pycache__" not in p.parts
+    )
 
 
 def md_files():
