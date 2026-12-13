@@ -128,8 +128,10 @@ def _cost_policy() -> dict:
             raw = full.get("cost") or {}
             gate_cfg = (full.get("gates") or {}).get(_COST_GATE) or {}
         except Exception as exc:
-        # reason: 仅记录日志，不改变后续流程（旁路降级）
-            _cost_say(f"[COST-001] 读 policy 失败（用默认值）：{type(exc).__name__}: {exc}")
+        # reason: 读失败留痕 + 打标 _rule_error（2026-12-13 KL-02 修）：不再用默认值假装判据正常，
+        #         交 cost_verify 按 fail-closed 处置（带付费信号才拦，避免锁死修复入口）
+            pol["_rule_error"] = f"{type(exc).__name__}: {exc}"
+            _cost_say(f"[COST-001] 读 policy 失败（判据不可用）：{type(exc).__name__}: {exc}")
     for k, v in raw.items():
         if v is not None:
             pol[k] = v

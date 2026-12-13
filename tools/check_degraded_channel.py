@@ -21,6 +21,8 @@ SITES = [
     ("packages/intent-drift-guard", "intent-drift.chmod600"),
     ("packages/l0-safety-guard/media", "l0.flock_unlock"),
     ("packages/destructive-gate/evaluators", "cost.alert_failed"),
+    # 2026-12-13（KL-02 修）：规则/价目自身异常时的 fail-closed 拦截必须同时进降级通道
+    ("packages/destructive-gate/evaluators", "cost.rule_error"),
 ]
 
 
