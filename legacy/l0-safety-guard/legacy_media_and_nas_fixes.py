@@ -13,7 +13,30 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PLUGIN = os.path.join(os.path.dirname(os.path.dirname(HERE)), "packages", "l0-safety-guard", "__init__.py")
+
+
+def _plugin_path(pkg: str) -> str:
+    """定位被测包：HERMES_ROOT → 本仓 packages/ → 本机安装（~/.hermes/plugins）。
+
+    隔离 HOME（HOME=/tmp/isolated_home make test）下不得依赖 ~/.hermes/plugins 真实路径；
+    仓内 packages/<pkg> 已是自包含副本，默认跑它。位置可用 HERMES_ROOT 覆盖
+    （变异验收：HERMES_ROOT=<改坏副本根> 跑本夹具必须 FAIL）。
+    """
+    repo = os.path.dirname(os.path.dirname(HERE))
+    cands = []
+    root = os.environ.get("HERMES_ROOT")
+    if root:
+        cands += [os.path.join(root, "packages", pkg, "__init__.py"),
+                  os.path.join(root, "plugins", pkg, "__init__.py")]
+    cands += [os.path.join(repo, "packages", pkg, "__init__.py"),
+              os.path.expanduser(f"~/.hermes/plugins/{pkg}/__init__.py")]
+    for c in cands:
+        if os.path.isfile(c):
+            return c
+    raise SystemExit("找不到被测包 %s，试过：%s" % (pkg, cands))
+
+
+PLUGIN = _plugin_path("l0-safety-guard")
 NAS = "/mnt" + "/nas"          # 拼接构造，文件正文不含完整 NAS 字面量
 
 # l0 已拆包：__init__.py 内含相对导入（如 from .paths.rules import ...）。
@@ -39,6 +62,19 @@ def _drop_synthetic_pkg():
 
 
 atexit.register(_drop_synthetic_pkg)
+
+# 隔离 HOME 下 ~/.hermes/scripts/send-media-safe.sh 不存在（脚本缺失时 _media_gate 只做
+# 白名单判定、不跑子进程 ⇒ DB-2048 的超时/异常路径永远走不到）。这里把 gate 的路径接缝
+# 指向桩脚本：不写真实 HOME（写真实 HOME 会覆盖生产脚本），本机/隔离 HOME 两处行为一致。
+_stub_dir = tempfile.mkdtemp(prefix="fx send-media ")
+_SEND_MEDIA_STUB = os.path.join(_stub_dir, "send-media-safe.sh")
+with open(_SEND_MEDIA_STUB, "w") as _f:
+    _f.write("#!/bin/sh\nexit 0\n")
+os.chmod(_SEND_MEDIA_STUB, 0o755)
+_gate_mod = sys.modules.get(_PKG + ".media.gate")
+assert _gate_mod is not None and hasattr(_gate_mod, "_send_media_safe_path"), \
+    "gate 缺 _send_media_safe_path 接缝（改前副本无此函数 ⇒ 本夹具应报 FAIL 而非崩）"
+setattr(_gate_mod, "_send_media_safe_path", lambda: _SEND_MEDIA_STUB)
 
 FAILS = []
 

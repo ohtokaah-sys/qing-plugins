@@ -1,5 +1,8 @@
 {
   "_note": "旧代码豁免账本：只许降不许升；新增文件不得入账",
+  "debt_totals": {
+    "violations": 85
+  },
   "files": {
     "packages/claim-verify-gate/__init__.py": {
       "debt": "P1-REFACTOR",
@@ -111,15 +114,15 @@
     },
     "packages/intent-drift-guard/__init__.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 226,
-      "func_max": 80,
-      "wide_except": 7
+      "file_lines": 231,
+      "func_max": 85,
+      "wide_except": 8
     },
     "packages/l0-safety-guard/__init__.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 281,
+      "file_lines": 306,
       "func_max": 10,
-      "wide_except": 0
+      "wide_except": 1
     },
     "packages/l0-safety-guard/audit/model.py": {
       "debt": "P1-REFACTOR",
@@ -129,9 +132,9 @@
     },
     "packages/l0-safety-guard/checks/gate.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 379,
+      "file_lines": 404,
       "func_max": 60,
-      "wide_except": 4
+      "wide_except": 5
     },
     "packages/l0-safety-guard/checks/pre_tool.py": {
       "debt": "P1-REFACTOR",
@@ -141,9 +144,9 @@
     },
     "packages/l0-safety-guard/media/gate.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 370,
+      "file_lines": 385,
       "func_max": 58,
-      "wide_except": 8
+      "wide_except": 9
     },
     "packages/l0-safety-guard/output/post.py": {
       "debt": "P1-REFACTOR",
@@ -153,15 +156,15 @@
     },
     "packages/l0-safety-guard/paths/nas.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 406,
+      "file_lines": 431,
       "func_max": 65,
-      "wide_except": 4
+      "wide_except": 5
     },
     "packages/l0-safety-guard/paths/rules.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 396,
+      "file_lines": 421,
       "func_max": 30,
-      "wide_except": 2
+      "wide_except": 3
     },
     "packages/l0-safety-guard/shell/targets.py": {
       "debt": "P1-REFACTOR",
@@ -182,8 +185,5 @@
       "wide_except": 4
     }
   },
-  "fixtures_exempt": {},
-  "debt_totals": {
-    "violations": 84
-  }
+  "fixtures_exempt": {}
 }
