@@ -158,6 +158,13 @@ def render(runs: list[dict]) -> str:
         "单列在上一节并进 `SUMMARY cases`，"
         "不折算成 PASS，也不触发红。",
         "",
+        "**GitHub Actions（ubuntu-latest + py3.11）口径**：runner 上没有作者本机的 `[内部] ~/.hermes` 部署，"
+        "所以「本机 HOME」行在 runner 上等价于「空白 HOME」行，脚本级数字与上表空白行一致（9/0/0、rc=0）。"
+        "runner 需要 **PyYAML**（`l0-safety-guard` 的规则文件是 YAML）：缺它时 `checks/gate.py` 不报错而是"
+        "静默回落内置兜底规则，`legacy_nas_gate` 里走规则文件路径的 ①②③ 会因此「不命中」——这不是实现回归，"
+        "故 `ci.yml` 的 `full` job 显式 `pip install pyyaml`；万一环境还是缺 PyYAML，那 3 条按用例级 SKIP 计"
+        "（`SKIP-DETAIL` 写明「环境缺 PyYAML」），不伪装成断言失败。",
+        "",
         "## 历史差异（已关闭）",
         "",
         "2026-12-13 外部复核（干净 runner 口径）曾观测到 `legacy_xcopy_backup_20261122.py` 的",
