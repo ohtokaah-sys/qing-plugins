@@ -143,9 +143,14 @@ def _record_memory_access(color: str, reason: str, session_id: str, extra: dict 
             json.dump(rec, f, ensure_ascii=False)
             f.write("\n")
             fcntl.flock(f.fileno(), fcntl.LOCK_UN)
-    except Exception:
-    # reason: flock 解锁失败时 fd 随 with 关闭自动释放：显式解锁失败不等于锁泄漏
-        pass
+    except Exception as _e:
+    # reason: flock 解锁失败时 fd 随 with 关闭自动释放：显式解锁失败不等于锁泄漏（改为写降级留痕，不再静默）
+        try:
+            from .._degraded import degraded
+            degraded("l0.flock_unlock", f"{type(_e).__name__}: {_e}")
+        except Exception:
+        # reason: 留痕模块自身不可用时只放弃留痕，不把锁问题升级成崩溃
+            pass
 
 
 def _memory_flag_path(session_id) -> str:
@@ -310,6 +315,16 @@ def _iter_media_paths(text: str):
 _MEDIA_CHECK_TIMEOUT = 5   # DB-2048：原 2s 在慢盘/大文件上过于苛刻，且超时静默
 
 
+def _send_media_safe_path() -> str:
+    """send-media-safe.sh 的本机安装路径。
+
+    抽成函数是为了给夹具一个显式接缝：隔离 HOME（HOME=/tmp/isolated_home make test）下
+    ~/.hermes/scripts/send-media-safe.sh 不存在，夹具可 monkeypatch 本函数指向桩脚本，
+    不必把桩写进真实 HOME（写真实 HOME 会覆盖生产脚本）。生产路径不放行任何环境变量覆盖。
+    """
+    return os.path.expanduser("~/.hermes/scripts/send-media-safe.sh")
+
+
 def _media_gate(response_text: str) -> list:
     """扫描响应中 MEDIA: 标签，验证文件存在性。纯 bash + 零 API 调用。"""
     # 2026-10-21 审查修（队列 5f3150d2）：先判「响应里有没有 MEDIA」再谈脚本可用性——
@@ -319,7 +334,7 @@ def _media_gate(response_text: str) -> list:
 
     import subprocess
 
-    SEND_MEDIA_SAFE = os.path.expanduser("~/.hermes/scripts/send-media-safe.sh")
+    SEND_MEDIA_SAFE = _send_media_safe_path()
 
     warnings = []
     # 2026-10-21 审查修（队列 f345e493）：脚本缺失/不可执行时原实现走 `except: continue`
