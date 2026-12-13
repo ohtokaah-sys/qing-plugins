@@ -199,9 +199,14 @@ def _detect_drift(**kwargs):
                 f.write(json.dumps(entry, ensure_ascii=False) + "\n")
             try:
                 os.chmod(log_path, 0o600)  # 敏感信息权限
-            except Exception:
-            # reason: chmod 600 失败时该日志仍可写：权限降级属需人工介入项，已在下一处补告警（见 201 段）
-                pass
+            except Exception as _ce:
+            # reason: chmod 600 失败时该日志仍可写：权限降级属需人工介入项，改为写降级留痕（不再静默）
+                try:
+                    from ._degraded import degraded
+                    degraded("intent-drift.chmod600", f"{type(_ce).__name__}: {_ce} path={log_path}")
+                except Exception:
+                # reason: 留痕模块自身不可用时只放弃留痕，不得把权限问题升级成崩溃
+                    pass
         except Exception:
         # reason: 同上：chmod 失败不阻断写入，避免因权限问题丢审计记录（记录在案优于拒绝记录）
             pass
