@@ -113,60 +113,70 @@ def _has_recent_backup(path: str, max_age_minutes: int = 10) -> bool:
     for pat in (f"{stem}.bak", f"{stem}.bak.*"):
         _hits = [q for _d in _dirs for q in _d.glob(pat)]
         for bak in _hits:
-            try:
-                if bak.stat().st_size == 0:
-                    continue
-            except OSError:
-                continue
-
-            # 2026-09-11: 格式无关解析——兼容 4 位分钟级（历史）与 6 位秒级（s2d_gate 现用），
-            # 并容忍同秒撞车自增后缀（.bak.<ts>_N）。原正则硬锚 \d{8}_\d{4}$ + %H%M，
-            # 秒级名字匹配不上 → 只能退回 mtime 兜底（碰巧能用，非设计路径）。
-            # 2026-11-15（DB-137 / 卡 t_6252116d）：**还要认 §2D 自己的命名 `.bak.s2d-<ts>`**。
-            #   s2d_gate 自 2026-10-15 起给时间戳加 `s2d-` 前缀（避开上游 config_backups 的
-            #   `config.yaml.bak.[0-9]*` glob，见 s2d_gate._unique_backup_path）⇒ 本正则
-            #   要求 `.bak.` 后直接是数字，名字分支永不命中；而 copy2/copytree 保留源 mtime，
-            #   mtime 分支同时失配 ⇒ 两条路一起死：按门禁指引「先 prepare 再删」仍被拦，
-            #   只能再 cp -a 一份等量副本（实测 360M+77M）。同一处顺带堵一个洞：
-            #   mtime 分支不看名字里的未来时间戳，`.bak.s2d-29991231_2359` 曾拿到永不过期通行证。
-            ts_match = re.search(r'\.(?:s2d-)?(\d{8}_\d{4}(?:\d{2})?)(?:_\d+)?$', bak.name)
-            if ts_match:
-                raw_ts = ts_match.group(1)
-                fmt = '%Y%m%d_%H%M%S' if len(raw_ts) == 15 else '%Y%m%d_%H%M'
-                try:
-                    bak_time = datetime.strptime(raw_ts, fmt).timestamp()
-                    # 2026-11-01 修（独立审查 D-3）：原来只有下界，写一个未来时间戳
-                    # （29991231_2359）就能拿到永不过期的通行证。加上界。
-                    if bak_time > time.time() + 60:
-                        logger.warning("destructive-gate: backup %s 时间戳在未来，视为伪造，忽略", bak.name)
-                        continue
-                    try:
-                        _size_ok = bak.stat().st_size > 0
-                    except OSError:            # 2026-11-01 补审：文件刚被删/无权限不能把异常抛穿
-                        _size_ok = False
-                    if bak_time > cutoff and _size_ok:
-                        # 2026-11-12（D4）：时间戳/非空只是「像备份」，还要内容可归因才算数。
-                        if not _backup_attributable(path, bak):
-                            continue
-                        logger.info("destructive-gate: backup %s (timestamp=%s) accepted",
-                                    bak.name, raw_ts)
-                        return True
-                except (ValueError, OSError):
-                    pass
-            else:
-                try:
-                    if bak.stat().st_mtime > time.time() + 60:
-                        logger.warning("destructive-gate: backup %s mtime 在未来，视为伪造，忽略", bak.name)
-                        continue
-                    if bak.stat().st_mtime > cutoff and bak.stat().st_size > 0:
-                        if not _backup_attributable(path, bak):
-                            continue
-                        logger.info("destructive-gate: backup %s (mtime, no timestamp) accepted", bak.name)
-                        return True
-                except OSError:
-                    pass
+            if _backup_usable(path, bak, cutoff):
+                return True
 
     return False
+
+
+def _backup_usable(path: str, bak, cutoff: float) -> bool:
+    """单个候选 .bak：非空 → 名字里时间戳（或退回 mtime）→ 未过期且内容可归因。"""
+
+    try:
+        if bak.stat().st_size == 0:
+            return False
+    except OSError:
+        return False
+
+    # 2026-09-11: 格式无关解析——兼容 4 位分钟级（历史）与 6 位秒级（s2d_gate 现用），
+    # 并容忍同秒撞车自增后缀（.bak.<ts>_N）。原正则硬锚 \d{8}_\d{4}$ + %H%M，
+    # 秒级名字匹配不上 → 只能退回 mtime 兜底（碰巧能用，非设计路径）。
+    # 2026-11-15（DB-137 / 卡 t_6252116d）：**还要认 §2D 自己的命名 `.bak.s2d-<ts>`**。
+    #   s2d_gate 自 2026-10-15 起给时间戳加 `s2d-` 前缀（避开上游 config_backups 的
+    #   `config.yaml.bak.[0-9]*` glob，见 s2d_gate._unique_backup_path）⇒ 本正则
+    #   要求 `.bak.` 后直接是数字，名字分支永不命中；而 copy2/copytree 保留源 mtime，
+    #   mtime 分支同时失配 ⇒ 两条路一起死：按门禁指引「先 prepare 再删」仍被拦，
+    #   只能再 cp -a 一份等量副本（实测 360M+77M）。同一处顺带堵一个洞：
+    #   mtime 分支不看名字里的未来时间戳，`.bak.s2d-29991231_2359` 曾拿到永不过期通行证。
+    ts_match = re.search(r'\.(?:s2d-)?(\d{8}_\d{4}(?:\d{2})?)(?:_\d+)?$', bak.name)
+    if ts_match:
+        raw_ts = ts_match.group(1)
+        fmt = '%Y%m%d_%H%M%S' if len(raw_ts) == 15 else '%Y%m%d_%H%M'
+        try:
+            bak_time = datetime.strptime(raw_ts, fmt).timestamp()
+            # 2026-11-01 修（独立审查 D-3）：原来只有下界，写一个未来时间戳
+            # （29991231_2359）就能拿到永不过期的通行证。加上界。
+            if bak_time > time.time() + 60:
+                logger.warning("destructive-gate: backup %s 时间戳在未来，视为伪造，忽略", bak.name)
+                return False
+            try:
+                _size_ok = bak.stat().st_size > 0
+            except OSError:            # 2026-11-01 补审：文件刚被删/无权限不能把异常抛穿
+                _size_ok = False
+            if bak_time > cutoff and _size_ok:
+                # 2026-11-12（D4）：时间戳/非空只是「像备份」，还要内容可归因才算数。
+                if not _backup_attributable(path, bak):
+                    return False
+                logger.info("destructive-gate: backup %s (timestamp=%s) accepted",
+                            bak.name, raw_ts)
+                return True
+        except (ValueError, OSError):
+            pass
+    else:
+        try:
+            if bak.stat().st_mtime > time.time() + 60:
+                logger.warning("destructive-gate: backup %s mtime 在未来，视为伪造，忽略", bak.name)
+                return False
+            if bak.stat().st_mtime > cutoff and bak.stat().st_size > 0:
+                if not _backup_attributable(path, bak):
+                    return False
+                logger.info("destructive-gate: backup %s (mtime, no timestamp) accepted", bak.name)
+                return True
+        except OSError:
+            pass
+
+    return False
+
 
 
 def _cmd_hash(command: str) -> str:
@@ -194,3 +204,4 @@ def _cmd_hash(command: str) -> str:
     stripped = re.sub(r"[\s#;]+$", "", stripped)
     normalized = ' '.join(stripped.split())
     return hashlib.sha256(normalized.encode('utf-8')).hexdigest()[:16]
+
