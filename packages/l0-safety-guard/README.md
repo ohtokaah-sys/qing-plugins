@@ -26,10 +26,14 @@
 ## 测试
 
 ```bash
-make test        # 或：python3 tests/legacy_media_and_nas_fixes.py
-python3 tests/legacy_nas_gate.py
+python3 packages/l0-safety-guard/tests/test_smoke.py   # 冒烟 2 例（pass=2）
+python3 tests/golden/run_matrix.py l0-safety-guard     # 黄金矩阵 20 例（NAS/软链/rsync/发送校验快照）
+make conformance                                       # 与 destructive-gate 的统一决策矩阵 10 例（9 过 1 xfail）
+make test                                              # 全仓：契约 9/9 + 9 包冒烟 18/18
 ```
-两个脚本共 40+ 断言，覆盖 NAS 读写、软链、rsync 变体、发送校验超时与异常分支。
+
+原先那两个 legacy 脚本（媒体/NAS 与 NAS 软链）已并入 `tools/golden/l0-safety-guard/cases/`
+（20 例，覆盖 NAS 读写、软链、rsync 变体、发送校验超时与异常分支）。计数为 2026-12-13 实测。
 
 ## 迁移
 
