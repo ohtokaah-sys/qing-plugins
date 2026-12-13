@@ -42,6 +42,32 @@ def _plugin_packages():
     return sorted(p.name for p in PDIR.iterdir() if (p / "plugin.yaml").is_file())
 
 
+def _check_pkg(pkg, bad, skipped):
+    """跑一个包，命中 SKIP / 空清单 / 失败时把包名记进 skipped/bad。返回该包 case 数。"""
+    man = json.loads((GDIR / pkg / "manifest.json").read_text(encoding="utf-8"))
+    n_cases = len(man.get("cases") or [])
+    if FORCE_SKIP or man.get("env_restricted"):
+        # 显式 SKIP：用例依赖私有配置/本机门禁，公开环境不可复现。不算通过、不算失败，但必须可见。
+        why = man.get("env_reason", "")[:60] if not FORCE_SKIP else "GOLDEN_FORCE_SKIP 演练"
+        print(f"{pkg:26s} SKIP(env) {why}")
+        skipped.append(pkg)
+        return n_cases
+    if n_cases == 0:
+        # 空清单：包在跑，但 manifest 里一条 case 都没有 ⇒ 同样是「没跑」
+        print(f"{pkg:26s} FAIL manifest 里 0 条 case（空集合不能算通过）")
+        bad.append(pkg)
+        return n_cases
+    r = subprocess.run([sys.executable, str(RUNNER), pkg], capture_output=True, text=True)
+    line = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()
+    tail = line[-1][:80] if line else ""
+    print(f"{pkg:26s} {'OK ' if r.returncode == 0 else 'FAIL'} {tail}")
+    if r.returncode != 0:
+        for ln in line[-6:]:
+            print("    |", ln[:160])
+        bad.append(pkg)
+    return n_cases
+
+
 def main():
     pkgs = sorted(p.name for p in GDIR.iterdir()
                   if p.is_dir() and (p / "manifest.json").exists())
@@ -55,28 +81,7 @@ def main():
 
     bad, skipped, cases_total = [], [], 0
     for pkg in pkgs:
-        man = json.loads((GDIR / pkg / "manifest.json").read_text(encoding="utf-8"))
-        n_cases = len(man.get("cases") or [])
-        cases_total += n_cases
-        if FORCE_SKIP or man.get("env_restricted"):
-            # 显式 SKIP：用例依赖私有配置/本机门禁，公开环境不可复现。不算通过、不算失败，但必须可见。
-            why = man.get("env_reason", "")[:60] if not FORCE_SKIP else "GOLDEN_FORCE_SKIP 演练"
-            print(f"{pkg:26s} SKIP(env) {why}")
-            skipped.append(pkg)
-            continue
-        if n_cases == 0:
-            # 空清单：包在跑，但 manifest 里一条 case 都没有 ⇒ 同样是「没跑」
-            print(f"{pkg:26s} FAIL manifest 里 0 条 case（空集合不能算通过）")
-            bad.append(pkg)
-            continue
-        r = subprocess.run([sys.executable, str(RUNNER), pkg], capture_output=True, text=True)
-        line = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()
-        tail = line[-1][:80] if line else ""
-        print(f"{pkg:26s} {'OK ' if r.returncode == 0 else 'FAIL'} {tail}")
-        if r.returncode != 0:
-            for ln in line[-6:]:
-                print("    |", ln[:160])
-            bad.append(pkg)
+        cases_total += _check_pkg(pkg, bad, skipped)
 
     ran = len(pkgs) - len(skipped)
     print(f"SUMMARY golden packages={len(pkgs)} ran={ran} skip_env={len(skipped)} "
