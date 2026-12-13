@@ -92,19 +92,22 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **风险**：评审会把私有工具的缺陷算到公开仓头上，或反过来以为公开仓包含它。
 - **处置**：README「公开边界」四段式待补（Q7-2），其中明确写「本仓不含私有部署工具」。
 
-## KL-11 空白 HOME 下 xcopy 的 N5/N5b 与门禁分歧（未定位）
+## KL-11 空白 HOME 下 xcopy 的 N5/N5b 与门禁分歧（2026-12-13 已定位并关闭）
 
 - **现象**：`legacy_xcopy_backup_20261122.py` 的 `N5 同目录 .bak.s2d-<ts>→放行` 与 `N5b 同目录 .bak(mtime)→放行`
   两条，在外部复核的空 HOME 环境里得到 `act=block`，门禁理由「🚫 破坏性操作门禁 · rm -rf 递归删除 … 无最近备份」，
   夹具期望 `pass` ⇒ 脚本 rc=1，整仓 `pass=8 fail=1`、RC=2。
-- **本机复现结果**：同 HEAD 干净导出树、空 HOME 下 8 次复跑（`/tmp` 与 `~/.hermes` 下两种 HOME 路径、
-  `HERMES_ROOT` 有/无、`DG_EXT_ROOT` 有/无、`DG_AUTO_ROOT` 指向不存在/只读/可写三种）全部 21/21 pass。
-  **差异原因未定位**，已按最差口径在 README 声明（空白 HOME 行写 8/1、RC=2）。
-- **已排除**：盘根假设（`/dev/shm` 缺失 → 已加 `DG_EXT_ROOT`→`/dev/shm`→`TMPDIR` 回退）；runner 只印末行
-  （已改为印 `FAIL-DETAIL` 首行）；夹具依赖真实备份区（夹具自造 `.bak.s2d-*` 与中央库条目）。
-- **下一步定位需要的外部信息**：`$HOME`、`$TMPDIR`、`env | grep -E 'HERMES|DG_'`、以及该机的
-  `~/.hermes/plugins/destructive-gate/__init__.py` 是否与仓内 `packages/destructive-gate/` 同源。
-- **判据态度**：这条不影响门禁本身的正确性（block 是安全侧），只影响夹具期望；修之前不改断言来「凑绿」。
+- **根因（2026-12-13 定位）**：这两条的「放行」走 `_backup_attributable` → 宿主机 `~/.hermes/scripts/s2d_gate.py`
+  的 `is-valid-backup` 归因判据。该脚本是 §2D 运行时执法者、**不在本仓库**；它不存在时门禁 fail-closed，
+  任何实现都给不出「放行」。外部环境的 HOME 里没有这个脚本，两条只能 block。
+- **为什么本机 8 次复跑都 21/21 全过**：复跑只换了 `HOME`、没清 `HERMES_HOME`（本机 export 了它）——
+  门禁按 `HERMES_HOME` 解析判据脚本，仍然找到本机那份。`HOME=$(mktemp -d)` 不是干净环境；
+  真正干净的复现是 `env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=$(mktemp -d) make ci`（实测 rc=1，失败项即本条目）。
+- **处置**：判据脚本缺失时这两条**显式 SKIP**（`SKIP-DETAIL` 行 + `CASES ... skip=N` + `SUMMARY cases`），
+  不折算成 PASS、也不记 fail；`tools/gen_baseline.py` 的空白口径同步清掉 `HERMES_*`/`DG_*` 部署指针，
+  `--check` 收紧为「本机 HOME 与空白 HOME 两行都必须与实测一致」。修后
+  `env -i … make ci` 实测 RC=0（用例级 pass=18 / skip=3，skip = C15 外挂盘缺失 + N5/N5b 判据缺失）。
+- **判据态度不变**：没有把 block 改成 pass，也没有为凑绿改断言——本环境判不了就显式判不了。
 
 ## KL-12 quality 棘轮按单指标比较，正向重构会误红（未改判据）
 
