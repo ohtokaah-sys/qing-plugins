@@ -1,6 +1,6 @@
 # 加载链实测（loader 语义）：顶层 .py 会被预执行，子包不会
 
-日期：2026-12-10　执行人：小D　环境：host-a，真实 `plugins/plugin_loader.py`
+日期：2026-12-10　执行人：小D　环境：host-a，真实插件加载器（`[内部]` 私有部署路径 ~/.hermes/plugins/plugin_loader.py，未公开）
 
 ## 结论
 
