@@ -59,9 +59,12 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **现状**：9 条 legacy 夹具统一按 `HERMES_ROOT/` → 仓内 `packages/` → 本机 `~/.hermes/plugins/`
   顺序定位被测包；`legacy_media_and_nas_fixes` 另有 `_send_media_safe_path()` 接缝，把本机安装的
   send-media-safe.sh（不在本仓）指向临时桩脚本（不写真实 HOME）。
-- **实测**（2026-12-13）：本机 HOME 与 `HOME=/tmp/isolated_home` 两处 `make test` 均为
-  `SUMMARY pass=9 fail=0 skip=0` / `pkg_contracts pass=9 fail=0 of 9` /
-  `pkg_tests pass=18 fail=0 of 9 packages` / `rc=0`。
+- **实测**（2026-12-13 12:00，验证树 `253393c`，用 `git archive` 导出到 /tmp 的干净树，不是脏工作树）：
+  本机 HOME 与 `HOME=$(mktemp -d)` 两处 `make test` 均为 `SUMMARY pass=9 fail=0 skip=0` /
+  `pkg_contracts pass=9 fail=0 of 9` / `pkg_tests pass=18 fail=0 of 9 packages` / `rc=0`。
+- **前置条件**：`legacy_wrapper_norm_20261112.py` 会 `mkdtemp` 在 `$HOME/.hermes/cache/scratch` 下，
+  空 HOME 时自己 `makedirs` 建目录（撤掉这行会立刻 `FileNotFoundError`，已做变异验证）；其余夹具的临时树
+  走系统 `TMPDIR`（未设则 `/tmp`）⇒ 需 `$HOME` 与 `TMPDIR` 可写。
 - **残留边界**：夹具仍会在 `$HOME` 下建临时目录（实测：`legacy_nas_gate` 的临时闸门落在
   `$HOME/.hermes/cache/scratch/nasgate-test-*`）⇒ 需 HOME 可写；只读 HOME 未测。
 - **覆盖度**：`legacy_gw002_doc_mentions` 的 CASE6/CASE7 原读生产文件与历史产物目录，隔离 HOME
