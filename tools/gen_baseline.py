@@ -153,14 +153,16 @@ def render(runs: list[dict]) -> str:
         "",
         "**门禁口径**：`--check` 同时强制 **本机 HOME** 与 **空白 HOME** 两行（pass/fail/skip 与 RC 都要一致）。"
         "空白口径已清掉 `HERMES_*`/`DG_*` 部署指针，等价于干净 runner；两行都绿才算绿。"
-        "用例级 SKIP（例如宿主机归因判据脚本 `~/.hermes/scripts/s2d_gate.py` 不存在）单列在上一节并进 `SUMMARY cases`，"
+        "用例级 SKIP（例如宿主机归因判据脚本 `[内部] $HERMES_HOME/scripts/s2d_gate.py` 不存在——不在本仓库，"
+        "故这里不写仓内相对路径，只标 `[内部]` 前缀；检查器按「仓外引用」跳过它，不会误判成仓内文件）"
+        "单列在上一节并进 `SUMMARY cases`，"
         "不折算成 PASS，也不触发红。",
         "",
         "## 历史差异（已关闭）",
         "",
         "2026-12-13 外部复核（干净 runner 口径）曾观测到 `legacy_xcopy_backup_20261122.py` 的",
         "`N5 同目录 .bak.s2d-<ts>→放行` / `N5b 同目录 .bak(mtime)→放行` 判 `act=block`、`make test` RC=2。",
-        "根因已定位：这两条的放行依赖宿主机 `~/.hermes/scripts/s2d_gate.py`（§2D 归因判据，不在本仓库），",
+        "根因已定位：这两条的放行依赖宿主机 `[内部] $HERMES_HOME/scripts/s2d_gate.py`（§2D 归因判据，不在本仓库），",
         "干净环境里该脚本不存在、门禁按 fail-closed 拦——不是实现坏了，是那个环境判不了这两条。",
         "现在判据脚本缺失时这两条**显式 SKIP**（`SKIP-DETAIL` 行 + `SUMMARY cases ... skip=N`），",
         "`make ci` 在 `env -i`（无 `HERMES_HOME`）下实测 RC=0；原登记的外部观测行随之撤销。",
@@ -238,6 +240,16 @@ def main() -> int:
             return 1
         return 0
 
+    # 生成器自查：不允许出现「反引号包裹的本机路径」（`/…` 或 `~/…`）。这类引用在干净 HOME 下
+    # 会被 tools/check_declaration_consistency.py 判成「引用了仓库里没有的文件」——本仓真出现过
+    # 一次（TEST_BASELINE.md 里 `~/.hermes/scripts/s2d_gate.py`），干净 HOME 的 make ci 因此红。
+    # 宿主机路径一律写成 `[内部] …`（首字符不是 / 或 ~，检查器按外部引用跳过）。
+    host_refs = [m for m in re.findall(r"`([^`\n]+)`", md) if m[:1] in "/~"]
+    if host_refs:
+        for h in host_refs:
+            print(f"[baseline] ERROR 生成了指向本机路径的反引号引用：`{h}`")
+        print("[baseline] ⇒ 宿主机路径请写成 `[内部] …`，或改成仓内相对路径")
+        return 2
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(md, encoding="utf-8")
     for r in runs:

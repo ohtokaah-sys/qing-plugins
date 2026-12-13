@@ -97,7 +97,7 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **现象**：`legacy_xcopy_backup_20261122.py` 的 `N5 同目录 .bak.s2d-<ts>→放行` 与 `N5b 同目录 .bak(mtime)→放行`
   两条，在外部复核的空 HOME 环境里得到 `act=block`，门禁理由「🚫 破坏性操作门禁 · rm -rf 递归删除 … 无最近备份」，
   夹具期望 `pass` ⇒ 脚本 rc=1，整仓 `pass=8 fail=1`、RC=2。
-- **根因（2026-12-13 定位）**：这两条的「放行」走 `_backup_attributable` → 宿主机 `~/.hermes/scripts/s2d_gate.py`
+- **根因（2026-12-13 定位）**：这两条的「放行」走 `_backup_attributable` → 宿主机 `[内部] $HERMES_HOME/scripts/s2d_gate.py`
   的 `is-valid-backup` 归因判据。该脚本是 §2D 运行时执法者、**不在本仓库**；它不存在时门禁 fail-closed，
   任何实现都给不出「放行」。外部环境的 HOME 里没有这个脚本，两条只能 block。
 - **为什么本机 8 次复跑都 21/21 全过**：复跑只换了 `HOME`、没清 `HERMES_HOME`（本机 export 了它）——
