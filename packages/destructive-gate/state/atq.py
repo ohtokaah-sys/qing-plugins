@@ -178,6 +178,18 @@ def _restart_intent(tool_name: str, args: Any, scan_text: str) -> Optional[str]:
         return None
     if not _is_write_tool(tool_name):
         return None
+    _hit = _restart_write_target_hit(scan_text, args)
+    if _hit:
+        return _hit
+    for rex in _FLAG_TEXT_RES:
+        if rex.search(scan_text):
+            return '重启 hermes 网关（restart-flag 写入 · 意图检测）'
+    return _restart_body_hit(scan_text)
+
+
+def _restart_write_target_hit(scan_text: str, args: Any):
+    """写目标解析器给出的路径落在 flag 上 → 意图文案；解析器内部异常按有意图处理。"""
+
     try:
         for wp in _extract_write_targets(args):
             if str(wp).rstrip('/').endswith(_FLAG_TOKEN):
@@ -192,9 +204,12 @@ def _restart_intent(tool_name: str, args: Any, scan_text: str) -> Optional[str]:
         logger.error("destructive-gate: restart-flag 写目标解析异常（%s: %s）⇒ 按有意图处理（fail-closed）",
                      type(e).__name__, e, exc_info=True)
         return '重启 hermes 网关（restart-flag 写入 · 写目标解析异常，按有意图处理）'
-    for rex in _FLAG_TEXT_RES:
-        if rex.search(scan_text):
-            return '重启 hermes 网关（restart-flag 写入 · 意图检测）'
+    return None
+
+
+def _restart_body_hit(scan_text: str):
+    """脚本正文补扫：flag 字面量不在命令行里时（存盘再执行）仍要过确认点。"""
+
     # 2026-10-31 补漏：`bash x.sh` / `at -f x.sh` 把写入藏进脚本正文时，
     # scan_text 里没有 flag 字面量 ⇒ 旧实现直接放行（"存盘再执行"绕过确认点）。
     # 现补扫命令显式引用的脚本正文；命中同样走软标记通道要码。
@@ -204,11 +219,22 @@ def _restart_intent(tool_name: str, args: Any, scan_text: str) -> Optional[str]:
             if rex.search(_bodies):
                 return '重启 hermes 网关（restart-flag 写入 · 脚本正文）'
         if not _flag_removal(_bodies):
-            try:
-                for wp in _extract_write_targets({'command': _bodies}):
-                    if str(wp).rstrip('/').endswith(_FLAG_TOKEN):
-                        return '重启 hermes 网关（restart-flag 写入 · 脚本正文写目标）'
-            except Exception:  # noqa: BLE001
-            # reason: 仅记录日志，不改变后续流程（旁路降级）
-                logger.warning("destructive-gate: GW-002 脚本正文写目标解析失败", exc_info=True)
+            _hit = _restart_script_write_target(_bodies)
+            if _hit:
+                return _hit
     return None
+
+
+def _restart_script_write_target(_bodies: str):
+    """脚本正文的写目标里是否出现 flag（解析失败只留痕，不阻断本规则其余通道）。"""
+
+    try:
+        for wp in _extract_write_targets({'command': _bodies}):
+            if str(wp).rstrip('/').endswith(_FLAG_TOKEN):
+                return '重启 hermes 网关（restart-flag 写入 · 脚本正文写目标）'
+    except Exception:  # noqa: BLE001
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
+        logger.warning("destructive-gate: GW-002 脚本正文写目标解析失败", exc_info=True)
+    return None
+
+

@@ -85,6 +85,69 @@ def _wide_reason(src_lines, handler):
     return "reason:" in ctx or "hygiene:ignore" in ctx
 
 
+def _module_checks(path, root, out):
+    """C01 文件行数 + C05 顶层包模块数（只约束插件顶层包，不管内部子包）。"""
+    if out["file_lines"] > MAX_FILE_LINES:
+        out["violations"].append(f"file_lines={out['file_lines']}>{MAX_FILE_LINES}")
+    mods = len([f for f in os.listdir(os.path.dirname(path))
+                if f.endswith(".py") and f != "__init__.py"
+                and os.path.isfile(os.path.join(os.path.dirname(path), f))])
+    _is_top_pkg = (os.path.basename(path) == "__init__.py"
+                   and os.path.dirname(os.path.dirname(path)) == os.path.join(root, "packages"))
+    if _is_top_pkg and mods < MIN_PKG_MODULES:  # C05：只约束插件顶层包，不管内部子包
+        out["violations"].append(f"pkg_modules={mods}<{MIN_PKG_MODULES}")
+
+
+def _func_violations(n, out):
+    """C02/C03/C04：单函数行数/嵌套/CCN。"""
+    size = (n.end_lineno or n.lineno) - n.lineno + 1
+    if size > MAX_FUNC_LINES:
+        out["violations"].append(f"func_lines={size}>{MAX_FUNC_LINES} @{n.lineno} {n.name}")
+    d = _depth(n)
+    if d > MAX_NESTING:
+        out["violations"].append(f"nesting={d}>{MAX_NESTING} @{n.lineno} {n.name}")
+    c = _ccn(n)
+    if c > MAX_CCN:
+        out["violations"].append(f"ccn={c}>{MAX_CCN} @{n.lineno} {n.name}")
+
+
+def _except_violation(n, lines, out):
+    """C06：裸 except / 无 reason 的宽 except。"""
+    t = n.type
+    name = "bare" if t is None else (t.id if isinstance(t, ast.Name) else "other")
+    if name not in WIDE:
+        return
+    out["wide_except"] += 1
+    if name == "bare":
+        out["violations"].append(f"bare_except @{n.lineno}")
+    elif not _wide_reason(lines, n):
+        out["violations"].append(f"wide_except_no_reason @{n.lineno}")
+
+
+def _call_violation(n, out):
+    """C11：sys.path.insert。"""
+    if (n.func.attr == "insert" and isinstance(n.func.value, ast.Attribute)
+            and n.func.value.attr == "path"):
+        out["violations"].append(f"sys_path_insert @{n.lineno}")
+
+
+def _node_violations(n, lines, out):
+    """单个 AST 节点上的 C02/C03/C04/C06/C11 检查。"""
+    if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        _func_violations(n, out)
+    elif isinstance(n, ast.ExceptHandler):
+        _except_violation(n, lines, out)
+    elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute):
+        _call_violation(n, out)
+
+
+def _todo_checks(lines, out):
+    for ln, text in enumerate(lines, 1):
+        st = text.strip()
+        if (st.startswith("# TODO") or st.startswith("# FIXME")) and "DEBT-" not in st:
+            out["violations"].append(f"todo_without_id @{ln}")
+
+
 def measure(path, root):
     src = open(path, encoding="utf-8").read()
     lines = src.splitlines()
@@ -95,43 +158,10 @@ def measure(path, root):
     except SyntaxError as e:
         out["violations"].append(f"syntax: {e}")
         return out
-    if out["file_lines"] > MAX_FILE_LINES:
-        out["violations"].append(f"file_lines={out['file_lines']}>{MAX_FILE_LINES}")
-    mods = len([f for f in os.listdir(os.path.dirname(path))
-                if f.endswith(".py") and f != "__init__.py"
-                and os.path.isfile(os.path.join(os.path.dirname(path), f))])
-    _is_top_pkg = (os.path.basename(path) == "__init__.py"
-                   and os.path.dirname(os.path.dirname(path)) == os.path.join(root, "packages"))
-    if _is_top_pkg and mods < MIN_PKG_MODULES:  # C05：只约束插件顶层包，不管内部子包
-        out["violations"].append(f"pkg_modules={mods}<{MIN_PKG_MODULES}")
+    _module_checks(path, root, out)
     for n in ast.walk(tree):
-        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            size = (n.end_lineno or n.lineno) - n.lineno + 1
-            if size > MAX_FUNC_LINES:
-                out["violations"].append(f"func_lines={size}>{MAX_FUNC_LINES} @{n.lineno} {n.name}")
-            d = _depth(n)
-            if d > MAX_NESTING:
-                out["violations"].append(f"nesting={d}>{MAX_NESTING} @{n.lineno} {n.name}")
-            c = _ccn(n)
-            if c > MAX_CCN:
-                out["violations"].append(f"ccn={c}>{MAX_CCN} @{n.lineno} {n.name}")
-        elif isinstance(n, ast.ExceptHandler):
-            t = n.type
-            name = "bare" if t is None else (t.id if isinstance(t, ast.Name) else "other")
-            if name in WIDE:
-                out["wide_except"] += 1
-                if name == "bare":
-                    out["violations"].append(f"bare_except @{n.lineno}")
-                elif not _wide_reason(lines, n):
-                    out["violations"].append(f"wide_except_no_reason @{n.lineno}")
-        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute):
-            if (n.func.attr == "insert" and isinstance(n.func.value, ast.Attribute)
-                    and n.func.value.attr == "path"):
-                out["violations"].append(f"sys_path_insert @{n.lineno}")
-    for ln, text in enumerate(lines, 1):
-        st = text.strip()
-        if (st.startswith("# TODO") or st.startswith("# FIXME")) and "DEBT-" not in st:
-            out["violations"].append(f"todo_without_id @{ln}")
+        _node_violations(n, lines, out)
+    _todo_checks(lines, out)
     out["score"] = {
         "file_lines": out["file_lines"],
         "func_max": max([(n.end_lineno or n.lineno) - n.lineno + 1 for n in ast.walk(tree)
@@ -181,6 +211,27 @@ def load_baseline(path):
     return data
 
 
+def _compare_file(r, known, red, improved, ratchet_ok):
+    """单文件：无旧账条目→全红；有→只判「比旧账更差」，变好记 INFO。"""
+    base = known.get(r["path"])
+    if not base:
+        red.extend(f"{r['path']}: {v}" for v in r["violations"])
+        return
+    worse = []
+    if "file_lines" in base and r["score"]["file_lines"] > base["file_lines"]:
+        worse.append(f"file_lines={r['score']['file_lines']}>{base.get('file_lines')}")
+    if "func_max" in base and r["score"]["func_max"] > base["func_max"]:
+        worse.append(f"func_max={r['score']['func_max']}>{base.get('func_max')}")
+    if "wide_except" in base and r["score"]["wide_except"] > base["wide_except"]:
+        worse.append(f"wide_except={r['score']['wide_except']}>{base.get('wide_except')}")
+    red.extend(f"{r['path']}: WORSE {w}" for w in worse)
+    if (("file_lines" in base and r["score"]["file_lines"] < base["file_lines"])
+            or ("func_max" in base and r["score"]["func_max"] < base["func_max"])
+            or r["score"]["wide_except"] < base.get("wide_except", 0)):
+        improved.append(f"{r['path']}: now {r['score']} vs baseline {base}")
+    ratchet_ok.append(r["path"])
+
+
 def run(root, baseline_path, honor_baseline=True):
     bl = load_baseline(baseline_path) if honor_baseline else {}
     known = bl.get("files", {})
@@ -189,23 +240,7 @@ def run(root, baseline_path, honor_baseline=True):
     for r in results:
         if not r["violations"]:
             continue
-        base = known.get(r["path"])
-        if not base:
-            red.extend(f"{r['path']}: {v}" for v in r["violations"])
-            continue
-        worse = []
-        if "file_lines" in base and r["score"]["file_lines"] > base["file_lines"]:
-            worse.append(f"file_lines={r['score']['file_lines']}>{base.get('file_lines')}")
-        if "func_max" in base and r["score"]["func_max"] > base["func_max"]:
-            worse.append(f"func_max={r['score']['func_max']}>{base.get('func_max')}")
-        if "wide_except" in base and r["score"]["wide_except"] > base["wide_except"]:
-            worse.append(f"wide_except={r['score']['wide_except']}>{base.get('wide_except')}")
-        red.extend(f"{r['path']}: WORSE {w}" for w in worse)
-        if (("file_lines" in base and r["score"]["file_lines"] < base["file_lines"])
-                or ("func_max" in base and r["score"]["func_max"] < base["func_max"])
-                or r["score"]["wide_except"] < base.get("wide_except", 0)):
-            improved.append(f"{r['path']}: now {r['score']} vs baseline {base}")
-        ratchet_ok.append(r["path"])
+        _compare_file(r, known, red, improved, ratchet_ok)
     shape = check_pkg_shape(root)
     missing, unlisted = check_fixtures(root, bl)
     debt = {k: v for k, v in known.items() if k in [r["path"] for r in results]}
@@ -217,6 +252,53 @@ def run(root, baseline_path, honor_baseline=True):
             "fixtures_unlisted": unlisted, "grandfathered": debt,
             "improved": improved, "measured": results,
             "debt_now": debt_now, "debt_prev": debt_prev}
+
+
+def _write_baseline_file(args, root, res):
+    files = {}
+    for r in res["measured"]:
+        if r["violations"]:
+            files[r["path"]] = {**r["score"], "debt": args.debt_id}
+    missing, _ = check_fixtures(root, {})
+    data = {"_note": "旧代码豁免账本：只许降不许升；新增文件不得入账",
+            "files": files,
+            "fixtures_exempt": {m: args.debt_id for m in missing}}
+    # 2026-12-13 修：原实现只写 files/fixtures_exempt，把 debt_totals 丢掉 ⇒ 之后的 --assert-debt
+    # 拿不到基线总量，判定「无法证明总量未升」直接硬红（本轮 CI 踩了两次）。
+    total = 0
+    for r in res["measured"]:
+        v = r.get("violations") or []
+        total += len(v) if isinstance(v, (list, tuple)) else int(v)
+    data["debt_totals"] = {"violations": total}
+    json.dump(data, open(args.write_baseline, "w", encoding="utf-8"),
+              ensure_ascii=False, indent=2, sort_keys=True)
+    print(f"baseline written: {args.write_baseline} files={len(files)} "
+          f"fixtures_exempt={len(missing)}")
+
+
+def _print_report(res):
+    for r in res["measured"]:
+        if r["violations"] and r["path"] in res["grandfathered"]:
+            print(f"WARN(grandfathered) {r['path']} | {len(r['violations'])} 处 "
+                  f"{r['score']}")
+    for line in res["red"]:
+        print(f"FAIL {line}")
+    for x in res["shape"]:
+        print(f"FAIL pkg_shape missing {x}")
+    for x in res["fixtures_missing"]:
+        print(f"WARN(fixtures) {x} 无 tests/*.py")
+    for x in res["fixtures_unlisted"]:
+        print(f"FAIL fixtures_unlisted {x}")
+    for x in res["improved"]:
+        print(f"INFO debt-reduced {x}")
+
+
+def _summary_rc(res):
+    print(f"DEBT now={res.get('debt_now')} baseline={res.get('debt_prev')}")
+    hard = len(res["red"]) + len(res["shape"]) + len(res["fixtures_unlisted"])
+    print(f"SUMMARY files={len(res['measured'])} grandfathered={len(res['grandfathered'])} "
+          f"hard_fail={hard}")
+    return 1 if hard else 0
 
 
 def main(argv=None):
@@ -240,49 +322,14 @@ def main(argv=None):
     res = run(root, args.baseline, honor_baseline=not args.no_baseline)
 
     if args.write_baseline:
-        files = {}
-        for r in res["measured"]:
-            if r["violations"]:
-                files[r["path"]] = {**r["score"], "debt": args.debt_id}
-        missing, _ = check_fixtures(root, {})
-        data = {"_note": "旧代码豁免账本：只许降不许升；新增文件不得入账",
-                "files": files,
-                "fixtures_exempt": {m: args.debt_id for m in missing}}
-        # 2026-12-13 修：原实现只写 files/fixtures_exempt，把 debt_totals 丢掉 ⇒ 之后的 --assert-debt
-        # 拿不到基线总量，判定「无法证明总量未升」直接硬红（本轮 CI 踩了两次）。
-        total = 0
-        for r in res["measured"]:
-            v = r.get("violations") or []
-            total += len(v) if isinstance(v, (list, tuple)) else int(v)
-        data["debt_totals"] = {"violations": total}
-        json.dump(data, open(args.write_baseline, "w", encoding="utf-8"),
-                  ensure_ascii=False, indent=2, sort_keys=True)
-        print(f"baseline written: {args.write_baseline} files={len(files)} "
-              f"fixtures_exempt={len(missing)}")
+        _write_baseline_file(args, root, res)
         return 0
 
     if not args.quiet:
-        for r in res["measured"]:
-            if r["violations"] and r["path"] in res["grandfathered"]:
-                print(f"WARN(grandfathered) {r['path']} | {len(r['violations'])} 处 "
-                      f"{r['score']}")
-        for line in res["red"]:
-            print(f"FAIL {line}")
-        for x in res["shape"]:
-            print(f"FAIL pkg_shape missing {x}")
-        for x in res["fixtures_missing"]:
-            print(f"WARN(fixtures) {x} 无 tests/*.py")
-        for x in res["fixtures_unlisted"]:
-            print(f"FAIL fixtures_unlisted {x}")
-        for x in res["improved"]:
-            print(f"INFO debt-reduced {x}")
+        _print_report(res)
     if args.assert_debt and res.get("debt_prev") is None:
         res["red"].append("debt-increased: baseline 缺 debt_totals，无法证明总量未升")
-    print(f"DEBT now={res.get('debt_now')} baseline={res.get('debt_prev')}")
-    hard = len(res["red"]) + len(res["shape"]) + len(res["fixtures_unlisted"])
-    print(f"SUMMARY files={len(res['measured'])} grandfathered={len(res['grandfathered'])} "
-          f"hard_fail={hard}")
-    return 1 if hard else 0
+    return _summary_rc(res)
 
 
 if __name__ == "__main__":

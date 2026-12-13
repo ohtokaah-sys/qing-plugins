@@ -22,6 +22,13 @@ import json
 
 from .host_imports import load_host_module
 
+from ._drift_steps import (
+    _guard_user_message,
+    _log_drift_hit,
+    _phrase_hit,
+    _write_probe,
+)
+
 logger = logging.getLogger(__name__)
 
 DRIFT_PHRASES = [
@@ -33,7 +40,6 @@ EXCLUDE = [
     "要不要", "做不做", "下一个", "下一步", "下一章", "重新生成", "重新跑", "重试",
     "改成",  # 同任务调整（改成B版本≠切换）
 ]
-SYSTEM_PREFIX = ("IMPORTANT:", "CONTEXT COMPACTION", "ASYNC", "MEDIA:")
 STATE_DIR = os.path.expanduser("~/.hermes/state")
 
 
@@ -99,6 +105,8 @@ def _authz_ledger(**kwargs):
     return None
 
 
+SYSTEM_PREFIX = ("IMPORTANT:", "CONTEXT COMPACTION", "ASYNC", "MEDIA:")
+
 def _is_system_msg(text: str) -> bool:
     """系统伪消息过滤——短消息不误伤（[ 开头的用户短消息不过滤）"""
     if text.startswith(SYSTEM_PREFIX):
@@ -108,12 +116,30 @@ def _is_system_msg(text: str) -> bool:
     return False
 
 
+SYSTEM_PREFIX = ("IMPORTANT:", "CONTEXT COMPACTION", "ASYNC", "MEDIA:")
+
+def _is_system_msg(text: str) -> bool:
+    """系统伪消息过滤——短消息不误伤（[ 开头的用户短消息不过滤）"""
+    if text.startswith(SYSTEM_PREFIX):
+        return True
+    if text.startswith("[") and len(text) > 100:
+        return True
+    return False
+
+
+
+
+def _msg_text(m) -> str:
+    """取消息正文（content 优先，api_content 兜底）——原为三处内联 or 链，2026-12-13 F2 提出。"""
+    return str(m.get("content") or m.get("api_content") or "")
+
+
 def _task_anchor(recent: list) -> str:
     """提取任务锚点：tool 路径 → tool 头 → assistant 文本（tool 优先）"""
     # 第一优先：tool 输出中的文件路径 / MEDIA
     for m in reversed(recent):
         if m.get("role") == "tool":
-            content = str(m.get("content") or m.get("api_content") or "")
+            content = _msg_text(m)
             paths = re.findall(
                 r"(?:~?/[A-Za-z0-9_\-./]+\.[A-Za-z0-9]+|MEDIA:[A-Za-z0-9_\-./]+)",
                 content,
@@ -123,13 +149,13 @@ def _task_anchor(recent: list) -> str:
     # 第二优先：tool 输出头
     for m in reversed(recent):
         if m.get("role") == "tool":
-            content = str(m.get("content") or m.get("api_content") or "").strip()
+            content = _msg_text(m).strip()
             if content:
                 return "「" + content[:40] + "」"
     # 第三优先：assistant 交付前 60 字
     for m in reversed(recent):
         if m.get("role") == "assistant":
-            content = str(m.get("content") or m.get("api_content") or "").strip()
+            content = _msg_text(m).strip()
             if content:
                 return "「" + content[:60] + "」"
     return "最近任务"
@@ -138,77 +164,19 @@ def _task_anchor(recent: list) -> str:
 def _detect_drift(**kwargs):
     """顶层 try——任何异常静默返回 None（框架已有 callback try/except，双保险）"""
     try:
-        user_msg = kwargs.get("user_message", "") or ""
-        if not isinstance(user_msg, str):
-            return None  # 多模态 list 守卫
-        if kwargs.get("is_first_turn", True):
-            return None  # 保守默认首轮
-
-        text = user_msg.strip()
-        if not text:
+        guarded = _guard_user_message(kwargs)
+        if guarded is None:
             return None
-        if _is_system_msg(text):
-            return None
+        text, recent, total = guarded
 
-        history = kwargs.get("conversation_history", []) or []
-        history = history[:-1]  # 去当前轮（实施时日志验证假设）
-        recent = history[-10:]  # 窗口限定
-
-        # 任务状态门控：最近 4 条无 assistant/tool 交付 → 无旧任务 → 不触发
-        has_recent_task = any(
-            m.get("role") in ("assistant", "tool") for m in recent[-4:]
-        )
-        if not has_recent_task:
-            return None
-
-        # 命中短语（存实际命中词，非正则整串）
-        hit = None
-        for pat in DRIFT_PHRASES:
-            m = re.search(pat, text)
-            if m:
-                hit = m.group(0)
-                break
+        hit = _phrase_hit(text)
         if not hit:
-            return None
-        # 排除表：命中词本身在排除表 → 同任务调整
-        if hit in EXCLUDE:
             return None
 
         anchor = _task_anchor(recent)
 
-        # 命中日志（敏感截断 30 字 + 加分母）
-        try:
-            entry = {
-                "t": time.strftime("%Y-%m-%d %H:%M:%S"),
-                "hit": hit,
-                "msg": text[:30],
-                "total": len(history),
-            }
-            os.makedirs(STATE_DIR, exist_ok=True)
-            log_path = os.path.join(STATE_DIR, "intent_drift_log.jsonl")
-            with open(log_path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-            try:
-                os.chmod(log_path, 0o600)  # 敏感信息权限
-            except Exception as _ce:
-            # reason: chmod 600 失败时该日志仍可写：权限降级属需人工介入项，改为写降级留痕（不再静默）
-                try:
-                    from ._degraded import degraded
-                    degraded("intent-drift.chmod600", f"{type(_ce).__name__}: {_ce} path={log_path}")
-                except Exception:
-                # reason: 留痕模块自身不可用时只放弃留痕，不得把权限问题升级成崩溃
-                    pass
-        except Exception:
-        # reason: 同上：chmod 失败不阻断写入，避免因权限问题丢审计记录（记录在案优于拒绝记录）
-            pass
-
-        # probe（hook 生效心跳）
-        try:
-            with open(os.path.join(STATE_DIR, "intent_drift_probe"), "w") as f:
-                f.write(time.strftime("%Y-%m-%d %H:%M:%S"))
-        except Exception:
-        # reason: 写 intent-drift 探针失败：探针供巡检读取，不影响本次裁决
-            pass
+        _log_drift_hit(hit, text, total)
+        _write_probe()
 
         return {
             "context": (

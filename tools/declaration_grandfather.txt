@@ -1,13 +1,17 @@
-# Q5 存量：文档引用了仓库里不存在的东西（2026-12-13 盘点）。只许下降。
-# 格式：<md 路径>	<引用>
-.github/pull_request_template.md	tools/public_api.json
-AGENTS.md	docs/templates/PACKAGE_SKELETON.md
-docs/CODE_QUALITY.md	docs/templates/PACKAGE_SKELETON.md
-docs/CODE_QUALITY.md	tools/public_api.json
-docs/REFACTOR_PROTOCOL.md	_partN.py
-docs/REFACTOR_PROTOCOL.md	split_manifest.json
-docs/refactor/destructive-gate/BLUEPRINT.md	packages/destructive-gate/__init__.py.v1
-docs/refactor/destructive-gate/BLUEPRINT.md	rules/patterns.yaml
-docs/refactor/loader-evidence.md	plugins/plugin_loader.py
-packages/destructive-gate/README.md	policy.yaml
-README.md	state/s2d_bak
+# 声明一致性 grandfather 白名单 —— 只许下降，不许新增
+#
+# 格式：<md 路径>\t<引用>\t<为什么暂时允许失效 + 失效判据>
+#   第三列必填；失效判据要能被下一轮核对直接执行（「引用文件进了仓 / 文档改了口径」）。
+#
+# 机械执法（tools/check_declaration_consistency.py）：
+#   1) 白名单外出现失效引用 → FAIL
+#   2) 条目失效（引用已存在，或文档已不再引用）→ FAIL，逼你删条目
+#   3) 条目数 > ENTRY_CAP → FAIL
+#   4) ENTRY_CAP 相对上一提交（HEAD~1，CI 用 fetch-depth: 2）只许降不许升
+#
+# 2026-12-13：原 10 条全部真修或改口径后清零（E 线，#7）。
+#   修复去向：public_api → tools/golden/api_manifest.json；骨架 → docs/templates/PACKAGE_SKELETON.md；
+#   切片产物/不存在路径/私有部署路径 → 文档改为不入库/[内部] 口径。
+#   往这里加条目会让 CI 立刻变红——先证明为什么修不了。
+#
+# ENTRY_CAP=0

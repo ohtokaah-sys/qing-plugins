@@ -60,28 +60,36 @@ def load_debt(pkg):
     return json.load(open(BASELINE, encoding="utf-8")).get(pkg)
 
 
+def _new_without_debt(cur):
+    new = []
+    new += ["文件行数 %s: %d > %d" % (k, v, MAX_FILE_LINES) for k, v in cur["files"].items()]
+    new += ["函数行数 %s:%s %d > %d" % (f[0], f[1], f[2], MAX_FUNC_LINES) for f in cur["funcs"]]
+    if cur["modules"] < MIN_MODULES:
+        new.append("模块数 %d < %d" % (cur["modules"], MIN_MODULES))
+    return new
+
+
+def _new_with_debt(cur, debt, strict):
+    new = []
+    for k, v in cur["files"].items():
+        if k not in debt["files"] or v > debt["files"][k]:
+            new.append("文件行数新增/恶化 %s: %d（账本 %s）" % (k, v, debt["files"].get(k)))
+    dmap = {f[1]: f[2] for f in debt["funcs"]}  # 按函数名记账：搬文件不算新增
+    for rel, name, ln in cur["funcs"]:
+        if dmap.get(name, 0) < ln:
+            new.append("函数行数新增/恶化 %s:%s %d（账本 %s）" % (rel, name, ln, dmap.get(name)))
+    if debt["modules"] >= MIN_MODULES and cur["modules"] < MIN_MODULES:
+        new.append("模块数下降 %d < %d" % (cur["modules"], MIN_MODULES))
+    if strict and (cur["files"] or cur["funcs"] or cur["modules"] < MIN_MODULES):
+        new.append("STRICT: 旧账未清零（files=%d funcs=%d modules=%d）"
+                   % (len(cur["files"]), len(cur["funcs"]), cur["modules"]))
+    return new
+
+
 def gate(pkg, strict):
     cur, errs = scan(pkg)
     debt = load_debt(pkg)
-    new = []
-    if debt is None:
-        new += ["文件行数 %s: %d > %d" % (k, v, MAX_FILE_LINES) for k, v in cur["files"].items()]
-        new += ["函数行数 %s:%s %d > %d" % (f[0], f[1], f[2], MAX_FUNC_LINES) for f in cur["funcs"]]
-        if cur["modules"] < MIN_MODULES:
-            new.append("模块数 %d < %d" % (cur["modules"], MIN_MODULES))
-    else:
-        for k, v in cur["files"].items():
-            if k not in debt["files"] or v > debt["files"][k]:
-                new.append("文件行数新增/恶化 %s: %d（账本 %s）" % (k, v, debt["files"].get(k)))
-        dmap = {f[1]: f[2] for f in debt["funcs"]}  # 按函数名记账：搬文件不算新增
-        for rel, name, ln in cur["funcs"]:
-            if dmap.get(name, 0) < ln:
-                new.append("函数行数新增/恶化 %s:%s %d（账本 %s）" % (rel, name, ln, dmap.get(name)))
-        if debt["modules"] >= MIN_MODULES and cur["modules"] < MIN_MODULES:
-            new.append("模块数下降 %d < %d" % (cur["modules"], MIN_MODULES))
-        if strict and (cur["files"] or cur["funcs"] or cur["modules"] < MIN_MODULES):
-            new.append("STRICT: 旧账未清零（files=%d funcs=%d modules=%d）"
-                       % (len(cur["files"]), len(cur["funcs"]), cur["modules"]))
+    new = _new_without_debt(cur) if debt is None else _new_with_debt(cur, debt, strict)
     print("[quality] 模块数=%d 文件超限=%d 函数超限=%d 新增违规=%d"
           % (cur["modules"], len(cur["files"]), len(cur["funcs"]), len(new)))
     for e in new + errs:

@@ -143,25 +143,35 @@ def _batch_is_readonly(cmd: str, body: str | None = None) -> bool:
         return False
 
     segs = [s.strip() for s in re.split(r"&&|\|\||[;|\n]", text) if s.strip()]
-    if segs:
-        all_ro = True
-        for seg in segs:
-            s = re.sub(r"^(?:sudo|command|env|timeout\s+\S+|nice(?:\s+-\S+)?)\s+", "", seg).strip()
-            if not (s.startswith(_BATCH_READONLY_HEADS)
-                    or s.startswith(("git log", "git diff", "git show", "git status"))):
-                all_ro = False
-                break
-        if all_ro:
-            return True
+    if _batch_all_readonly_segs(segs):
+        return True
 
     m = re.match(
         r"^(?:cd\s+\S+\s*&&\s*)?(?:python3?|bash|sh)\s+([^\s|;&<>]*\.(?:py|sh))(?:\s|$)",
         text)
     if m:
-        b = body
-        if b is None or not b.strip():
-            # 空串也是"没拿到证据"：网关按相对路径解析失败时给的就是空串（实测 2026-12-03）。
-            b = _resolve_rel_body(text, m.group(1))
-        if b is not None and b.strip() and not _batch_has_write_marker(b, is_body=True):
-            return True
+        return _batch_script_readonly(text, m.group(1), body)
+    return False
+
+
+def _batch_all_readonly_segs(segs: list) -> bool:
+    """每个命令段都以只读程序开头（去 sudo/env/timeout/nice 前缀后判定）。"""
+    if not segs:
+        return False
+    for seg in segs:
+        s = re.sub(r"^(?:sudo|command|env|timeout\s+\S+|nice(?:\s+-\S+)?)\s+", "", seg).strip()
+        if not (s.startswith(_BATCH_READONLY_HEADS)
+                or s.startswith(("git log", "git diff", "git show", "git status"))):
+            return False
+    return True
+
+
+def _batch_script_readonly(text: str, rel: str, body: str | None) -> bool:
+    """② 只调用了一个 .py/.sh → 拿到正文且正文无任何写入特征才算只读。"""
+    b = body
+    if b is None or not b.strip():
+        # 空串也是"没拿到证据"：网关按相对路径解析失败时给的就是空串（实测 2026-12-03）。
+        b = _resolve_rel_body(text, rel)
+    if b is not None and b.strip() and not _batch_has_write_marker(b, is_body=True):
+        return True
     return False
