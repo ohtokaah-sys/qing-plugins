@@ -29,8 +29,8 @@ from ..checks.pre_tool import (
     _split_segments,
 )
 from ..paths.rules import (
-    GEM12_HOST,
-    GEM12_IP,
+    PROD_HOST,
+    PROD_IP,
     NOTEBOOK_ALLOWED,
     NOTEBOOK_HOSTS,
     SSH_ALLOW_HOSTS_FILE,
@@ -105,11 +105,11 @@ def _code_spec_violation(cmd, spec):
         return None
     if _IPV4_RE.match(host):
         # 2026-10-27：与 terminal 侧同口径 —— 清单内的 IPv4 放行
-        if host != GEM12_IP and not _host_allowed(host):
-            return f"{spec}（非 gem12 IP 且不在允许清单）"
+        if host != PROD_IP and not _host_allowed(host):
+            return f"{spec}（非 <生产主机> IP 且不在允许清单）"
         return None
     if cmd in _REMOTE_LOGIN_COMMANDS and not _host_allowed(host):
-        return f"{spec}（非 gem12 主机且不在允许清单）"
+        return f"{spec}（非 <生产主机> 主机且不在允许清单）"
     return None
 
 
@@ -380,11 +380,11 @@ def _remote_spec_violation(cmd, spec, nb_open):
         # 2026-10-27：允许清单对 IPv4 也要生效——原来只认 <HOST>，
         # `ssh <user>@<LAN_HOST>` 被「非 <HOST> IP」拦死，清单形同虚设。
         # 语义不变：清单之外的 IPv4 一律拦。
-        if host != GEM12_IP and not _host_allowed(host):
-            return f"{spec}（非 gem12 IP 且不在允许清单）"
+        if host != PROD_IP and not _host_allowed(host):
+            return f"{spec}（非 <生产主机> IP 且不在允许清单）"
         return None
     if cmd in _REMOTE_LOGIN_COMMANDS and not _host_allowed(host):
-        return f"{spec}（非 gem12 主机且不在允许清单 {SSH_ALLOW_HOSTS_FILE}）"
+        return f"{spec}（非 <生产主机> 主机且不在允许清单 {SSH_ALLOW_HOSTS_FILE}）"
     return None
 
 
@@ -398,10 +398,10 @@ def _token_host_violations(_args, _nb_open, _specs_seen):
             continue
         if token in NOTEBOOK_HOSTS:
             out.append(f"{token}（笔记本——已永久退役）")
-        elif token not in (GEM12_IP, GEM12_HOST, "localhost", "127.0.0.1") \
+        elif token not in (PROD_IP, PROD_HOST, "localhost", "127.0.0.1") \
                 and _IPV4_RE.match(token) and not _host_allowed(token):
             # 2026-10-27：同上——裸 IP 扫描也要认清单（否则 `ping <LAN_HOST>` 仍被拦）
-            out.append(f"{token}（非 gem12 IP 且不在允许清单）")
+            out.append(f"{token}（非 <生产主机> IP 且不在允许清单）")
     return out
 
 
