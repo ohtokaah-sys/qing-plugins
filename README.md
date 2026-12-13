@@ -16,8 +16,8 @@
 - `` `make ci` `` 是本仓**唯一权威门禁**：13 项检查含 `golden`、`conformance`、`except_reason`、`degradation`，
   绿＝全部绿（外部 `quality_selfcheck` 的 `wide_except` 是更严的外部视角，口径差异见 `KNOWN_LIMITS.md` KL-01）。
   实现是 `tools/ci_checks.py`，零第三方依赖：语法、包结构、hook 声明、隐私扫描、声明完整性。**CI 只跑这一层**。
-- `make test`（= `tools/run_tests.py`）：`legacy/` 回归脚本 + `packages/*/tests` 契约与冒烟。干净隔离 HOME 下已实测全绿，
-  不需要预先准备 `~/.hermes`（见下方双口径基线）。
+- `make test`（= `tools/run_tests.py`）：`legacy/` 回归脚本 + `packages/*/tests` 契约与冒烟。具体数字不写在这里，
+  跑下方「复跑命令」看 SUMMARY 末行——文档里的 pass 数总会过期，以命令输出为准。
 
 ## 一句话
 
