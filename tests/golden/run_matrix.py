@@ -6,8 +6,8 @@
   python3 run_matrix.py destructive-gate
 
 每条 case 只调一个模块级函数（名字重构前后不变，靠 __init__.py re-export）；
-记录 action + 归一化后的完整对象，逐条 diff。归一化只做三类：临时目录、时间戳、
-确认码，其余任何差异都算红。
+记录 action + 归一化后的完整对象，逐条 diff。归一化只做四类：临时目录、时间戳、
+确认码、本机私有主机标识（基线是公开仓夹具，不能把真实主机名/IP 固化进去）。
 """
 import importlib.util
 import json
@@ -68,8 +68,35 @@ def prepare_sandbox():
     return tmp
 
 
+def _private_host_tokens():
+    """本机私有主机标识（~/.hermes/l0_hosts.yaml 的取值）→ 基线里归一化为 <HOST>。
+
+    基线进公开仓，真主机名/IP 不得落盘（2026-12-13 隐私清洗）。干净 runner 上
+    没有该配置 ⇒ 空表、逐字比对（更严，不放水）。
+    """
+    path = os.path.expanduser("~/.hermes/l0_hosts.yaml")
+    data = {}
+    try:
+        import yaml
+        with open(path, encoding="utf-8") as f:
+            data = yaml.safe_load(f) or {}
+    except (OSError, ImportError, ValueError):
+        data = {}
+    vals = []
+    for v in (data.values() if isinstance(data, dict) else []):
+        if isinstance(v, (str, int)):
+            vals.append(str(v))
+        elif isinstance(v, list):
+            vals.extend(str(x) for x in v if isinstance(x, (str, int)))
+    skip = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
+    # 长值优先：短主机名先替换会让长 IP 失去匹配
+    return sorted({v for v in vals if len(v) >= 4 and v not in skip}, key=len, reverse=True)
+
+
 def normalize(text, tmp):
     text = text.replace(tmp, "<TMP>")
+    for tok in _private_host_tokens():
+        text = text.replace(tok, "<HOST>")
     text = re.sub(r"/home/[^/\"]+", "<HOME>", text)
     text = re.sub(r"@confirm:[0-9A-Fa-f]{6}", "@confirm:<CODE>", text)
     text = re.sub(r"\b[0-9A-Fa-f]{6}\b", "<CODE>", text)
@@ -112,25 +139,9 @@ def apply_sets(mods, sets):
     return saved
 
 
-def main():
-    if len(sys.argv) < 2:
-        print("usage: run_matrix.py <package> [--record]")
-        return 2
-    package = sys.argv[1]
-    record = "--record" in sys.argv
-    tmp = prepare_sandbox()
-    loader = _load_loader()
-
-    module_name = "golden_" + package.replace("-", "_")
-    mod = loader.load_plugin(os.path.join(REPO, "packages", package), module_name)
-    mods = loader.plugin_modules(module_name)
-
+def _run_cases(mod, mods, cases):
+    """逐条跑 fixture → results。异常只兜业务异常（见下方 reason 注释），系统级异常照旧炸。"""
     results = []
-    cases, baseline_path = load_cases(package, tmp)
-    # 退化输入（空集合）：manifest 里 0 条 case ⇒ 一条用例都没跑，不能报 OK 0 cases
-    if not cases:
-        print("FAIL 退化输入：%s manifest 里 0 条 case，等于没跑" % package)
-        return 2
     for case in cases:
         fn = getattr(mod, case["fn"], None)
         if fn is None:
@@ -149,14 +160,62 @@ def main():
                 setattr(m, key, value)
         results.append({"id": case["id"], "fn": case["fn"],
                         "out": json.loads(json.dumps(out, ensure_ascii=False, default=str))})
+    return results
+
+
+def _record(text, results, baseline_path):
+    with open(baseline_path, "w", encoding="utf-8") as f:
+        f.write(text)
+    print("recorded %d cases -> %s" % (len(results), baseline_path))
+    return 0
+
+
+def _diff(results, baseline):
+    """逐条比对 + 打印。返回 0/1（与拆分前完全同一文案与判定）。"""
+    base_map = {r["id"]: r for r in baseline}
+    diffs = []
+    for r in results:
+        b = base_map.get(r["id"])
+        if b != r:
+            diffs.append((r["id"], json.dumps(b, ensure_ascii=False)[:500] if b else "<无基线>",
+                          json.dumps(r, ensure_ascii=False)[:500]))
+    for e in sorted(set(base_map) - {r["id"] for r in results}):
+        diffs.append((e, "基线有、本轮没有", ""))
+    if not diffs:
+        print("OK %d cases, 0 diff" % len(results))
+        return 0
+    print("DIFF %d/%d" % (len(diffs), len(results)))
+    for d in diffs:
+        print(" -", d[0])
+        print("   base:", d[1])
+        print("   now :", d[2])
+    return 1
+
+
+def main():
+    if len(sys.argv) < 2:
+        print("usage: run_matrix.py <package> [--record]")
+        return 2
+    package = sys.argv[1]
+    record = "--record" in sys.argv
+    tmp = prepare_sandbox()
+    loader = _load_loader()
+
+    module_name = "golden_" + package.replace("-", "_")
+    mod = loader.load_plugin(os.path.join(REPO, "packages", package), module_name)
+    mods = loader.plugin_modules(module_name)
+
+    cases, baseline_path = load_cases(package, tmp)
+    # 退化输入（空集合）：manifest 里 0 条 case ⇒ 一条用例都没跑，不能报 OK 0 cases
+    if not cases:
+        print("FAIL 退化输入：%s manifest 里 0 条 case，等于没跑" % package)
+        return 2
+    results = _run_cases(mod, mods, cases)
 
     text = normalize(json.dumps(results, ensure_ascii=False, indent=1, sort_keys=True), tmp)
     results = json.loads(text)
     if record:
-        with open(baseline_path, "w", encoding="utf-8") as f:
-            f.write(text)
-        print("recorded %d cases -> %s" % (len(results), baseline_path))
-        return 0
+        return _record(text, results, baseline_path)
 
     if not os.path.exists(baseline_path):
         print("缺少基线: " + baseline_path)
@@ -167,24 +226,7 @@ def main():
     if not baseline:
         print("FAIL 退化输入：基线 %s 为空列表，无从比对" % baseline_path)
         return 2
-    base_map = {r["id"]: r for r in baseline}
-    diffs = []
-    for r in results:
-        b = base_map.get(r["id"])
-        if b != r:
-            diffs.append((r["id"], json.dumps(b, ensure_ascii=False)[:500] if b else "<无基线>",
-                          json.dumps(r, ensure_ascii=False)[:500]))
-    for e in sorted(set(base_map) - {r["id"] for r in results}):
-        diffs.append((e, "基线有、本轮没有", ""))
-    if diffs:
-        print("DIFF %d/%d" % (len(diffs), len(results)))
-        for d in diffs:
-            print(" -", d[0])
-            print("   base:", d[1])
-            print("   now :", d[2])
-        return 1
-    print("OK %d cases, 0 diff" % len(results))
-    return 0
+    return _diff(results, baseline)
 
 
 if __name__ == "__main__":
