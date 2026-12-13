@@ -123,3 +123,10 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **处置**：① `.github/workflows/ci.yml` 的 `full` job 显式 `pip install pyyaml`（有则全跑，真修）；② 夹具把依赖做成**可见 SKIP**——检测到 `yaml` 缺席（或规则文件未被采纳）时，那 3 条打 `SKIP-DETAIL … 环境缺 PyYAML` 并计入 `CASES … skip=3 of 13` 与 `SUMMARY cases`，不伪装成断言失败；③ 兜底规则本身仍是 `mode=block`（安全侧），未改判据。
 - **实测**：容器（`python:3.11-slim` + 非 root `runner` 用户、HOME 指向 runner 家目录，`at`/`git`/`make` 均缺席）无 PyYAML → `CASES pass=10 fail=0 skip=3 of 13`、rc=0；装 PyYAML → `pass=13 fail=0 of 13`、rc=0；同容器跑整仓 `tools/run_tests.py` → `SUMMARY pass=9 fail=0 skip=0`、`SUMMARY cases pass=31 fail=0 skip=3 of 34`（skip = xcopy 的 N5/N5b/C15）。
 - **未验证**：真 Actions runner 回显（本地用容器等价模拟；push 后以 `full` job 日志为准）。
+## KL-14 声明一致性检查：WARN 只报告不阻断（口径）检查：WARN 只报告不阻断（口径与条数来源）
+
+- **口径**：`python3 tools/check_declaration_consistency.py` 跑三类检查——A「包索引引用的包必须存在」、B「文档反引号路径必须被 `git ls-files` 命中」，A/B 违规 → 退出码 2；C「`packages/` 下的实现文件是否被任一 md 提到」只打 WARN，**不影响退出码**。`make ci` 里的 `declaration_consistency` 项因此不会被 WARN 判红。
+- **条数来源**：文档不写死条数，每次以命令末行 `OK 声明与实际一致（FAIL 0，WARN n）` 为准。2026-12-13 实测快照：FAIL 0 / WARN 18 / RC 0（这 18 条是拆分后新增模块尚未回填文档的覆盖率提示，随回填下降；快照只作记录，不作判据）。
+- **为什么只有 FAIL 判红**：FAIL 是口径错误——文档写了不存在的路径，读者按图索骥会扑空；WARN 是覆盖率问题——文档没写到某个内部实现文件。前者会误导，后者只会漏写。
+- **退化输入实测（2026-12-13）**：正常输入 RC 0；注入幽灵引用（`tools/` 下不存在的文件）→ RC 2，证明 B 路径真会红、不是恒绿。
+- **已知残限（实测同一轮）**：① 全仓 md 清空 → 直接跑本脚本 RC 0（WARN 68）；② 删掉 `README.md` → 直接跑本脚本 RC 0（A 路径静默空跑，WARN 仍 18）；③ 同场景走 `make ci` 时并不由本脚本判红，而是先在 `declarations` 检查处崩（读不到 `README.md` → Traceback，RC 1，实测 2026-12-13）——那是另一道检查的偶然兜底，不是本脚本的覆盖保证。所以本检查只能证明「写了的话有对应物」，不能证明「每个包/实现都被文档覆盖」；后者要靠 WARN 条数与人工回填，不能当成已覆盖。
