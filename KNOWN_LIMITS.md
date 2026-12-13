@@ -112,3 +112,11 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **风险**：把「拆函数 / 合并函数」这类正确重构挡在门外，诱发「为了过闸不改」的反向激励。
 - **已有缓冲**：`:248` / `:272` 记录 `debt_totals`（全仓违规总量），`--assert-debt`（`:312`）按总量是否上升判定；但 `make quality` 仍先跑单指标红线，所以缓冲不消红。
 - **处置**：本轮不改判据（红绿语义＝须先问）。遇到这类误红，在 PR 里贴 `make quality` 原文与两个指标的前后值，按 KNOWN_LIMITS 记账（基线 `tools/quality_baseline.json` 只在人工确认后由 `python3 tools/quality_checks.py --write-baseline tools/quality_baseline.json` 重生成，不手改）；判据改成复合债分属独立提案，须配夹具验收。
+
+## KL-13 声明一致性检查：WARN 只报告不阻断（口径与条数来源）
+
+- **口径**：`python3 tools/check_declaration_consistency.py` 跑三类检查——A「包索引引用的包必须存在」、B「文档反引号路径必须被 `git ls-files` 命中」，A/B 违规 → 退出码 2；C「`packages/` 下的实现文件是否被任一 md 提到」只打 WARN，**不影响退出码**。`make ci` 里的 `declaration_consistency` 项因此不会被 WARN 判红。
+- **条数来源**：文档不写死条数，每次以命令末行 `OK 声明与实际一致（FAIL 0，WARN n）` 为准。2026-12-13 实测快照：FAIL 0 / WARN 18 / RC 0（这 18 条是拆分后新增模块尚未回填文档的覆盖率提示，随回填下降；快照只作记录，不作判据）。
+- **为什么只有 FAIL 判红**：FAIL 是口径错误——文档写了不存在的路径，读者按图索骥会扑空；WARN 是覆盖率问题——文档没写到某个内部实现文件。前者会误导，后者只会漏写。
+- **退化输入实测（2026-12-13）**：正常输入 RC 0；注入幽灵引用（`tools/` 下不存在的文件）→ RC 2，证明 B 路径真会红、不是恒绿。
+- **已知残限（实测同一轮）**：① 全仓 md 清空 → 直接跑本脚本 RC 0（WARN 68）；② 删掉 `README.md` → 直接跑本脚本 RC 0（A 路径静默空跑，WARN 仍 18）；③ 同场景走 `make ci` 时并不由本脚本判红，而是先在 `declarations` 检查处崩（读不到 `README.md` → Traceback，RC 1，实测 2026-12-13）——那是另一道检查的偶然兜底，不是本脚本的覆盖保证。所以本检查只能证明「写了的话有对应物」，不能证明「每个包/实现都被文档覆盖」；后者要靠 WARN 条数与人工回填，不能当成已覆盖。

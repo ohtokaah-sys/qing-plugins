@@ -18,6 +18,7 @@
   实现是 `tools/ci_checks.py`，零第三方依赖：语法、包结构、hook 声明、隐私扫描、声明完整性。**CI 不止这一层**：`.github/workflows/ci.yml` 同时跑 `make quality`（规模/复杂度/结构基线）与 gitleaks 密钥扫描，三项任一红都算 CI 红。
 - `make test`（三条命令：`tools/run_tests.py` + `tests/pkg/test_package_contracts.py` + `tools/run_pkg_tests.py`）：`legacy/` 回归脚本 + 9 个包的契约 + 包冒烟。具体数字不写在这里，
   跑下方「复跑命令」看 SUMMARY 末行——文档里的 pass 数总会过期，以命令输出为准。
+- 声明一致性（`tools/check_declaration_consistency.py`）：**只有 FAIL 判红，WARN 不阻断**；口径、当前条数来源与退化输入实测见 `KNOWN_LIMITS.md` 的 KL-13。
 
 ## 一句话
 
