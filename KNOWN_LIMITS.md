@@ -89,3 +89,17 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **现状**：本仓只发「能公开的部分」，`~/hermes-local/yangyang/journey/tools` 属私有部署。
 - **风险**：评审会把私有工具的缺陷算到公开仓头上，或反过来以为公开仓包含它。
 - **处置**：README「公开边界」四段式待补（Q7-2），其中明确写「本仓不含私有部署工具」。
+
+## KL-11 空白 HOME 下 xcopy 的 N5/N5b 与门禁分歧（未定位）
+
+- **现象**：`legacy_xcopy_backup_20261122.py` 的 `N5 同目录 .bak.s2d-<ts>→放行` 与 `N5b 同目录 .bak(mtime)→放行`
+  两条，在外部复核的空 HOME 环境里得到 `act=block`，门禁理由「🚫 破坏性操作门禁 · rm -rf 递归删除 … 无最近备份」，
+  夹具期望 `pass` ⇒ 脚本 rc=1，整仓 `pass=8 fail=1`、RC=2。
+- **本机复现结果**：同 HEAD 干净导出树、空 HOME 下 8 次复跑（`/tmp` 与 `~/.hermes` 下两种 HOME 路径、
+  `HERMES_ROOT` 有/无、`DG_EXT_ROOT` 有/无、`DG_AUTO_ROOT` 指向不存在/只读/可写三种）全部 21/21 pass。
+  **差异原因未定位**，已按最差口径在 README 声明（空白 HOME 行写 8/1、RC=2）。
+- **已排除**：盘根假设（`/dev/shm` 缺失 → 已加 `DG_EXT_ROOT`→`/dev/shm`→`TMPDIR` 回退）；runner 只印末行
+  （已改为印 `FAIL-DETAIL` 首行）；夹具依赖真实备份区（夹具自造 `.bak.s2d-*` 与中央库条目）。
+- **下一步定位需要的外部信息**：`$HOME`、`$TMPDIR`、`env | grep -E 'HERMES|DG_'`、以及该机的
+  `~/.hermes/plugins/destructive-gate/__init__.py` 是否与仓内 `packages/destructive-gate/` 同源。
+- **判据态度**：这条不影响门禁本身的正确性（block 是安全侧），只影响夹具期望；修之前不改断言来「凑绿」。

@@ -2,12 +2,10 @@
 
 由 __init__.py 按职责拆分（纯搬家）。
 """
-import json
 import logging
 
-from .config import (SCREEN_CONTENT_TOOLS, SCREEN_FULL_MAX_CHARS,
-                     _INJECTION_PATTERNS, _UNAVAILABLE_LITERAL,
-                     _WARNED_RESULT_TYPES)
+from .config import (SCREEN_CONTENT_TOOLS, _INJECTION_PATTERNS,
+                     _UNAVAILABLE_LITERAL, _WARNED_RESULT_TYPES)
 from .mode import _decide_block
 from .payloads import _unavailable_payload
 from .screening import _screen_content, _screen_structured, _serialize_for_screen

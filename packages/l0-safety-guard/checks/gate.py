@@ -344,12 +344,9 @@ def _gate_payload_strings(args) -> str:
 
 def _nas_gate_check(tool_name: str, args: dict):
     """闸门存在时的 NAS 写拦截。返回 block directive 或 None。"""
-    rules = _load_nas_gate_rules()
+    rules = _gate_rules_or_fallback()
     if not rules:
-        if not _nas_gate_cache.get("bad"):
-            return None
-        logger.warning("l0-safety-guard: nas_gate 规则不可用 ⇒ 改用内置兜底规则（mode=block）")
-        rules = dict(_NAS_GATE_FALLBACK_RULES)
+        return None
     gate = os.path.expanduser(str(rules.get("gate_file", "~/.hermes/.skip_nas_copy")))
     if not os.path.exists(gate):
         return None                      # 闸门不存在 ⇒ 整段不生效（不留僵尸门禁）
@@ -359,13 +356,8 @@ def _nas_gate_check(tool_name: str, args: dict):
     # 2026-10-21 审查修（队列 4e3a4c53）：原判据「blob 里出现豁免路径子串就 return None」——
     #   在任意入参里塞一段调试路径，就能给整次 NAS 写开绿灯。现只看**本次写入目标**
     #   （path/source/destination）是否落在豁免前缀内。
-    _write_targets = [args.get(_k) for _k in ("path", "source", "destination")]
-    for pref in (rules.get("exempt_path_prefixes") or []):
-        if not pref:
-            continue
-        for _tgt in _write_targets:
-            if isinstance(_tgt, str) and _tgt and _path_within(_tgt, str(pref)):
-                return None              # 防调试期改插件/规则时自我拦截
+    if _gate_exempt_target(rules, args):
+        return None              # 防调试期改插件/规则时自我拦截
     frags = [str(x) for x in (rules.get("nas_fragments") or [])]
     sigs = [str(x) for x in (rules.get("write_signals") or [])]
     hit_frags = [f for f in frags if f in blob]
@@ -375,20 +367,8 @@ def _nas_gate_check(tool_name: str, args: dict):
     if not hit_sigs:
         return None                      # 纯读操作（df/ls/restic snapshots）放行
     mode = str(rules.get("mode", "warn")).lower()
-    log_path = os.path.expanduser(str(rules.get("hit_log", "")))
-    if log_path:
-        try:
-            os.makedirs(os.path.dirname(log_path), exist_ok=True)
-            with open(log_path, "a", encoding="utf-8") as f:
-                f.write(json.dumps({
-                    "ts": datetime.datetime.now().isoformat(timespec="seconds"),
-                    "mode": mode, "tool": tool_name,
-                    "frags": hit_frags[:6], "sigs": hit_sigs[:4],
-                    "head": blob[:300],
-                }, ensure_ascii=False) + "\n")
-        except Exception as e:
-        # reason: 仅记录日志，不改变后续流程（旁路降级）
-            logger.debug("l0-safety-guard: nas_gate 落痕失败: %s", e)
+    _gate_log_hit(os.path.expanduser(str(rules.get("hit_log", ""))), mode,
+                  tool_name, hit_frags, hit_sigs, blob)
     if mode != "block":
         logger.warning("l0-safety-guard: [warn] NAS 闸门命中（未拦）tool=%s frags=%s sigs=%s",
                        tool_name, hit_frags[:6], hit_sigs[:4])
@@ -402,3 +382,44 @@ def _nas_gate_check(tool_name: str, args: dict):
             "确需执行（如恢复检测）请先移除闸门或走人工授权。"
         ),
     }
+
+
+def _gate_rules_or_fallback():
+    """规则加载：好规则原样返回 / 坏配置用内置兜底 / 闸门不存在返回 None。"""
+    rules = _load_nas_gate_rules()
+    if rules:
+        return rules
+    if not _nas_gate_cache.get("bad"):
+        return None
+    logger.warning("l0-safety-guard: nas_gate 规则不可用 ⇒ 改用内置兜底规则（mode=block）")
+    return dict(_NAS_GATE_FALLBACK_RULES)
+
+
+def _gate_exempt_target(rules, args):
+    """豁免判据：只看本次写入目标（path/source/destination）是否落在豁免前缀内。"""
+    _write_targets = [args.get(_k) for _k in ("path", "source", "destination")]
+    for pref in (rules.get("exempt_path_prefixes") or []):
+        if not pref:
+            continue
+        for _tgt in _write_targets:
+            if isinstance(_tgt, str) and _tgt and _path_within(_tgt, str(pref)):
+                return True
+    return False
+
+
+def _gate_log_hit(log_path, mode, tool_name, hit_frags, hit_sigs, blob):
+    """命中留痕（写盘失败只记 debug，不影响裁决）。"""
+    if not log_path:
+        return
+    try:
+        os.makedirs(os.path.dirname(log_path), exist_ok=True)
+        with open(log_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps({
+                "ts": datetime.datetime.now().isoformat(timespec="seconds"),
+                "mode": mode, "tool": tool_name,
+                "frags": hit_frags[:6], "sigs": hit_sigs[:4],
+                "head": blob[:300],
+            }, ensure_ascii=False) + "\n")
+    except Exception as e:
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
+        logger.debug("l0-safety-guard: nas_gate 落痕失败: %s", e)

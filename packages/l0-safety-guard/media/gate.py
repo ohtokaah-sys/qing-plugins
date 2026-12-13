@@ -27,32 +27,40 @@ def _append_rule19_events(violations, user_msg, session_id):
         ts = datetime.now(tz).isoformat()
         snippet = user_msg[:80].replace("\n", " ")
 
-        RULE_MAP = {
-            "⚡TENTH": ("TENTH", "logic"), "⚡SK": ("SK", "boundary"), "⚡QR": ("QR", "boundary"),
-            "⚡E": ("E", "boundary"),
-            "⚡R0": ("R0", "boundary"), "⚡R17": ("R17", "logic"),
-            "⚡B": ("B", "hidden_hypothesis"), "⚡A": ("A", "logic"),
-            "⚡C": ("C", "logic"), "⚡F": ("F", "boundary"),
-            "⚡G": ("G", "boundary"), "⚡I": ("I", "boundary"),
-        }
-
         with open(log_path, "a") as f:
             for v in violations:
-                rule_id, category = "UNKNOWN", "logic"
-                for prefix, (rid, cat) in RULE_MAP.items():
-                    if v.startswith(prefix):
-                        rule_id, category = rid, cat
-                        break
-                entry = _json.dumps({
-                    "date": ts, "source": "rule19",
-                    "rule_id": rule_id, "session_id": str(session_id),
-                    "category": category, "trigger_snippet": snippet,
-                    "violation": v[:200]
-                }, ensure_ascii=False)
+                entry = _rule19_entry(_json, v, ts, snippet, session_id)
                 f.write(entry + "\n")
     except Exception:
     # reason: 写媒体审核日志失败不抛：审核裁决已完成，日志属旁路证据
         pass
+
+
+def _rule19_entry(_json, v, ts, snippet, session_id):
+    """单条违规 → 一行 JSONL（字段与拆分前一致）。"""
+    rule_id, category = _rule19_map(v)
+    return _json.dumps({
+        "date": ts, "source": "rule19",
+        "rule_id": rule_id, "session_id": str(session_id),
+        "category": category, "trigger_snippet": snippet,
+        "violation": v[:200]
+    }, ensure_ascii=False)
+
+
+def _rule19_map(v):
+    """违规文本前缀 → (规则号, 类别)；未知前缀仍记 UNKNOWN/logic。"""
+    RULE_MAP = {
+        "⚡TENTH": ("TENTH", "logic"), "⚡SK": ("SK", "boundary"), "⚡QR": ("QR", "boundary"),
+        "⚡E": ("E", "boundary"),
+        "⚡R0": ("R0", "boundary"), "⚡R17": ("R17", "logic"),
+        "⚡B": ("B", "hidden_hypothesis"), "⚡A": ("A", "logic"),
+        "⚡C": ("C", "logic"), "⚡F": ("F", "boundary"),
+        "⚡G": ("G", "boundary"), "⚡I": ("I", "boundary"),
+    }
+    for prefix, (rid, cat) in RULE_MAP.items():
+        if v.startswith(prefix):
+            return rid, cat
+    return "UNKNOWN", "logic"
 
 
 # ════════════════════════════════════════════
