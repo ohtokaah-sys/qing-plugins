@@ -1,4 +1,4 @@
-.PHONY: test syntax scan ci quality all baseline
+.PHONY: test syntax scan ci quality all baseline conformance pkgtest golden evidence
 
 test:  ## 回归层：legacy 脚本 + 9 包合成夹具契约
 	python3 tools/run_tests.py
@@ -26,6 +26,9 @@ pkgtest:  ## 9 个包的包级合成冒烟测试（stdlib-only）
 
 golden:  ## golden 矩阵：9 个包逐条回归（单入口 tools/run_golden_all.py；全 SKIP / 空清单 / 清单被删 直接红）
 	python3 tools/run_golden_all.py
+
+evidence:  ## 一条命令验全部证据：四个目标 RC + 退化输入三分类 + 隐私/git 元数据 + 基线一致性
+	python3 tools/evidence.py
 
 quality:
 	python3 tools/quality_checks.py --root . --baseline tools/quality_baseline.json --thresholds tools/quality_thresholds.json --assert-debt
