@@ -56,7 +56,7 @@ def main():
         try:
             rec = json.loads(log.read_text(encoding="utf-8").splitlines()[0])
             assert {"ts", "where", "detail"} <= set(rec)
-        except Exception as exc:  # noqa: BLE001
+        except (json.JSONDecodeError, AssertionError, TypeError) as exc:
             fails.append(f"留痕不是合法 JSON：{exc}")
 
     # 3) 三个站点真的接线
