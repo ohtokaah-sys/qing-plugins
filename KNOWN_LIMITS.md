@@ -83,7 +83,7 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **残留**：留痕文件本身没有消费者（没人定期读它）——下一步要么接巡检 cron，要么在 E6 里纳入台账；
   在此之前「留痕 ≠ 有人看」，别把它当成已闭环的告警通道。
 
-## KL-04 `legacy_xcopy_backup.main` 223 行 / CCN 23
+## KL-04 `legacy_xcopy_backup.main` 行数随时间变化（历史手抄 223 → 2026-12-14 实测 245）/ CCN 未测
 
 **口径声明（2026-12-13 增补）**：`legacy/` 是**历史行为快照**，只用于回归基线，不参与本仓的结构/判据/复杂度口径——
 `make ci` 的 `except_reason` 只扫 `packages/`（实测 `扫过 87 个 .py`，不含 legacy；2026-12-14 复测同为该检查、分母 `88`），`make evidence` 的计数口径同样**排除
