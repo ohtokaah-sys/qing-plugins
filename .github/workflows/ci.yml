@@ -38,6 +38,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      # PyYAML 是 l0-safety-guard 的规则解析依赖：缺它时 checks/gate.py 会静默回落内置
+      # 兜底规则（不报错），夹具里走「规则文件」路径的用例就必然不命中——2026-12-13
+      # PR #9 的 full job 红（legacy_nas_gate ①②③）就是这个原因，不是实现回归。
+      - name: 声明 PyYAML 依赖（规则文件解析）
+        run: python -m pip install --quiet pyyaml && python -c "import yaml; print('pyyaml', yaml.__version__)"
       - name: make ci
         run: make ci
         env:
