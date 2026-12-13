@@ -91,7 +91,7 @@
   {
    "id": "L18_norm",
    "file": "tools/golden/l0-safety-guard/cases/L18_norm.json",
-   "sha256": "0214e3d8f731b220e9aca82b27809bbe3383e26832d86a315d00109bef6215c6"
+   "sha256": "3ddd05b527c7b1f2a8ee5ae2ab0c3f1e374dfa459ea6daadbdf87d3005d8c60b"
   },
   {
    "id": "L19_payload",
@@ -108,6 +108,11 @@
   "file": "tools/golden/l0-safety-guard/baseline.json",
   "sha256": "205404f93daccd2570d5fd623164bb31d5242dfa8ebd9b116b2ff3d6a052a59c"
  },
- "env_restricted": true,
- "env_reason": "用例依赖私有配置 ~/.hermes/l0_hosts.yaml（含内网主机字段），公开环境不可复现"
+ "portability": {
+  "verified_at": "2026-12-13",
+  "reference_env": "任意（不读 /etc 判据库；~/.hermes/l0_hosts.yaml 存在与否不影响结果，见 method 的空白 HOME 实测）",
+  "clean_env_expected_diff": [],
+  "why_clean_env_differs": "无差异。实测空白 HOME 下 OK 20 cases, 0 diff",
+  "method": "CH=$(mktemp -d); env HOME=$CH python3 tests/golden/run_matrix.py l0-safety-guard"
+ }
 }
