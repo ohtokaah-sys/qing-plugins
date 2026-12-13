@@ -136,3 +136,64 @@ verify_slice：26 模块、golden 35/0 diff、文件超限 0 / 函数超限 6、
 legacy：`legacy_failclosed_20261107.py` PASS（全部用例通过）。既存偏差（非本片）：api_manifest `module_consts`
 里的 `_NO_EXPIRY_LOGGED` 在 HEAD 根级即不可 import（S20 起可变全局不进包根），留待清单收口时一并处理。
 BLUEPRINT 表 S21 之后无剩余切片；root 现 400 行 = 纯 re-export 面。
+
+## S22 完成：函数级质量拆分（quality_selfcheck 结构违规 → 0）
+
+口径与判据：`python3 ~/DSH_kaah/xq_monitor/xd_audit/quality_selfcheck.py --root packages/destructive-gate`
+（函数 ≤80 行 / CCN ≤15 / 嵌套 ≤4 / 文件 ≤600 行）。**未动 `wide_except` 类**（另有人统一口径）。
+
+**before / after（packages/destructive-gate）**
+
+| 时点 | violations | 其中结构违规（func_lines/func_ccn/func_nesting/file_lines） | wide_except |
+|---|---|---|---|
+| 本轮开工 | 44 | 31 | 13 |
+| 收尾 | 13 | **0** | 13（未动） |
+
+**逐函数 before → after**（行数 / CCN / 嵌套）
+
+| 函数 | before | after |
+|---|---|---|
+| evaluators/scan.py::_scan_tool_call | 381 / 99 / 6 | 61 / 11 / 2 |
+| state/dirwide.py::_dirwide_s2d_block | 178 / 47 / 6 | 37 / 9 / 3 |
+| state/dirwide.py::_relocate_s2d_block | — / 18 / — | 16 / 3 / 1 |
+| rules/net.py::_net_hosts | 101 / 30 / 7 | 29 / 6 / 2 |
+| rules/net.py::_net_proxy_hosts | 39 / 16 / — | 25 / 6 / 3 |
+| rules/net.py::_net_jump_hosts | 20 / — / 6 | 8 / 3 / 2 |
+| state/xcopy_verify.py::_xcopy_backup_verdict | 92 / 22 / — | 40 / 4 / 1 |
+| state/xcopy_verify.py::_xcopy_verify | 62 / 22 / — | 13 / 6 / 1 |
+| state/backup.py::_has_recent_backup | 74 / 18 / 6 | 24 / 5 / 3 |
+| state/xcopy.py::_xcopy_search | 70 / 24 / 5 | 44 / 12 / 3 |
+| state/xcopy.py::_xcopy_declared_copies | 49 / 22 / 5 | 26 / 10 / 2 |
+| state/xcopy.py::_xcopy_roots | 44 / 21 / — | 23 / 11 / 2 |
+| state/xcopy.py::_xcopy_shape | 24 / — / 6 | 17 / 5 / 3 |
+| shell/bodies.py::_extract_write_targets | 57 / 21 / — | 31 / 6 / 2 |
+| shell/tokens.py::_unparsed_delete_prefix_segments | 46 / 17 / — | 14 / 4 / 2 |
+| state/atq.py::_restart_intent | 43 / 18 / 5 | 16 / 8 / 2 |
+| state/override.py::_verify_override | 47 / — / 6 | 37 / 9 / 3 |
+| evaluators/messages.py::_batch_is_readonly | 39 / 17 / — | 26 / 8 / 1 |
+| evaluators/push_guard.py::_protected_repo_push_guard | 46 / 17 / — | 27 / 9 / 2 |
+| rules/cost_table.py::_cost_markers | 41 / 17 / — | 14 / 3 / 1 |
+
+**方法（纯搬家，可机械复核）**：每片按行号原文切片（脚本内对边界行 assert 期望内容），只改写
+「循环内 continue → 子函数 return」与新函数签名；拆完做**原文行多重集对比**（去空白后逐行计数），
+缺失行必须逐条能说清是哪种边界改写。每片独立 commit，门禁三条（make test / golden / ci）全绿再动下一片。
+
+**提交（19 个，均在本地未 push）**：cb68c7a（scan）+ d2c7d43（dirwide）+ 950796b（_net_hosts）+
+e107f9d（_net_jump_hosts）+ 06539ac（_net_proxy_hosts）+ ad5a054（_xcopy_backup_verdict）+
+68a5c20（_xcopy_verify）+ 9c29291（_has_recent_backup）+ 1afc8e8（_xcopy_search）+
+1651edc（_xcopy_declared_copies）+ b609695（_xcopy_roots）+ f7faabb（_xcopy_shape）+
+0455b8a（_batch_is_readonly）+ f96dd71（_cost_markers）+ 06d0588（_protected_repo_push_guard）+
+1f017bf（_extract_write_targets）+ 35ab59e（_unparsed_delete_prefix_segments）+ 4d81e7e（_restart_intent）+
+b2bcc50（_verify_override）。
+
+**新增文件**：`evaluators/scan_s2d.py`（200 行，v3 V4A / v6 写目标 / v8 atrm / v9 活备份四个 §2D 阶段）
+——起因是 scan.py 拆完 421 行、若全留同文件会继续逼近 600 行上限。
+
+**遗留（未修，需裁定）**：仓库自有棘轮 `make quality` 现 hard_fail=3，均为 **file_lines 增长**（拆函数必然多行）：
+`state/backup.py` 196→207、`state/dirwide.py` 384→442、`evaluators/push_guard.py` 310→329。
+三者均远低于 600 行上限，且 func_max 全部下降。修法二选一：①按台账既有做法更新
+`tools/quality_baseline.json` 这三个条目（属放宽阈值 ⇒ 需杨旸裁定）②把新增 helper 再下沉到兄弟模块
+（不改基线，但模块数 +N）。未擅自改基线。
+
+**范围外（只记账不修）**：`legacy/destructive-gate/` 现存 3 条 func_lines（main 104/85/224）、
+1 条 func_ccn（23）、2 条 wide_except —— 历史快照，按杨旸 2026-12-13 口径不修。
