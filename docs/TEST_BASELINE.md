@@ -7,14 +7,14 @@
 > `HERMES_*`/`DG_*` 部署指针的干净口径）下跑一次 `make test`，数字直接取自 SUMMARY 行。
 > README 只链接本文件，不再手写 pass/fail/RC。
 
-- 生成时间：2026-12-13 22:26:49 CST
-- 生成时 HEAD：`543e211`（`543e211a2db07c4949116bb92b4c5b99d08710f0`），工作树：干净
+- 生成时间：2026-12-13 22:40:13 CST
+- 生成时 HEAD：`c20f56d`（`c20f56d3845a38439cb9a4c69545de641f3ccfa1`），工作树：干净
   （本文件自身提交后 HEAD 会前移一次，故 sha 可能落后一格；数字与代码同源，--check 只比数字）
 - 命令：`make baseline`；单口径超时 900s
 
 | 环境 | legacy 回归 | 包级契约 | 包冒烟 | `make test` RC | 耗时 |
 |:--|:--|:--|:--|:--|:--|
-| 本机 HOME（继承 $HOME） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9 packages` | **0** | 34.8s |
+| 本机 HOME（继承 $HOME） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9 packages` | **0** | 33.0s |
 | 空白 HOME（mktemp -d + 清空部署指针） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9 packages` | **0** | 2.4s |
 
 **用例级计数（SKIP 单列，不折算成 PASS）**：
