@@ -104,24 +104,20 @@ make test          # 回归层：legacy 回归脚本 + packages/*/tests 契约�
 `tools/run_tests.py` 递归执行 `legacy/` 下的**回归脚本**，再跑 `packages/*/tests` 的契约与冒烟；
 测试形态是脚本 + fixture + 期望输出，不需要 mock 框架；涉及模型的用例在未配置环境变量时跳过。
 
-实测基线（2026-12-13 13:10 复测，**本表实测 HEAD = `779c7d2`**，用它 `git archive` 导出的干净树跑，
-不是本仓脏工作树）：
+测试基线的数字**不手写**：由 `make baseline`（`tools/gen_baseline.py`）在本机 HOME 与空白 HOME 两个口径下
+各跑一次 `make test`，把 pass/fail/skip、包级契约、包冒烟、`make test` RC、当时 HEAD sha 和失败原文行
+一起写进 [docs/TEST_BASELINE.md](docs/TEST_BASELINE.md)。README 只链接该文件；`make ci` 会跑
+`tools/gen_baseline.py --check` 重算并比对，数字与文件不符就红（禁手改）。
 
-| 环境 | legacy 回归 | 包级契约 | 包冒烟 | `make` RC |
-|:--|:--|:--|:--|:--|
-| 本机 HOME（已部署的 `~/.hermes`） | `pass=9 fail=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9` | 0 |
-| 空白 HOME（`HOME=$(mktemp -d)`）· **外部复核实测** | **`pass=8 fail=1`**（`legacy_xcopy_backup` 的 N5/N5b 被门禁判「无最近备份」→ block） | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9` | **2** |
-| 空白 HOME（`HOME=$(mktemp -d)`）· 本机复核 | `pass=9 fail=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9` | 0 |
-
-**这两行空白 HOME 不一致，按最差口径对外声明（8/1、RC=2）**：同一 HEAD 的导出树上，外部复核
-（DSH）稳定复现 N5/N5b 被 block，本机 8 次复跑（`/tmp` 空目录与 `~/.hermes` 下空目录两种路径、
-`HERMES_ROOT` 有/无、外挂盘根有/无）全部 21/21 通过。差异未定位，记录见 `KNOWN_LIMITS.md` KL-11。
-复跑命令（两条都跑）：
-
-```bash
-D=$(mktemp -d) && git archive HEAD | tar -x -C "$D" && cd "$D" && make test   # 本机 HOME
-T=$(mktemp -d) && HOME=$T make test                                          # 空白 HOME
-```
+- 刷新基线：`make baseline`（然后提交生成出来的 `docs/TEST_BASELINE.md`）
+- 独立复现（不依赖本仓工作树）：
+  ```bash
+  D=$(mktemp -d) && git archive HEAD | tar -x -C "$D" && cd "$D" && make test   # 本机 HOME
+  T=$(mktemp -d) && HOME=$T make test                                          # 空白 HOME
+  ```
+- 当前已知差异：本机 HOME 口径全绿；空白 HOME 口径在外部复核环境里是 `legacy 8 过 1 败、RC=2`（`legacy_xcopy_backup`
+  的 N5/N5b 被门禁判「无最近备份」→ block）。对外按差的那个口径声明，差异记录见 `KNOWN_LIMITS.md` KL-11；
+  两个口径的**实测数字**一律看 `docs/TEST_BASELINE.md`（由命令生成），本文不重复抄写。
 
 公开边界（隔离口径的真实前提——不是缺陷，也不是「已全绿」的例外清单）：
 
@@ -141,28 +137,9 @@ T=$(mktemp -d) && HOME=$T make test                                          # �
 - **复现不一致的处理**：以最差口径对外声明；你那侧跑出 `fail=1` 时，把 `FAIL-DETAIL` 首行连同
   `echo $HOME; echo $TMPDIR; env | grep -E 'HERMES|DG_'` 一起贴出来即可定位。
 
-sha 口径（2026-12-13 12:02 改）：**本表不再把 sha 写死成「基线」**——每提交一次 HEAD 就变，硬写的 sha
-必在几分钟内过期，上一版就是这么写出「只在别的树成立」的假基线。改为：数字以**复跑命令 + 期望输出**为准，
-最近一次核过的树写在下面，任何人都能在当前 HEAD 上 3 分钟复现。
-
-- 已核通过的树与**口径**（同一 HEAD 上分别跑本机 HOME / 空白 HOME）：
-  `253393c`、`1ea32f2`、`3bd514a`、`e6417d5`、`0d6142e`、`1ce44f1`、`c595854`、`af5162c` —— 这 8 棵在
-  **本机两口径**均 `RC=0`、三条 SUMMARY 与上表一致；其中空白 HOME 口径为**本机实测** 9/0，
-  外部复核同口径为 8/1（见 KL-11）。没有「只在有状态环境下核过」的树。
-- 复核当前 HEAD：把上面两条命令里的 `253393c` 换成 `$(git rev-parse HEAD)` 再跑；输出与上表不符 ⇒ 本表过期，
-  改表而不是改命令。
-- 代码修复出处：`253393c`（wrapper_norm 自建 scratch 目录）。撤掉该行会立刻复现 `FileNotFoundError`（变异验证过）。
-
-历史更正（2026-12-13 12:00）：11:39 版此表写的基线 HEAD `1851732` 属分支 release/iso-home-20261213，
-**不在 main 线**（`git merge-base --is-ancestor 1851732 <当时 main>` 为假），当时 main 的 `ac68b62` 仍缺该
-修复——对 `ac68b62` 做 `git archive` 后跑空白 HOME，实测 `pass=8 fail=1`、RC=2，唯一红是
-`legacy_wrapper_norm_20261112.py` 的 `FileNotFoundError: .../.hermes/cache/scratch/dg-wrappernorm-*`
-（脚本 `mkdtemp(dir=$HOME/.hermes/cache/scratch)` 却没自建目录，属脚手架前提，非判据回归）。
-`253393c` 已把该修复落到 main 线并复测，上表即复测结果；把这一行修法撤掉会立刻复现同一条红（已做变异验证）。
-另：外部复核报「`legacy_xcopy_backup_20261122.py` 在隔离 HOME 下 rc=1」本机多棵树未复现（本机该脚本
-21/21 pass），差异按 KL-11 以最差口径声明——上表空白 HOME 行已改为外部复核的 `pass=8 fail=1` / RC=2。
-再往前 2026-12-12 基线曾为 `pass=6 fail=3`、RC=2，三条失败项 `legacy_v7_intent_matrix.py`、
-`legacy_wrapper_norm_20261112.py`、`legacy_ephemeral_batch_20261114.py` 也全属脚手架 bug、非判据回归。）
+sha 与历史口径：基线文件里由命令写入「生成时 HEAD sha + 工作树是否干净」，README 不再手抄 sha 或数字。
+历史上出现过两次假基线（一次写的是分支提交的 sha、一次写「两口径均 RC=0」），根因都是手写数字；
+现在由 `make baseline` 生成、`make ci` 里的 `gen_baseline.py --check` 复算比对，改数字必须重新生成。
 
 ## 从旧仓库迁移
 
