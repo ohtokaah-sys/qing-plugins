@@ -48,10 +48,10 @@ golden 基线：`tools/golden/destructive-gate/`（manifest.json 每例 sha）�
 
 | 位置 | 现状 | 风险 | 处置 |
 |---|---|---|---|
-| `rules/patterns.py:40` | `Path(__file__).parent / "patterns.yaml"` | 搬迁后指向 `rules/patterns.yaml`（不存在）；本机有 `/etc/hermes/...` 兜底所以没炸，公开仓无 root 域环境直接 fallback 断 | **已修**：`Path(__file__).resolve().parents[1] / "patterns.yaml"`（包根，符号链接仍可指向系统文件） |
+| `rules/patterns.py:40` | `Path(__file__).parent / "patterns.yaml"` | 搬迁后指向的 rules/patterns.yaml 在仓内不存在；本机有 `/etc/hermes/...` 兜底所以没炸，公开仓无 root 域环境直接 fallback 断 | **已修**：`Path(__file__).resolve().parents[1] / "patterns.yaml"`（包根，符号链接仍可指向系统文件） |
 | `__init__.py:4247`（支出闸 scripts 目录） | `Path(__file__).resolve().parents[2] / "scripts"` | 该段搬进 `evaluators/cost*.py` 后深度 +1，`parents[2]` 会从仓根变成包目录 → 找不到脚本 | S19/S20 搬移时改成 `parents[3]`，并加一条夹具断言目录存在 |
 | `packages/claim-verify-gate/__init__.py:15` | `dirname(abspath(__file__))/scripts` | 非 P1 范围，单文件包无搬迁 | 记录在案，不动 |
-| `packages/destructive-gate/__init__.py.v1` | 旧版备份，含 `Path(__file__).parent` | 与运行无关，但公开仓里像“第二份实现” | 建议后续清理（需单独授权删除） |
+| packages/destructive-gate/__init__.py.v1（已清理） | 旧版备份曾入库，含 `Path(__file__).parent` | 公开仓里曾像“第二份实现” | 2026-12-13 核对：移除于 commit 0f064f8，`git ls-files` 已无此项 |
 
 规则：任何搬移后 `__file__` 相对层级变化的模块，切片内必须同时改路径并在 commit 里写明「层级 2→3」。
 

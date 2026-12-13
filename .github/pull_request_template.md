@@ -9,7 +9,7 @@
 - [ ] 每个 commit 只碰一个包（或纯 tools/docs）
 - [ ] 改实现 = 同 commit 带用例（或 `@no-test: <理由>`）
 - [ ] `make quality` 本地绿（贴最后一行 `SUMMARY ... hard_fail=0`）
-- [ ] 若改了公共 API：已更新 `tools/public_api.json` 并在下方列出签名变化
+- [ ] 若改了公共 API：对照 `tools/golden/api_manifest.json`（2026-12-10 冻结签名快照），在下方列出签名变化
 - [ ] 若是重构：已过 `tools/refactor_admission.py`，贴 `ADMISSION-OK`；贴 `ast_split --verify` 的 `REASSEMBLY ... EQUAL`
 - [ ] 回滚命令（重构 PR 必填）
 
