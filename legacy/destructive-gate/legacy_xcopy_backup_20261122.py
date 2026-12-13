@@ -43,6 +43,7 @@ import logging
 import os
 import shutil
 import sys
+import tempfile
 import time
 
 GATE = os.path.join(
@@ -51,7 +52,40 @@ GATE = os.path.join(
 TAG = f"{os.getpid()}-{int(time.time())}"
 # 目标侧放 §2D 豁免区（cache）：否则 S2D-WRITE-001 先于 RM-001 命中，测不到本判据。
 TGT_ROOT = os.path.expanduser(f"~/.hermes/cache/scratch/dgxcopy-tgt-{TAG}")
-EXT_ROOT = f"/dev/shm/dgxcopy-fixture-{TAG}"             # tmpfs，st_dev 与根分区不同
+# 跨盘判据前提：副本要落在**另一个设备**上。原来写死 /dev/shm——容器/精简环境没有该 tmpfs
+# 时 makedirs 直接抛异常，而 runner 只留末行 ⇒ 表现为「rc=1 + CLEANUP 全 False」，看着像
+# 备份判据回归（2026-12-13 外部复核就是这么被误导的）。改为逐级回退 + 自报设备号。
+def _pick_ext_root():
+    """外挂盘夹具根：$DG_EXT_ROOT → /dev/shm → TMPDIR。
+
+    优先级 = 可写 **且** 与目标不同设备（跨盘判据的前提）；若没有这样的候选，退而求其次用
+    任意可写候选并把前提不成立说清楚（同设备时 21 条断言实测仍全部成立，故不据此判红）。
+    原来写死 /dev/shm：容器/精简环境没有该 tmpfs 时 makedirs 抛异常，runner 只留末行 ⇒
+    表现成「rc=1 + CLEANUP 全 False」，看着像备份判据回归（2026-12-13 外部复核被误导的点）。
+    """
+    writable, cross = [], []
+    os.makedirs(os.path.dirname(TGT_ROOT), exist_ok=True)   # 空 HOME 下 scratch 不存在：先建，否则 stat 抛 FileNotFoundError
+    tgt_dev = os.stat(os.path.dirname(TGT_ROOT)).st_dev
+    for c in [os.environ.get("DG_EXT_ROOT"), "/dev/shm", tempfile.gettempdir()]:
+        if not c:
+            continue
+        p = os.path.join(c, f"dgxcopy-fixture-{TAG}")
+        try:
+            os.makedirs(p, exist_ok=True)
+        except OSError:
+            continue
+        (cross if os.stat(p).st_dev != tgt_dev else writable).append(p)
+    if cross:
+        return cross[0]
+    if writable:
+        print(f"NOTE ext_root={writable[0]} 与目标同设备（无独立 tmpfs）——跨盘前提不成立，"
+              f"本夹具按「同一设备内的副本」口径继续，用例仍全量执行", flush=True)
+        return writable[0]
+    raise SystemExit(f"FATAL 找不到可写的外挂盘夹具根（试过 DG_EXT_ROOT=/dev/shm/TMPDIR，"
+                     f"目标设备 st_dev={tgt_dev}）")
+
+
+EXT_ROOT = _pick_ext_root()
 AUTO_ROOT = os.environ.get("DG_AUTO_ROOT", "/mnt/external-disk")   # 示例外挂盘（自动发现用）
 AUTO_FIX = os.path.join(AUTO_ROOT, f".dgxcopy-fixture-{TAG}")
 
@@ -307,15 +341,16 @@ def main():
         for i, (cmd, act, msg) in enumerate(MSGS, 1):
             print(f"\n=== MSG#{i} act={act} cmd={cmd}\n{msg}\n=== END#{i} ===")
     ok = sum(1 for _, v, _ in RESULTS if v)
-    print(f"\nTOTAL {ok}/{len(RESULTS)} pass")
-    for name, v, detail in RESULTS:
-        if not v:
-            print(f"FAIL-DETAIL {name!r} {detail}")
+    print(f"\nTOTAL {ok}/{len(RESULTS)} pass  ext_root={EXT_ROOT}")
+    # 顺序有意：CLEANUP 先打，FAIL-DETAIL 最后——runner 只保留末行，失败时必须让末行是原因。
     shutil.rmtree(TGT_ROOT, ignore_errors=True)
     shutil.rmtree(EXT_ROOT, ignore_errors=True)
     shutil.rmtree(AUTO_FIX, ignore_errors=True)
     print(f"CLEANUP tgt_exists={os.path.exists(TGT_ROOT)} ext_exists={os.path.exists(EXT_ROOT)} "
           f"auto_exists={os.path.exists(AUTO_FIX)}")
+    for name, v, detail in RESULTS:
+        if not v:
+            print(f"FAIL-DETAIL {name!r} {detail}")
     return 0 if ok == len(RESULTS) else 1
 
 
