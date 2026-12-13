@@ -18,10 +18,19 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PKGS = ["l0-safety-guard", "destructive-gate", "intent-drift-guard"]
 SITES = [
-    ("packages/intent-drift-guard/__init__.py", "intent-drift.chmod600"),
-    ("packages/l0-safety-guard/media/gate.py", "l0.flock_unlock"),
-    ("packages/destructive-gate/evaluators/cost_verify.py", "cost.alert_failed"),
+    ("packages/intent-drift-guard", "intent-drift.chmod600"),
+    ("packages/l0-safety-guard/media", "l0.flock_unlock"),
+    ("packages/destructive-gate/evaluators", "cost.alert_failed"),
 ]
+
+
+def _site_wired(rel, tag):
+    """站点是否真接线：同一文件里同时出现锚点 tag 和 degraded( 调用。"""
+    for p in sorted((ROOT / rel).rglob("*.py")):
+        text = p.read_text(encoding="utf-8")
+        if tag in text and "degraded(" in text:
+            return True
+    return False
 
 
 def main():
@@ -59,10 +68,10 @@ def main():
         except (json.JSONDecodeError, AssertionError, TypeError) as exc:
             fails.append(f"留痕不是合法 JSON：{exc}")
 
-    # 3) 三个站点真的接线
+    # 3) 三个站点真的接线（站点=包目录：判定点可能被纯搬家移到子模块，
+    #    判据不变——同一文件里必须同时出现锚点 tag 和 degraded( 调用）
     for rel, tag in SITES:
-        text = (ROOT / rel).read_text(encoding="utf-8")
-        if tag not in text or "degraded(" not in text:
+        if not _site_wired(rel, tag):
             fails.append(f"{rel}: 未见 degraded({tag}) 调用")
 
     if fails:
