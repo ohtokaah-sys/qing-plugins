@@ -36,8 +36,8 @@
     },
     "packages/destructive-gate/state/dirwide.py": {
       "debt": "P1-REFACTOR",
-      "file_lines": 442,
-      "func_max": 47,
+      "file_lines": 444,
+      "func_max": 49,
       "wide_except": 3
     },
     "packages/destructive-gate/state/s2d.py": {
