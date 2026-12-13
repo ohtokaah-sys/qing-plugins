@@ -222,19 +222,9 @@ def _verify_override(code: str, command: str) -> tuple[bool, str]:
             entry = _pending_override[code]
             data['codes'][key] = entry
         if not entry:
-            # 无效码 → 计入**同命令**未过期条目的尝试次数（防暴力枚举）
-            for e in data['codes'].values():
-                if e.get('cmd_hash') == _cmd_hash(command) and time.time() < float(e.get('expires_at', 0)):
-                    e['attempts'] = int(e.get('attempts', 0)) + 1
-                    if e['attempts'] >= OVERRIDE_MAX_ATTEMPTS:
-                        for k2 in [k for k, v in data['codes'].items()
-                                   if v.get('cmd_hash') == e['cmd_hash']]:
-                            data['codes'].pop(k2, None)
-                        _drop_memory_mirror(e['cmd_hash'])
-                        _override_write(data)
-                        return False, "❌ 尝试次数超限（5 次）——已作废，请重新请求确认码"
-                    _override_write(data)
-                    break
+            _msg = _bump_invalid_code_attempts(data, command)
+            if _msg:
+                return False, _msg
             return False, "❌ 无效随机码（或已过期）——请重新请求确认码"
         if time.time() > float(entry.get('expires_at', 0)):
             data['codes'].pop(key, None)
@@ -253,6 +243,23 @@ def _verify_override(code: str, command: str) -> tuple[bool, str]:
         _pending_override.pop(code, None)
         _override_write(data)
     return True, "✅ 已确认"
+
+
+def _bump_invalid_code_attempts(data: dict, command: str):
+    """无效码 → 计入**同命令**未过期条目的尝试次数（防暴力枚举）；超限即作废并回文案。"""
+    for e in data['codes'].values():
+        if e.get('cmd_hash') == _cmd_hash(command) and time.time() < float(e.get('expires_at', 0)):
+            e['attempts'] = int(e.get('attempts', 0)) + 1
+            if e['attempts'] >= OVERRIDE_MAX_ATTEMPTS:
+                for k2 in [k for k, v in data['codes'].items()
+                           if v.get('cmd_hash') == e['cmd_hash']]:
+                    data['codes'].pop(k2, None)
+                _drop_memory_mirror(e['cmd_hash'])
+                _override_write(data)
+                return "❌ 尝试次数超限（5 次）——已作废，请重新请求确认码"
+            _override_write(data)
+            break
+    return None
 
 
 def _drop_memory_mirror(cmd_hash: str) -> None:
