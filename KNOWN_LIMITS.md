@@ -103,3 +103,10 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **下一步定位需要的外部信息**：`$HOME`、`$TMPDIR`、`env | grep -E 'HERMES|DG_'`、以及该机的
   `~/.hermes/plugins/destructive-gate/__init__.py` 是否与仓内 `packages/destructive-gate/` 同源。
 - **判据态度**：这条不影响门禁本身的正确性（block 是安全侧），只影响夹具期望；修之前不改断言来「凑绿」。
+
+## KL-12 quality 棘轮按单指标比较，正向重构会误红（未改判据）
+
+- **现象**：`tools/quality_checks.py` 的红线是逐指标比的——`:220-227` 里 `file_lines` 或 `func_max` 任一大于基线就记 `WORSE`。拆分长函数会让 `func_max` 下降、`file_lines` 上升，整体变好的改动照样判红；合并小函数则反向误红。
+- **风险**：把「拆函数 / 合并函数」这类正确重构挡在门外，诱发「为了过闸不改」的反向激励。
+- **已有缓冲**：`:248` / `:272` 记录 `debt_totals`（全仓违规总量），`--assert-debt`（`:312`）按总量是否上升判定；但 `make quality` 仍先跑单指标红线，所以缓冲不消红。
+- **处置**：本轮不改判据（红绿语义＝须先问）。遇到这类误红，在 PR 里贴 `make quality` 原文与两个指标的前后值，按 KNOWN_LIMITS 记账（基线 `tools/quality_baseline.json` 只在人工确认后由 `python3 tools/quality_checks.py --write-baseline tools/quality_baseline.json` 重生成，不手改）；判据改成复合债分属独立提案，须配夹具验收。

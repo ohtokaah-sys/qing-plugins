@@ -13,10 +13,10 @@
 
 ## 测试分层
 
-- `` `make ci` `` 是本仓**唯一权威门禁**：13 项检查含 `golden`、`conformance`、`except_reason`、`degradation`，
+- `` `make ci` `` 是本仓**唯一权威门禁**：13 项检查含 `golden`、`conformance`、`except_reason`、`degraded_channel`，
   绿＝全部绿（外部 `quality_selfcheck` 的 `wide_except` 是更严的外部视角，口径差异见 `KNOWN_LIMITS.md` KL-01）。
   实现是 `tools/ci_checks.py`，零第三方依赖：语法、包结构、hook 声明、隐私扫描、声明完整性。**CI 不止这一层**：`.github/workflows/ci.yml` 同时跑 `make quality`（规模/复杂度/结构基线）与 gitleaks 密钥扫描，三项任一红都算 CI 红。
-- `make test`（= `tools/run_tests.py`）：`legacy/` 回归脚本 + `packages/*/tests` 契约与冒烟。具体数字不写在这里，
+- `make test`（三条命令：`tools/run_tests.py` + `tests/pkg/test_package_contracts.py` + `tools/run_pkg_tests.py`）：`legacy/` 回归脚本 + 9 个包的契约 + 包冒烟。具体数字不写在这里，
   跑下方「复跑命令」看 SUMMARY 末行——文档里的 pass 数总会过期，以命令输出为准。
 
 ## 一句话
@@ -101,7 +101,7 @@ make test          # 回归层：legacy 回归脚本 + packages/*/tests 契约�
 ```
 
 `make test` 的真实行为（此前文档写成「逐个跑 `packages/*/tests/*.py`」，与代码不符，已更正）：
-`tools/run_tests.py` 递归执行 `legacy/` 下的**回归脚本**，再跑 `packages/*/tests` 的契约与冒烟；
+`Makefile` 的 `test` 目标依次跑三条：`tools/run_tests.py` 递归执行 `legacy/*/*.py` 回归脚本，`tests/pkg/test_package_contracts.py` 跑 9 包契约，`tools/run_pkg_tests.py` 跑包冒烟；
 测试形态是脚本 + fixture + 期望输出，不需要 mock 框架；涉及模型的用例在未配置环境变量时跳过。
 
 测试基线的数字**不手写**：由 `make baseline`（`tools/gen_baseline.py`）在本机 HOME 与空白 HOME 两个口径下
