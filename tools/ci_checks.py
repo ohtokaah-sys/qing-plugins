@@ -193,6 +193,9 @@ check("golden", lambda: _run("tools/run_golden_all.py"))
 check("conformance", lambda: _run("tools/conformance_guard.py"))
 check("degraded_channel", lambda: _run("tools/check_degraded_channel.py"))
 check("except_policy", lambda: _run("tools/check_except_policy.py"))
+# KL-01 可执行反证：两套 wide_except 口径的计数差异 + X 类样例文件:行 + 协议锚点。
+# 它不判代码好坏——它判「KL-01 这个取舍还成不成立」，失效即 rc=2，迫使 KL 重新评估。
+check("kl01_counterproof", lambda: _run("tools/kl01_wide_except_diff.py"))
 
 print(f"SUMMARY pass={len(runs) - len(fails)} fail={len(fails)} of {len(runs)} checks")
 # 只跑一半保护：少跑 ≠ 通过

@@ -7,15 +7,15 @@
 > `HERMES_*`/`DG_*` 部署指针的干净口径）下跑一次 `make test`，数字直接取自 SUMMARY 行。
 > README 只链接本文件，不再手写 pass/fail/RC。
 
-- 生成时间：2026-12-13 22:40:13 CST
-- 生成时 HEAD：`c20f56d`（`c20f56d3845a38439cb9a4c69545de641f3ccfa1`），工作树：干净
+- 生成时间：2026-12-14 01:25:55 CST
+- 生成时 HEAD：`ea6cbc4`（`ea6cbc417bd4183cf202f749875d37227f7f88a0`），工作树：有未提交改动（本文件除外）
   （本文件自身提交后 HEAD 会前移一次，故 sha 可能落后一格；数字与代码同源，--check 只比数字）
 - 命令：`make baseline`；单口径超时 900s
 
 | 环境 | legacy 回归 | 包级契约 | 包冒烟 | `make test` RC | 耗时 |
 |:--|:--|:--|:--|:--|:--|
-| 本机 HOME（继承 $HOME） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9 packages` | **0** | 33.0s |
-| 空白 HOME（mktemp -d + 清空部署指针） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9 packages` | **0** | 2.4s |
+| 本机 HOME（继承 $HOME） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=25 fail=0 of 10 packages` | **0** | 39.7s |
+| 空白 HOME（mktemp -d + 清空部署指针） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=25 fail=0 of 10 packages` | **0** | 4.3s |
 
 **用例级计数（SKIP 单列，不折算成 PASS）**：
 
@@ -55,7 +55,7 @@ SKIP-DETAIL legacy_xcopy_backup_20261122.py :: C15 自动发现根→放行 · /
 SUMMARY pass=9 fail=0 skip=0
 SUMMARY cases pass=33 fail=0 skip=1 of 34
 SUMMARY pkg_contracts pass=9 fail=0 of 9
-SUMMARY pkg_tests pass=18 fail=0 of 9 packages
+SUMMARY pkg_tests pass=25 fail=0 of 10 packages
 ```
 
 **空白 HOME（mktemp -d + 清空部署指针）** rc=0
@@ -67,5 +67,5 @@ SKIP-DETAIL legacy_xcopy_backup_20261122.py :: C15 自动发现根→放行 · /
 SUMMARY pass=9 fail=0 skip=0
 SUMMARY cases pass=31 fail=0 skip=3 of 34
 SUMMARY pkg_contracts pass=9 fail=0 of 9
-SUMMARY pkg_tests pass=18 fail=0 of 9 packages
+SUMMARY pkg_tests pass=25 fail=0 of 10 packages
 ```
