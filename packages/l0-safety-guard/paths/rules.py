@@ -284,34 +284,53 @@ SSH_ALLOW_HOSTS_BUILTIN = {"localhost", "127.0.0.1", "github.com"}
 
 def _host_allowed(host: str) -> bool:
     """ssh/scp/sftp 目标主机是否在白名单（内置 + ~/.hermes/state/ssh-allow-hosts）。"""
-    h = (host or "").strip().lower().strip("[]")
+    h = _normalized_host(host)
     if not h:
-        # 2026-11-20（t_1e7acdbb/N1）：空主机不再 fail-open ——「解析失败」不等于「无需检查」，
-        #   空主机=命令畸形 ⇒ 拦。旧写法 `if not h or h.startswith("-"): return True` 是 N1 病根。
-        return False
-    if h.startswith("-"):
-        # 2026-11-23（DB-2214 A1）：原 `return True` 把「目标解析出 -oProxyCommand=…」当成
-        #   无需检查（连字符 ⇒ 放行）⇒ 白名单可绕过。合法目标主机不可能以连字符开头，
-        #   一律 fail-closed。
         return False
     if h in SSH_ALLOW_HOSTS_BUILTIN or h in (GEM12_IP, GEM12_HOST):
         return True
     if NOTEBOOK_ALLOWED and h in NOTEBOOK_HOSTS:
         return True   # 2026-10-18 永久授权：笔记本可作为 ssh/scp/sftp 目标
+    return _allow_file_matches(h)
+
+
+def _normalized_host(host):
+    """归一主机名；空 / 以连字符开头 ⇒ 返回空串（调用方一律 fail-closed）。"""
+    h = (host or "").strip().lower().strip("[]")
+    if not h:
+        # 2026-11-20（t_1e7acdbb/N1）：空主机不再 fail-open ——「解析失败」不等于「无需检查」，
+        #   空主机=命令畸形 ⇒ 拦。旧写法 `if not h or h.startswith("-"): return True` 是 N1 病根。
+        return ""
+    if h.startswith("-"):
+        # 2026-11-23（DB-2214 A1）：原 `return True` 把「目标解析出 -oProxyCommand=…」当成
+        #   无需检查（连字符 ⇒ 放行）⇒ 白名单可绕过。合法目标主机不可能以连字符开头，
+        #   一律 fail-closed。
+        return ""
+    return h
+
+
+def _allow_file_matches(h):
+    """state/ssh-allow-hosts 逐行匹配（`*.x.y` 通配或全等）；读不到 ⇒ 不匹配。"""
     try:
         with open(SSH_ALLOW_HOSTS_FILE, encoding="utf-8") as f:
             for line in f:
-                pat = line.strip().lower()
-                if not pat or pat.startswith("#"):
-                    continue
-                if pat.startswith("*."):
-                    if h.endswith(pat[1:]):
-                        return True
-                elif pat == h:
+                if _allow_pat_matches(line, h):
                     return True
     except OSError:
         pass
     return False
+
+
+def _allow_pat_matches(line, h):
+    """单行规则匹配（注释/空行跳过）。"""
+    pat = line.strip().lower()
+    if not pat or pat.startswith("#"):
+        return False
+    if pat.startswith("*."):
+        if h.endswith(pat[1:]):
+            return True
+        return False
+    return pat == h
 
 # ── §2C 文件名规则 ──
 # Emoji (4-byte UTF-8) — NAS SMB 静默失败

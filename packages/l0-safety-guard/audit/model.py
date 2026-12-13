@@ -178,33 +178,46 @@ def _get_session_state(session_id):
         return state
 
     # 检查话题树
+    state["has_active_tree"], state["tree_stale"] = _topic_tree_flags()
+
+    return state
+
+
+def _topic_tree_flags():
+    """读话题树 → (有活跃树, 是否 ≥30 分钟未更新)；任何异常都保持 False。"""
+    has_tree, stale = False, False
     try:
         if os.path.exists(TOPIC_TREE_PATH):
             with open(TOPIC_TREE_PATH) as f:
                 tree = json.load(f)
             if tree.get("active") and tree.get("topics"):
-                state["has_active_tree"] = True
-                # 检查树是否 ≥2 轮未更新（用 updated_at 和当前时间）
-                active_id = tree["active"]
-                topic = tree["topics"].get(active_id, {})
-                updated = topic.get("updated_at", "")
-                if updated:
-                    try:
-                        from datetime import datetime, timezone, timedelta
-                        tz_cst = timezone(timedelta(hours=8))
-                        tree_time = datetime.fromisoformat(updated)
-                        now = datetime.now(tz_cst)
-                        # ≥30 分钟未更新视为 stale（约 2-3 轮对话间隔）
-                        if (now - tree_time).total_seconds() > 1800:
-                            state["tree_stale"] = True
-                    except Exception:
-                    # reason: tree 时间戳读取失败不改 tree_stale：状态位维持上一次结论，避免用异常推出「新鲜」
-                        pass
+                has_tree = True
+                stale = _tree_is_stale(tree)
     except Exception:
     # reason: 同上：stale 标记写入失败时不动状态，巡检下次重试
         pass
+    return has_tree, stale
 
-    return state
+
+def _tree_is_stale(tree):
+    """活跃话题 ≥30 分钟未更新视为 stale（约 2-3 轮对话间隔）。"""
+    active_id = tree["active"]
+    topic = tree["topics"].get(active_id, {})
+    updated = topic.get("updated_at", "")
+    if not updated:
+        return False
+    try:
+        from datetime import datetime, timezone, timedelta
+        tz_cst = timezone(timedelta(hours=8))
+        tree_time = datetime.fromisoformat(updated)
+        now = datetime.now(tz_cst)
+        # ≥30 分钟未更新视为 stale（约 2-3 轮对话间隔）
+        if (now - tree_time).total_seconds() > 1800:
+            return True
+    except Exception:
+    # reason: tree 时间戳读取失败不改 tree_stale：状态位维持上一次结论，避免用异常推出「新鲜」
+        pass
+    return False
 
 
 def _inject_session_context(prompt, state):
