@@ -31,9 +31,11 @@ def load_grandfather():
 def count_unannotated():
     per_file = {}
     total = 0
+    n_files = 0
     for p in sorted((ROOT / "packages").rglob("*.py")):
         if "__pycache__" in str(p):
             continue
+        n_files += 1
         lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
         bad = 0
         for i, l in enumerate(lines):
@@ -46,13 +48,17 @@ def count_unannotated():
         if bad:
             per_file[str(p.relative_to(ROOT))] = bad
             total += bad
-    return per_file, total
+    return per_file, total, n_files
 
 
 def main():
     strict = "--strict" in sys.argv
     allowed = load_grandfather()
-    per_file, total = count_unannotated()
+    per_file, total, n_files = count_unannotated()
+    # 空集合保护：packages/ 走空（或 rglob 写坏）时 total=0 恒绿，等于一条源码都没查
+    if n_files == 0:
+        print("FAIL 退化输入：packages/ 下 0 个 .py —— except 检查空转")
+        return 2
     fails, stale = [], []
     for path, bad in sorted(per_file.items()):
         cap = allowed.get(path, 0)
@@ -62,7 +68,8 @@ def main():
         actual = per_file.get(path, 0)
         if actual < cap:
             stale.append(f"{path}: 实际 {actual} < 记账 {cap}（请下调 grandfather）")
-    print(f"宽 except 无 reason 合计 {total} 处，覆盖 {len(per_file)} 个文件；grandfather 记账 {sum(allowed.values())} 处")
+    print(f"宽 except 无 reason 合计 {total} 处，覆盖 {len(per_file)} 个文件（扫过 {n_files} 个 .py）；"
+          f"grandfather 记账 {sum(allowed.values())} 处")
     for s in stale:
         print("HINT", s)
     if fails:

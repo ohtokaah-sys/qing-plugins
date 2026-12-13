@@ -58,14 +58,19 @@ def scan_path(p):
 
 def main():
     hits = []
+    scanned = 0
     for dp, dn, fns in os.walk(ROOT):
         dn[:] = [d for d in dn if d not in SKIP_DIRS]
         for fn in fns:
             full = os.path.join(dp, fn)
             if fn.endswith(EXTS) and os.path.abspath(full) != SELF:
+                scanned += 1
                 hits.extend(scan_path(full))
     for cat, p, ln, tok in hits:
         print(f"{cat}\t{os.path.relpath(p, ROOT)}:{ln}\t{tok}")
+    # SCANNED 必须在 TOTAL 前一行：TOTAL 0 只有在真扫过文件时才算「干净」，
+    # 否则扫 0 个文件也会打 TOTAL 0（消费方 ci_checks.repo_clean 校验本行 > 0）
+    print(f"SCANNED {scanned}")
     print(f"TOTAL {len(hits)}")
     return 1 if hits else 0
 
