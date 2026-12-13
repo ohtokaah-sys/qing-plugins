@@ -104,13 +104,24 @@ make test          # 回归层：legacy 回归脚本 + packages/*/tests 契约�
 `tools/run_tests.py` 递归执行 `legacy/` 下的**回归脚本**，再跑 `packages/*/tests` 的契约与冒烟；
 测试形态是脚本 + fixture + 期望输出，不需要 mock 框架；涉及模型的用例在未配置环境变量时跳过。
 
-实测基线（2026-12-13 12:00 复测，验证树 = `253393c`，在**用 `git archive` 从该 sha 导出的干净树**上跑，
+实测基线（2026-12-13 12:14 复测，**本表实测 HEAD = `1ce44f1`**，用它 `git archive` 导出的干净树跑，
 不是本仓脏工作树；两套 HOME 各跑一次）：
 
 | 环境 | legacy 回归 | 包级契约 | 包冒烟 | `make` RC |
 |:--|:--|:--|:--|:--|
 | 本机 HOME（已部署的 `~/.hermes`） | `pass=9 fail=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9` | 0 |
 | 空白 HOME（`HOME=$(mktemp -d)`，无任何预置） | `pass=9 fail=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9` | 0 |
+
+公开边界（隔离口径的真实前提——不是缺陷，也不是「已全绿」的例外清单）：
+
+- 夹具会在 `$HOME/.hermes/cache/scratch/` 下建临时树 ⇒ `$HOME` **必须可写**。实测：把 `HOME` 指到只读目录
+  （`chmod 555`），`make test` RC=1。
+- `legacy_xcopy_backup_20261122.py` 用绝对路径拼 shell 命令，**路径含空格**会被词法切开。实测
+  `HOME="…/sp ace_xxx"` 时该脚本 `4/21`、rc=1；`mktemp -d` 不产空格，故常规隔离口径 21/21 通过。
+- 它**不依赖本机备份区**：夹具自造 `.bak.s2d-<ts>` 与 s2d 中央库条目（`TGT_ROOT=~/.hermes/cache/scratch/dgxcopy-tgt-*`），
+  空 HOME 下实测 21/21 pass。`state/s2d_bak` 是被测逻辑的路径约定，不需要预置状态。
+  （外部复核在 `ac68b62` 上量到 `pass=8 fail=1` 属实，但那唯一的红是 `legacy_wrapper_norm_20261112.py`；
+  同一棵干净树里 xcopy 是 `21/21 pass`。）
 
 复现命令（两条都跑，不要只跑一条）：
 
@@ -123,8 +134,8 @@ sha 口径（2026-12-13 12:02 改）：**本表不再把 sha 写死成「基线�
 必在几分钟内过期，上一版就是这么写出「只在别的树成立」的假基线。改为：数字以**复跑命令 + 期望输出**为准，
 最近一次核过的树写在下面，任何人都能在当前 HEAD 上 3 分钟复现。
 
-- 已核通过的树：`253393c`（代码修复提交）、`1ea32f2`（其后含他人重构的 HEAD），两棵都是用 `git archive`
-  导出的干净树、两套 HOME 各跑一次，`RC=0`、三条 SUMMARY 与上表逐字一致。
+- 已核通过的树（同一组数字逐字复现）：`253393c`、`1ea32f2`、`3bd514a`、`e6417d5`、`0d6142e`、`1ce44f1`，
+  都是用 `git archive` 导出的干净树、两套 HOME 各跑一次，`RC=0`、三条 SUMMARY 与上表一致。
 - 复核当前 HEAD：把上面两条命令里的 `253393c` 换成 `$(git rev-parse HEAD)` 再跑；输出与上表不符 ⇒ 本表过期，
   改表而不是改命令。
 - 代码修复出处：`253393c`（wrapper_norm 自建 scratch 目录）。撤掉该行会立刻复现 `FileNotFoundError`（变异验证过）。
