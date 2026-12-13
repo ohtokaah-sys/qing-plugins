@@ -30,6 +30,9 @@ HOOKS = ("pre_llm_call", "pre_tool_call", "post_tool_call",
 
 fails = []
 runs = []
+# 只跑一半的保护：检查表下限（只增不减）。删掉 check(...) 行、或 check 半途抛非 AssertionError
+# 导致后面的检查没跑，都会让 runs 变少 —— 那种「剩 3 项都 PASS 所以绿」是纸门。
+MIN_CHECKS = 13
 
 
 def check(name, fn):
@@ -51,10 +54,14 @@ def syntax():
                     py_compile.compile(os.path.join(dp, fn), doraise=True,
                                        cfile=os.path.join(tempfile.gettempdir(), fn + "c"))
                     n += 1
-    return f"{n} files"
+    # 空集合保护：目录走空/通配写坏时 n=0，「0 files 编译通过」等于没验
+    assert n > 0, "0 个 .py 被编译 —— packages/ 与 tools/ 走空，语法检查空转"
+    return "%d files" % n
 
 
 def structure():
+    # 空表保护：EXPECTED 被清空时下面的循环零次迭代，恒绿
+    assert EXPECTED, "EXPECTED 包清单为空 —— 结构检查无对象"
     missing = []
     for p in EXPECTED:
         d = os.path.join(PACKAGES, p)
@@ -69,6 +76,7 @@ def structure():
 
 
 def hooks_declared():
+    assert EXPECTED, "EXPECTED 包清单为空 —— hook 检查无对象"
     bad = []
     for p in EXPECTED:
         src = open(os.path.join(PACKAGES, p, "__init__.py"), encoding="utf-8").read()
@@ -82,8 +90,13 @@ def repo_clean():
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "privacy_scan.py")],
                        capture_output=True, text=True, cwd=ROOT)
     line = [l for l in (r.stdout or "").splitlines() if l.startswith("TOTAL")]
+    scanned = [l for l in (r.stdout or "").splitlines() if l.startswith("SCANNED")]
     assert line and line[0].endswith("0"), (r.stdout or r.stderr)[-400:]
-    return line[0]
+    # 空集合保护：扫了 0 个文件时 TOTAL 必然为 0 —— 「0 命中」是假绿（忽略表/走目录写坏）
+    assert scanned, "隐私扫描输出缺 SCANNED 行，无法确认扫过文件数"
+    n_scanned = int(scanned[0].split()[1])
+    assert n_scanned > 0, "隐私扫描扫了 0 个文件 —— 空转，不是干净"
+    return "%s / %s" % (line[0], scanned[0])
 
 
 def _link_problem(full):
@@ -127,9 +140,12 @@ def repo_hygiene():
     """
     link_bad = _symlink_problems()
     backup_bad, tracked = _tracked_backups()
+    files = [t for t in tracked if t.strip()]
+    # 空集合保护：git ls-files 返回空（不是 git 仓 / 索引坏了）时上面两项都恒空
+    assert files, "git ls-files 返回 0 个文件 —— 卫生检查空转"
     bad = link_bad + backup_bad
     assert not bad, "; ".join(bad[:5])
-    return f"软链/备份物 0 违规（{len(tracked)} 个跟踪文件）"
+    return "软链/备份物 0 违规（%d 个跟踪文件）" % len(files)
 
 
 def _run(script):
@@ -158,6 +174,8 @@ def declarations():
     readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
     assert "脱敏公开版" in readme and "desensitized public edition" in readme, "README 缺脱敏声明"
     env = open(os.path.join(ROOT, "config.env.example"), encoding="utf-8").read()
+    # 空文件保护：空 env 里当然搜不到密钥形态 —— 这不是干净，是没内容
+    assert env.strip(), "config.env.example 为空 —— 密钥形态检查空转"
     assert not re.search(r"(sk-[A-Za-z0-9]{20,}|[A-Za-z0-9]{32,})", env), "env 样例疑似含真实密钥"
     return "ok"
 
@@ -177,4 +195,6 @@ check("degraded_channel", lambda: _run("tools/check_degraded_channel.py"))
 check("except_policy", lambda: _run("tools/check_except_policy.py"))
 
 print(f"SUMMARY pass={len(runs) - len(fails)} fail={len(fails)} of {len(runs)} checks")
+# 只跑一半保护：少跑 ≠ 通过
+assert len(runs) >= MIN_CHECKS, "只跑了 %d 项检查（下限 %d）—— 检查表被删或半途退出" % (len(runs), MIN_CHECKS)
 sys.exit(1 if fails else 0)
