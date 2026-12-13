@@ -240,7 +240,7 @@ def _read_audit_key() -> str:
 
 # ── 2026-10-18 用户显式授权「永久解开」（授权依据见 MEMORY/治理文档）──
 # 笔记本升格为受管主机：允许 SSH / scp / ping / execute_code 指向它。
-# 起因：外部协作方的 Windows 客户端只能在 Windows 上构建，<HOST> 无法跨平台打包；
+# 起因：外部协作环境的 Windows 客户端只能在 Windows 上构建，<HOST> 无法跨平台打包；
 #       远程操作笔记本由「按次授权」改为「永久授权」。
 # 保留 NOTEBOOK_ALLOW_SENTINEL：仍是人工介入点，用于将来如需再次收紧时切回按次模式。
 # 2026-11-23（DB-2214 B1）：原为写死常量 True，任何收紧都得改代码 ⇒ 通道开关形同虚设。
