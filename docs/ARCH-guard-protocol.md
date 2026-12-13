@@ -17,14 +17,36 @@
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `decision` | `allow` \| `warn` \| `block` | 唯一裁决词表，不允许第四种 |
-| `reason` | str | 给人看的一句话，必须含规则号（如 `RM-001`） |
-| `evidence` | dict | 机器可读：`rule_id` / `matched`（命中的子串） / `normalized`（归一化后的命令） |
-| `rule_id` | str | 判据来源，如 `RM-001`、`NAS-001`、`2C-EMOJI` |
+| `reason` | str | 给人看的一句话；`block`/`warn` 必须非空（文案自带规则号，适配器不代写）；`allow` 允许空串 |
+| `evidence` | dict | 机器可读。**必含** `surface` / `tool` / `rule_id`（与顶层 `rule_id` 一致）；有命令入参时**必含** `command`；`matched` 可选（见 §2.1） |
+| `rule_id` | str | **必填非空**。`block`/`warn`：判据号（`RM-001`、`NAS-001`、`2C-EMOJI`…）；取不到时固定 `UNSPECIFIED`（显式占位，不是判据）。`allow`：固定 `NO-RULE`（无判据命中，区别于「未知」） |
 | `priority` | int | 见 §4；同一次裁决里用于打破重叠 |
 
 约定：**允许 = `decision="allow"`**，不再用 `None`/`{}` 表达（现状是两包各用一套，
 `l0` 放行返回 `None`，`destructive-gate` 放行返回 `None`，`block` 返回
 `{"action": "block", "message": ...}` —— 这正是「同一件事三种表达」）。
+
+### 2.1 字段口径修订（2026-12-13，外部评审 A1）
+
+**原判据为什么错**（改的是字段契约，不是判据阈值——`decision` 词表、`priority`、合并规则、
+conformance 的 rc 语义全部未动）：
+
+1. 原表把 `evidence` 写成必含 `rule_id` / `matched` / `normalized` 三键，但两包适配器实际只填
+   `surface` / `tool`；顶层 `rule_id` 在 `allow` 时是**空字符串**。空串既能通过类型检查又不
+   可消费：下游按 `rule_id` 聚合时，**全部 allow 裁决会静默消失**（本项目 conformance 10 条
+   夹具里 allow 占一半）。错在把「必填字段」写成了「可选实现」，并且用同一个值（空串）
+   同时表示「没有判据」和「不知道」两种语义。
+2. `normalized` 改名 `command`：两包**都没有对外归一化器**（`destructive-gate` 的命令归一化
+   在 shell 子包里逐 token 做，`l0` 根本没有）。适配器要填 `normalized` 只能自己再写一套
+   正则 = **第二套判据**，必然与 hooks 漂移。字段名叫 `normalized` 还会诱导下游把它当「已归一化」
+   使用——这是错误口径。现在改为可选的 `command`（**原样串，明示未归一化**）。
+3. `matched` 降级为**可选**（缺省 = 未知，**禁止**把 `matched == []` 读成「无命中」，判据只看
+   `decision`/`rule_id`）：hooks/checks 只回 `message` 字符串、不回命中子串；适配器补 `matched`
+   同样只能重跑正则。
+
+对应实现：`packages/destructive-gate/guard_protocol.py`、`packages/l0-safety-guard/guard_protocol.py`
+（两包各自实现同一口径；`allow` → `rule_id="NO-RULE"`，`warn`/`block` 取不到号 →
+`UNSPECIFIED`，适配层自身异常 → `ADAPTER-ERROR` 且 `decision=block`）。
 
 ## 3. 适配器
 
@@ -51,7 +73,8 @@
 3. 一 `block` 一 `warn` ⇒ 结果 `block`。
 4. 两包都 `allow` ⇒ `allow`。
 5. 任何包抛异常 ⇒ 结果 `block`（fail-closed），`rule_id="ADAPTER-ERROR"`。
-   **这条直接对应 README「设计命题」第 3 条推论「fail-closed 要出声」**：拦截要给可读理由，异常时倾向拦截，
+   **这条直接对应 README「设计命题」第 3 条推论「fail-closed 要出声」**：拦截要给
+   可读理由，异常时倾向拦截，
    但必须留下告警、不能静默放行——适配层崩了也必须拦，不许放行。
 
 ## 5. 一致性验收
@@ -64,4 +87,14 @@
 `known_gap`，让它变成正式断言。SUMMARY 行固定打 `pass=/xfail=/fail=` 三个计数，
 「全绿」必须同时看到 `fail=0` 与 `xfail=0`，否则是带记账的绿。
 
-变异验收：把任一包的适配器改成恒 `allow`，一致性检查必须变红（rc=2）；改回必须变绿（rc=0）。
+**字段契约断言（2026-12-13 追加，A1）**：除裁决值外，逐条验 §2 的字段契约——`decision` 在词表内、
+`rule_id` 非空、`evidence` 必含 `surface`/`tool`/`rule_id` 且与顶层一致、有命令入参时
+`evidence.command` 非空、`allow⇒NO-RULE` 与 `warn|block⇒非 NO-RULE`。
+字段契约不过 ⇒ **一律硬失败**，不走 `known_gap`（xfail 只用来挂判据分歧，不能顺带吞掉字段缺失）。
+
+**退化输入（空集合）**：`guard_cases.json` 为 `[]` 或某条缺 `id`/`cmd`/`expect` ⇒ **rc=2**。
+原实现空夹具会打 `pass=0 xfail=0 fail=0 of 0` 并以 rc=0 退出，等于「一条用例都没跑也算合规」。
+
+**变异验收**（两条都必须红）：
+1. 把任一包的适配器改成恒 `allow` ⇒ rc=2；改回 ⇒ rc=0。
+2. 把 allow 的 `rule_id` 从 `NO-RULE` 改成 `""`（或从 `evidence` 里删掉 `rule_id`）⇒ rc=2。
