@@ -24,6 +24,24 @@ jobs:
       - name: Quality gate (baseline, 存量债只 WARN 不阻断)
         run: make quality
 
+  full:
+    # make ci 全量 = ci_checks（13 项：语法/结构/隐私/声明完整性/golden/conformance）+ gen_baseline
+    # --check（本机 HOME 与空白 HOME 两口径）。干净 runner 上必须绿——任何偷偷依赖作者本机
+    # ~/.hermes 的用例都会在这里暴露（处置见 docs/TEST_BASELINE.md「历史差异」与 KNOWN_LIMITS KL-11）；
+    # 确实本环境判不了的用例显式 SKIP 并计入 SUMMARY，不折算成 PASS。
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2   # 声明一致性检查要读 HEAD~1 的 grandfather 上限
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: make ci
+        run: make ci
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+
   secrets:
     runs-on: ubuntu-latest
     steps:
