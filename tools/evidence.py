@@ -41,6 +41,7 @@ PY = sys.executable or "python3"
 SCRATCH = Path(os.environ.get("TMPDIR") or tempfile.gettempdir())
 
 IDENT = "ohtokaah-sys <ohtok@users.noreply.github.com>"
+ALLOWED_IDENTS = {IDENT, "GitHub <noreply@github.com>"}  # GitHub 合并提交的 committer，非隐私标识
 IDENT_NAME = IDENT.split(" <")[0]
 IDENT_MAIL = IDENT.split("<")[1].rstrip(">")
 
@@ -204,14 +205,14 @@ def evaluate_identity(rc, out):
         return False, f"git log 失败 rc={rc}"
     if not rows:
         return False, "0 条提交 —— 空历史不可信"
-    bad = [r for r in rows if r.split("|")[0].strip() != IDENT or r.split("|")[1].strip() != IDENT]
+    bad = [r for r in rows if r.split("|")[0].strip() not in ALLOWED_IDENTS or r.split("|")[1].strip() not in ALLOWED_IDENTS]
     if not bad:
-        return True, f"{len(rows)} 行全部 = {IDENT}"
+        return True, f"{len(rows)} 行身份均在白名单（{IDENT} / GitHub 合并提交）"
     tally = {}
     for r in bad:
         for part in r.split("|"):
             part = part.strip()
-            if part != IDENT:
+            if part not in ALLOWED_IDENTS:
                 tally[part] = tally.get(part, 0) + 1
     top = ", ".join(f"{k}×{v}" for k, v in sorted(tally.items(), key=lambda kv: -kv[1])[:3])
     return False, f"{len(bad)}/{len(rows)} 行身份不符；非白名单身份：{top}"
