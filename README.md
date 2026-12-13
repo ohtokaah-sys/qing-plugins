@@ -119,10 +119,15 @@ D=$(mktemp -d) && git archive 253393c | tar -x -C "$D" && cd "$D" && make test  
 T=$(mktemp -d) && HOME=$T make test                                               # 空白 HOME
 ```
 
-sha 口径：上表数字绑的是**代码树 `253393c`**。在 README 里写死 sha 一定会过期（本段只要再有文档提交，
-HEAD 就变了），所以复跑前先确认代码零差异：
-`git diff 253393c HEAD -- . ':(exclude)README.md' ':(exclude)KNOWN_LIMITS.md'` 为空 ⇒ 表内数字对当前
-HEAD 仍成立；非空 ⇒ 视为过期，按上面两条命令重跑后再改表。
+sha 口径（2026-12-13 12:02 改）：**本表不再把 sha 写死成「基线」**——每提交一次 HEAD 就变，硬写的 sha
+必在几分钟内过期，上一版就是这么写出「只在别的树成立」的假基线。改为：数字以**复跑命令 + 期望输出**为准，
+最近一次核过的树写在下面，任何人都能在当前 HEAD 上 3 分钟复现。
+
+- 已核通过的树：`253393c`（代码修复提交）、`1ea32f2`（其后含他人重构的 HEAD），两棵都是用 `git archive`
+  导出的干净树、两套 HOME 各跑一次，`RC=0`、三条 SUMMARY 与上表逐字一致。
+- 复核当前 HEAD：把上面两条命令里的 `253393c` 换成 `$(git rev-parse HEAD)` 再跑；输出与上表不符 ⇒ 本表过期，
+  改表而不是改命令。
+- 代码修复出处：`253393c`（wrapper_norm 自建 scratch 目录）。撤掉该行会立刻复现 `FileNotFoundError`（变异验证过）。
 
 历史更正（2026-12-13 12:00）：11:39 版此表写的基线 HEAD `1851732` 属分支 `release/iso-home-20261213`，
 **不在 main 线**（`git merge-base --is-ancestor 1851732 <当时 main>` 为假），当时 main 的 `ac68b62` 仍缺该
