@@ -86,29 +86,48 @@ def repo_clean():
     return line[0]
 
 
+def _link_problem(full):
+    if not os.path.islink(full):
+        return None
+    target = os.readlink(full)
+    rel = os.path.relpath(full, ROOT)
+    if os.path.isabs(target):
+        return f"绝对软链 {rel} -> {target}"
+    if not os.path.exists(full):
+        return f"悬空软链 {rel} -> {target}"
+    return None
+
+
+def _symlink_problems():
+    """符号链接不许指向仓外、不许悬空。"""
+    bad = []
+    for root, dirs, files in os.walk(ROOT):
+        dirs[:] = [d for d in dirs if d not in (".git", "__pycache__")]
+        for name in files + dirs:
+            p = _link_problem(os.path.join(root, name))
+            if p:
+                bad.append(p)
+    return bad
+
+
+def _tracked_backups():
+    """不许有 .v1/.bak/.orig 之类备份物入库。"""
+    tracked = subprocess.run(["git", "ls-files"], cwd=ROOT,
+                             capture_output=True, text=True).stdout.split("\n")
+    bad = [f"备份物入库 {path}" for path in tracked
+           if re.search(r"(\.v\d+|\.orig|\.bak|~)$", path)]
+    return bad, tracked
+
+
 def repo_hygiene():
     """仓内卫生：符号链接不许指向仓外、不许悬空；不许有 .v1/.bak/.orig 之类备份物入库。
 
     两类都真实发生过：patterns.yaml 曾是 mode=120000 的绝对软链指向 /etc/hermes/...（外部
     clone 得到悬空链接）；packages/destructive-gate/__init__.py.v1 曾入库三个月。
     """
-    import re as _re
-    bad = []
-    for root, dirs, files in os.walk(ROOT):
-        dirs[:] = [d for d in dirs if d not in (".git", "__pycache__")]
-        for name in files + dirs:
-            full = os.path.join(root, name)
-            if os.path.islink(full):
-                target = os.readlink(full)
-                rel = os.path.relpath(full, ROOT)
-                if os.path.isabs(target):
-                    bad.append(f"绝对软链 {rel} -> {target}")
-                elif not os.path.exists(full):
-                    bad.append(f"悬空软链 {rel} -> {target}")
-    tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.split("\n")
-    for path in tracked:
-        if _re.search(r"(\.v\d+|\.orig|\.bak|~)$", path):
-            bad.append(f"备份物入库 {path}")
+    link_bad = _symlink_problems()
+    backup_bad, tracked = _tracked_backups()
+    bad = link_bad + backup_bad
     assert not bad, "; ".join(bad[:5])
     return f"软链/备份物 0 违规（{len(tracked)} 个跟踪文件）"
 
