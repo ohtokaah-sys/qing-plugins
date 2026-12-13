@@ -3,7 +3,7 @@ v2: 新对话首轮用 通用文本模型 重新生成摘要（Pro 返回 reason
 后续轮次复用，不再依赖每日 cron。
 v3: 注入前威胁扫描（§14/§7B 合规）+ 压缩版标注（提示 Agent 查完整 MEMORY.md）。
 """
-import logging, os, json, time, urllib.request, re
+import logging, os, time, re
 try:
     import yaml  # optional
 except ImportError:  # pragma: no cover
@@ -45,8 +45,21 @@ def _apply_constraint_guard(summary):
     - 后置（与 USER 一致）+ 冲突标注 + HTML 时间戳
     - YAML 解析失败降级返回原文（不阻塞注入）
     """
-    if not os.path.exists(CONSTRAINTS_FILE):
+    constraints = _load_constraints()
+    if constraints is None:
         return summary
+    summary = _strip_guard_block(summary)
+    uncovered = _uncovered_constraints(constraints, summary)
+    if not uncovered:
+        return summary
+    logger.info(f"memory-summary-hook: guard appended {len(uncovered)} constraints")
+    return summary + _guard_block(uncovered)  # 后置
+
+
+def _load_constraints():
+    """读 YAML 约束库；文件缺失/解析失败 → None（调用方原样返回摘要，不阻断注入）。"""
+    if not os.path.exists(CONSTRAINTS_FILE):
+        return None
     
     try:
         with open(CONSTRAINTS_FILE, encoding='utf-8') as _cf:
@@ -55,14 +68,22 @@ def _apply_constraint_guard(summary):
     except Exception:
     # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning("memory-summary-hook: YAML parse failed, guard skipped")
-        return summary  # 降级——不阻塞注入
-    
+        return None  # 降级——不阻塞注入
+    return constraints
+
+
+def _strip_guard_block(summary):
+    """幂等：剥掉上一次注入的兜底块（判据/文案与拆分前一致）。"""
     # 幂等：先剥掉上一次注入的兜底块再重算。否则「keywords 与自身正文不自证」的条目
     # 每次应用都会再追加一条 ⇒ 每轮复利 324c（2026-11-29 M8c 实测），上下文被静默吹大。
     _mark = summary.find("\n\n---\n## ⚠️ 机械兜底约束")
     if _mark != -1:
         summary = summary[:_mark]
+    return summary
 
+
+def _uncovered_constraints(constraints, summary):
+    """逐条判「已覆盖」：keywords / 正文逐字 / patterns 任一命中；损坏条目只跳过该条。"""
     uncovered = []
     for c in constraints:
         try:
@@ -81,27 +102,31 @@ def _apply_constraint_guard(summary):
                 continue
             
             # patterns 任一命中 → 已覆盖
-            matched = False
-            for p in pts:
-                if not p.strip():
-                    continue
-                try:
-                    if re.search(p, summary):
-                        matched = True
-                        break
-                except re.error:
-                    logger.warning(f"memory-summary-hook: invalid regex, skipping: {p[:60]}")
-            if matched:
+            if _patterns_matched(summary, pts):
                 continue
             
             uncovered.append((pri, ft))
         except Exception:
         # reason: 单条约束解析失败只跳过该条：其余条目继续，避免一条脏数据让整份摘要失守
             continue  # 单条损坏不影响其余
-    
-    if not uncovered:
-        return summary
-    
+    return uncovered
+
+
+def _patterns_matched(summary, pts):
+    """patterns 任一命中 → True；非法正则逐条记警告并跳过。"""
+    for p in pts:
+        if not p.strip():
+            continue
+        try:
+            if re.search(p, summary):
+                return True
+        except re.error:
+            logger.warning(f"memory-summary-hook: invalid regex, skipping: {p[:60]}")
+    return False
+
+
+def _guard_block(uncovered):
+    """排序 + 后置块 + HTML 时间戳（与 USER guard 格式一致）。"""
     # priority 降序：P0 → P1 → P2
     priority_order = {'P0': 0, 'P1': 1, 'P2': 2}
     uncovered.sort(key=lambda x: priority_order.get(x[0], 2))
@@ -116,9 +141,8 @@ def _apply_constraint_guard(summary):
     for _, text in uncovered:
         guard_block += f"\n- {text}"
     guard_block += f"\n<!-- guard:mtime:{datetime.now().isoformat(timespec='seconds')} -->"
-    
-    logger.info(f"memory-summary-hook: guard appended {len(uncovered)} constraints")
-    return summary + guard_block  # 后置
+    return guard_block
+
 
 def register(ctx):
     ctx.register_hook("pre_llm_call", _inject_summary)
@@ -156,130 +180,10 @@ def _regenerate_summary():
     # （19:00:41 实测仍有旧模块把 SUMMARY 写成 10,439c 条目索引 ⇒ 全文注入被回退）。
     logger.error("memory-summary-hook: composer 不存在 ⇒ 停用 legacy 摘要写入（fail-closed，不写 SUMMARY）")
     return False
-
-    with open(MEMORY_FILE, encoding="utf-8") as _mf:
-        memory_text = _mf.read()
-    if len(memory_text) < 100:
-        return False
-
-    # 2026-08-04 CI #1 组件 D：过滤 superseded/planned 条目（结构断言——注入前排除，
-    # 不靠 LLM 输出 grep）。读 memory_meta.json 的 status，跳过非 active 的 § 段。
-    try:
-        _meta_path = os.path.join(_HERMES_HOME, "state", "memory_meta.json")
-        if os.path.exists(_meta_path):
-            _meta = json.load(open(_meta_path))
-            _entries_meta = _meta.get("entries", {})
-            _superseded_hashes = {
-                h for h, e in _entries_meta.items()
-                if e.get("status") in ("superseded", "planned")
-            }
-            if _superseded_hashes:
-                import hashlib as _hl
-                _sections = [s.strip() for s in memory_text.split("\n§\n") if s.strip()]
-                _kept = []
-                for _sec in _sections:
-                    _h = _hl.sha256(_sec.encode()).hexdigest()[:12]
-                    if _h not in _superseded_hashes:
-                        _kept.append(_sec)
-                memory_text = "\n§\n".join(_kept)
-                logger.info(f"memory-summary-hook: filtered {len(_sections)-len(_kept)} superseded/planned entries")
-    except Exception as _e:
-    # reason: 仅记录日志，不改变后续流程（旁路降级）
-        logger.warning(f"memory-summary-hook: supersedes filter failed (fallback to full text): {_e}")
-    
-    with open(LLM_KEY_FILE, encoding="utf-8") as _kf:
-        ds_key = _kf.read().strip()
-    
-    prompt = f"""将以下 MEMORY.md 压缩为 5KB 以内的**条目索引**（不是答案）。
-
-## 索引化铁律（2026-08-06）
-- 每个 MEMORY 条目 → 一行索引：「类别 | 主题 | 一句话定位」——只告诉 Agent「有什么」，不告诉「是什么」
-- **禁止输出答案级细节**：具体邮箱、数字、决策内容、凭据、配置值、人名细节——一律写「见原文（read query=关键词）」
-- 每条索引含 2-4 个 query 关键词（供 memory(action='read', query=...) 精确拉取）
-- MEMORY 里 `〔事实台账 registry〕` 那一条**必须单独保留一行**（类别=事实台账），核心事实写
-  「环境/机制类取值不在 MEMORY，先跑 python3 ~/.hermes/scripts/memory_fact_registry.py --grep <词>
-  （--list/--section/--key）查台账」；不得合并、改写或丢弃这一行
-- 凡 IP / 端口 / 路径 / 版本 / 端点 / 凭据位置 类问题 → 先查台账 registry，再 memory(read)
-
-保留：活跃项目、关键决策、用户偏好、已知陷阱、环境配置的**索引行**。
-丢弃：已完成的记录、过时配置、重复内容。
-
-MEMORY.md 原文：
-{memory_text}
-
-按以下结构输出（不要加额外说明）：
-# MEMORY.md 条目索引
-> 生成时间: {time.strftime('%Y-%m-%d %H:%M:%S')}
-> 模型: 通用文本模型
-（格式示例）
-## 用户偏好
-- 授权规则 | 「先授权后动手/意见征询≠授权」 | query: 授权 抢跑
-- 验证铁律 | 「数字机械验证/编造致命」 | query: 验证 编造
-（禁止出现邮箱/数字/具体决策内容——只有主题+定位+关键词）
-
-> ⚠️ 此摘要为 MEMORY.md 的压缩版索引（< 5KB）。信息获取优先级：①先看本索引 ②需要细节（历史决策、配置路径、偏好原文）→ memory(action='read', query=关键词) ③read 找不到 → session_search。禁止跳过 read 直接用 session_search 替代结构化记忆。"""
-    
-    payload = json.dumps({
-        "model": "model-flash",
-        "messages": [
-            {"role": "system", "content": "你是记忆压缩器。输出紧凑的结构化摘要，不超过 5KB。只保留活跃信息，丢弃已完成/过时内容。不要加额外说明。"},
-            {"role": "user", "content": prompt}
-        ],
-        "temperature": 0.1,
-        "max_tokens": 384000
-    }).encode()
-    
-    try:
-        req = urllib.request.Request(
-            "https://llm.example.com/v1/chat/completions",
-            data=payload,
-            headers={"Content-Type": "application/json", "Authorization": f"Bearer {ds_key}"}
-        )
-        with urllib.request.urlopen(req, timeout=60) as _resp:
-            resp = json.loads(_resp.read())
-        # 2026-10-15 加固（workspace 补丁）：原为裸下标 resp["choices"][0]["message"]["content"]。
-        #   虽由外层 `except Exception as e` 兜住且有 logger.warning，但报错只给异常类型，
-        #   看不出是「响应结构异常」。改为守卫式取数并给出精确原因。
-        _ch = (resp or {}).get("choices") or []
-        if not _ch:
-            logger.warning("memory-summary-hook: 响应无 choices（结构异常）")
-            return False
-        summary = ((_ch[0].get("message") or {}).get("content") or "").strip()
-        
-        if not summary:
-            logger.warning("memory-summary-hook: empty response from API")
-            return False
-        
-        # ── Governance Decay Guard — 机械兜底约束 ──
-        summary = _apply_constraint_guard(summary)
-        
-        # ── 落盘闸门（2026-10-12 覆盖事故后加；与 cron 脚本共用同一判据）──
-        try:
-            from .host_imports import load_host_module
-            _gate = load_host_module("summary_write_gate",
-                                     os.path.join(_HERMES_HOME, "scripts", "lib"))  # 2026-12-13：不改 sys.path
-            _ok, _why = _gate.evaluate(summary, SUMMARY_FILE)
-            if not _ok:
-                logger.error(f"memory-summary-hook: 拒绝落盘 —— {_why}")
-                return False
-        except Exception as _ge:
-        # reason: 仅记录日志，不改变后续流程（旁路降级）
-            logger.error(f"memory-summary-hook: 闸门不可用（{_ge}）⇒ 拒绝落盘（fail-closed）")
-            return False
-        
-        with open(SUMMARY_FILE, "w") as f:
-            f.write(summary)
-        
-        logger.info(f"memory-summary-hook: regenerated ({len(summary)} chars)")
-
-        # 收尾：立刻 compose 回索引（2026-11-24 方案 A）
-        _recompose_index()
-
-        return True
-    except Exception as e:
-    # reason: 仅记录日志，不改变后续流程（旁路降级）
-        logger.warning(f"memory-summary-hook: regeneration failed: {e}")
-        return False
+    # 2026-12-13 F2：下一行是 composer 接管前 legacy 路径的入口，原本就不可达（上一行已 return）；
+    #   legacy 主体（原 L160-282）已逐字节搬到 _legacy.py，这里只留入口标记，行为不变。
+    from ._legacy import legacy_summary_via_llm
+    return legacy_summary_via_llm()
 
 def _recompose_index(limit: int = 22000) -> bool:
     """v3 索引制收尾（2026-11-24 方案 A）——2026-11-26 起改为 v4 全文口径：
@@ -358,8 +262,19 @@ def _r5_query_block(kwargs):
     _R5_CACHE.update({"key": key, "ts": now, "block": blk})
     return blk
 
-
 def _inject_summary(**kwargs):
+    _write_probe()
+    handled, payload = _r5_gate(kwargs)
+    if handled:
+        return payload
+    if _v3_gate_skips():
+        return
+    _maybe_regenerate(kwargs.get("is_first_turn", False))
+    return _injected_payload()
+
+
+def _write_probe():
+    """节流探针：只写 state 时间戳，失败不抛。"""
     # 探针
     try:
         with open(STATE_FILE, "w") as f:
@@ -368,16 +283,23 @@ def _inject_summary(**kwargs):
     # reason: 写 state 时间戳失败不抛：时间戳只用于节流判断，缺失只导致下次多跑一次
         pass
 
-    # ── R5 门（2026-11-28）：白名单静态块已随 system prompt 注入，这里只补本轮命中条目
-    if os.path.exists(os.path.join(_HERMES_HOME, "state", "flags", "memory_r5")):
-        _blk = ""
-        try:
-            _blk = _r5_query_block(kwargs)
-        except Exception as _re:  # 检索异常 ⇒ 降级到静态块（白名单已在 system prompt）
-        # reason: 仅记录日志，不改变后续流程（旁路降级）
-            logger.warning("memory-summary-hook: R5 检索异常，降级静态块：%s", _re)
-        return {"context": _blk} if _blk else {}
 
+def _r5_gate(kwargs):
+    """R5 门（2026-11-28）：白名单静态块已随 system prompt 注入，这里只补本轮命中条目。
+    返回 (是否接管, 注入负载)。"""
+    if not os.path.exists(os.path.join(_HERMES_HOME, "state", "flags", "memory_r5")):
+        return False, {}
+    _blk = ""
+    try:
+        _blk = _r5_query_block(kwargs)
+    except Exception as _re:  # 检索异常 ⇒ 降级到静态块（白名单已在 system prompt）
+    # reason: 仅记录日志，不改变后续流程（旁路降级）
+        logger.warning("memory-summary-hook: R5 检索异常，降级静态块：%s", _re)
+    return True, ({"context": _blk} if _blk else {})
+
+
+def _v3_gate_skips():
+    """v3 索引制门：命中则本 hook 跳过重生成与注入（返回 True）。"""
     # ── v3 索引制门（2026-11-24）：注入文件由 scripts/mem_injection_compose.py 合成
     #    （约束索引 + 状态段 ≤2000c），已由 memory_tool_store 随 system prompt 注入。
     #    本 hook 若继续「重生成 12K 索引 + 往 user message 再注入一遍」，
@@ -390,52 +312,73 @@ def _inject_summary(**kwargs):
             _fresh = (time.time() - os.path.getmtime(SUMMARY_FILE)) < 86400
         if _v3 and _fresh:
             logger.info("memory-summary-hook: v3 索引制生效（注入由 composer 合成），本 hook 跳过重生成与注入")
-            return
+            return True
     except Exception as _e:  # 门禁自身故障 ⇒ 按老路径走（不阻断），但要出声
     # reason: 仅记录日志，不改变后续流程（旁路降级）
         logger.warning(f"memory-summary-hook: v3 门判定失败，回落老路径：{_e}")
+    return False
 
-    is_first = kwargs.get("is_first_turn", False)
-    
-    # ── Phase 5a 脏标记：MEMORY.md 实质性变更时才再生（mtime预筛+sha256仲裁）──
-    if is_first:
-        # 2026-11-24 修（审查发现）：先确认两文件都在，再取 mtime。
-        # 原写法只判 SUMMARY_FILE 存在就 getmtime(MEMORY_FILE)，MEMORY.md 被删/不可读时抛
-        # FileNotFoundError 冒泡出 pre_llm_call，直接中断本轮 LLM 调用（不是降级，是崩）。
-        if os.path.exists(SUMMARY_FILE) and os.path.exists(MEMORY_FILE):
-            mem_mtime = os.path.getmtime(MEMORY_FILE) if os.path.exists(MEMORY_FILE) else 0
-            sum_mtime = os.path.getmtime(SUMMARY_FILE)
-            if mem_mtime > sum_mtime:
-                # mtime 变了 → 可能是真实变更，也可能是 touch → hash 仲裁
-                import hashlib
-                with open(MEMORY_FILE, 'rb') as f:
-                    current_hash = hashlib.sha256(f.read()).hexdigest()
-                hash_file = os.path.join(_HERMES_HOME, 'state', 'memory_summary_hash')
-                last_hash = ''
-                if os.path.exists(hash_file):
-                    with open(hash_file) as f:
-                        last_hash = f.read().strip()
-                if current_hash != last_hash:
-                    logger.info(
-                        "memory-summary-hook: MEMORY.md changed, regenerating...")
-                    if _regenerate_summary():
-                        with open(hash_file, 'w') as f:
-                            f.write(current_hash)
-                else:
-                    logger.info(
-                        "memory-summary-hook: mtime changed but content same, skip")
-            # else: mtime 未变 → 100% 确定没变 → 跳过（零 I/O）
-        else:
-            # 首次生成
-            logger.info("memory-summary-hook: first generation...")
+
+def _maybe_regenerate(is_first):
+    """Phase 5a 脏标记：MEMORY.md 实质性变更时才再生（mtime 预筛 + sha256 仲裁）。"""
+    if not is_first:
+        return
+    # 2026-11-24 修（审查发现）：先确认两文件都在，再取 mtime。
+    # 原写法只判 SUMMARY_FILE 存在就 getmtime(MEMORY_FILE)，MEMORY.md 被删/不可读时抛
+    # FileNotFoundError 冒泡出 pre_llm_call，直接中断本轮 LLM 调用（不是降级，是崩）。
+    if os.path.exists(SUMMARY_FILE) and os.path.exists(MEMORY_FILE):
+        _regen_if_memory_newer()
+    else:
+        _first_generation()
+
+
+def _regen_if_memory_newer():
+    """mtime 预筛：未变则零 I/O 跳过；变了再做 sha256 仲裁（防 touch 误触发）。"""
+    mem_mtime = os.path.getmtime(MEMORY_FILE) if os.path.exists(MEMORY_FILE) else 0
+    sum_mtime = os.path.getmtime(SUMMARY_FILE)
+    if mem_mtime > sum_mtime:
+        # mtime 变了 → 可能是真实变更，也可能是 touch → hash 仲裁
+        current_hash = _memory_sha256()
+        hash_file = os.path.join(_HERMES_HOME, 'state', 'memory_summary_hash')
+        last_hash = ''
+        if os.path.exists(hash_file):
+            with open(hash_file) as f:
+                last_hash = f.read().strip()
+        if current_hash != last_hash:
+            logger.info(
+                "memory-summary-hook: MEMORY.md changed, regenerating...")
             if _regenerate_summary():
-                import hashlib
-                with open(MEMORY_FILE, 'rb') as f:
-                    current_hash = hashlib.sha256(f.read()).hexdigest()
-                hash_file = os.path.join(_HERMES_HOME, 'state', 'memory_summary_hash')
-                with open(hash_file, 'w') as f:
-                    f.write(current_hash)
-    
+                _write_summary_hash(hash_file, current_hash)
+        else:
+            logger.info(
+                "memory-summary-hook: mtime changed but content same, skip")
+    # else: mtime 未变 → 100% 确定没变 → 跳过（零 I/O）
+
+
+def _first_generation():
+    """首次生成：没有旧 SUMMARY 时直接跑一次再生。"""
+    # 首次生成
+    logger.info("memory-summary-hook: first generation...")
+    if _regenerate_summary():
+        _write_summary_hash(os.path.join(_HERMES_HOME, 'state', 'memory_summary_hash'),
+                            _memory_sha256())
+
+
+def _memory_sha256():
+    """MEMORY.md 内容哈希（脏标记仲裁用）。"""
+    import hashlib
+    with open(MEMORY_FILE, 'rb') as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def _write_summary_hash(hash_file, current_hash):
+    """落盘最近一次成功再生的 MEMORY.md 哈希。"""
+    with open(hash_file, 'w') as f:
+        f.write(current_hash)
+
+
+def _injected_payload():
+    """v5（2026-07-16）：系统提示词已注入 MEMORY_SUMMARY，hook 不再注入 user message。"""
     if not os.path.exists(SUMMARY_FILE):
         return {}
     summary = open(SUMMARY_FILE, encoding="utf-8").read()
