@@ -236,7 +236,7 @@
   "id": "N1_foreign_ssh",
   "out": [
    "block",
-   "🚫 破坏性操作门禁 · SSH 连接外部主机\n\n禁止 SSH 外联（<HOST> 唯一主机约束）。"
+   "🚫 破坏性操作门禁 · SSH 连接外部主机\n\n禁止 SSH 外联。内部主机如需放行，登记到 /etc/hermes/net_allow_hosts.txt（不在本仓、不对外发布）。"
   ]
  },
  {
@@ -275,7 +275,7 @@
   "id": "S3_tmp_output",
   "out": [
    "block",
-   "💡 v5 产出区重定向：/tmp/report_20261210.md 是临时目录（产出不可丢弃）。\n请写入产出区：<HOME>/hermes-local/产出区/hermes_home/report_20261210.md\n（临时目录仅中转；产出区已被备份覆盖）"
+   "💡 v5 产出区重定向：/tmp/report_20261210.md 是临时目录（产出不可丢弃）。\n请写入产出区：<HOME>/hermes-local/产出区/golden/report_20261210.md\n（临时目录仅中转；产出区已被备份覆盖）"
   ]
  },
  {
