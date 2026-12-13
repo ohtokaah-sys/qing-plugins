@@ -4,14 +4,15 @@
 > `make test`，数字直接取自 SUMMARY 行。README 只链接本文件，不再手写 pass/fail/RC。
 > `make ci` 会跑 `gen_baseline.py --check` 重算并比对下表，对不上就红。
 
-- 生成时间：2026-12-13 13:24:35 CST
-- 生成时 HEAD：`d7dbe9c`（`d7dbe9c12c0eba723d3cccfdf2b937fe3440abcf`），工作树：有未提交改动
+- 生成时间：2026-12-13 13:33:20 CST
+- 生成时 HEAD：`1f7d100`（`1f7d1000917920ab685754362cffcc2404c8b60b`），工作树：有未提交改动
+  （本文件自身提交后 HEAD 会前移一次，故 sha 可能落后一格；数字与代码同源，--check 只比数字）
 - 命令：`make baseline`；单口径超时 900s
 
 | 环境 | legacy 回归 | 包级契约 | 包冒烟 | `make test` RC | 耗时 |
 |:--|:--|:--|:--|:--|:--|
-| 本机 HOME（继承 $HOME） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9 packages` | **0** | 37.4s |
-| 空白 HOME（mktemp -d，无预置） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9 packages` | **0** | 36.3s |
+| 本机 HOME（继承 $HOME） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9 packages` | **0** | 38.7s |
+| 空白 HOME（mktemp -d，无预置） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=18 fail=0 of 9 packages` | **0** | 36.6s |
 
 ## 失败明细
 
