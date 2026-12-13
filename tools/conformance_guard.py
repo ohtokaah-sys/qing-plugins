@@ -50,30 +50,47 @@ spec §4：两 block → 高 priority 者胜；一 block 一 allow → block；�
     return "allow", None, ""
 
 
-def proto_problems(tag, case_id, v, cmd):
-    """spec §2 字段契约。返回问题列表（空=合规）；这些不是判据阈值，是「字段能不能被消费」。"""
+def _sem_head(v):
+    """裁决词表 + rule_id 非空。返回消息列表（不带 case 前缀）。"""
     p = []
     if v.decision not in DECISIONS:
         p.append(f"decision 非法值 {v.decision!r}（只许 allow/warn/block）")
     if not isinstance(v.rule_id, str) or not v.rule_id.strip():
         p.append("rule_id 为空（必填非空：allow 用 NO-RULE，取不到判据号用 UNSPECIFIED）")
+    return p
+
+
+def _field_problems(v, cmd):
+    """evidence 结构与必填键（spec §2）。返回消息列表（不带 case 前缀）。"""
     ev = v.evidence
     if not isinstance(ev, dict):
-        p.append(f"evidence 不是 dict：{type(ev).__name__}")
-    else:
-        for k in ("surface", "tool", "rule_id"):
-            if not ev.get(k):
-                p.append(f"evidence 缺必填键 {k}")
-        if ev.get("rule_id") and v.rule_id and ev["rule_id"] != v.rule_id:
-            p.append(f"evidence.rule_id={ev['rule_id']!r} 与顶层 {v.rule_id!r} 不一致")
-        if cmd.strip() and not ev.get("command"):
-            p.append("有 command 入参但 evidence.command 缺失（spec §2：原样命令必填）")
+        return [f"evidence 不是 dict：{type(ev).__name__}"]
+    p = []
+    for k in ("surface", "tool", "rule_id"):
+        if not ev.get(k):
+            p.append(f"evidence 缺必填键 {k}")
+    if ev.get("rule_id") and v.rule_id and ev["rule_id"] != v.rule_id:
+        p.append(f"evidence.rule_id={ev['rule_id']!r} 与顶层 {v.rule_id!r} 不一致")
+    if cmd.strip() and not ev.get("command"):
+        p.append("有 command 入参但 evidence.command 缺失（spec §2：原样命令必填）")
+    return p
+
+
+def _sem_tail(v):
+    """reason 必填 + rule_id 与 decision 的语义一致性。返回消息列表（不带 case 前缀）。"""
+    p = []
     if v.decision in ("warn", "block") and not (v.reason or "").strip():
         p.append(f"{v.decision} 但 reason 为空")
     if v.decision == "allow" and v.rule_id != "NO-RULE":
         p.append(f"allow 的 rule_id 必须 NO-RULE，实际 {v.rule_id!r}")
     if v.decision in ("warn", "block") and v.rule_id == "NO-RULE":
         p.append(f"{v.decision} 不得用 NO-RULE")
+    return p
+
+
+def proto_problems(tag, case_id, v, cmd):
+    """spec §2 字段契约。返回问题列表（空=合规）；这些不是判据阈值，是「字段能不能被消费」。"""
+    p = _sem_head(v) + _field_problems(v, cmd) + _sem_tail(v)
     return [f"{case_id}/{tag}: {m}" for m in p]
 
 
