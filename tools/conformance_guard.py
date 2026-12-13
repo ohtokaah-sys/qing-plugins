@@ -113,6 +113,7 @@ def main():
 
     fails = []
     known = []
+    fail_ids = set()
     print(f"{'case':5s} {'command':38s} {'dg':6s} {'l0':6s} {'merged':7s} owner")
     for c in cases:
         cmd = c["cmd"]
@@ -133,6 +134,7 @@ def main():
             print(f"{c['id']:5s} {c['cmd'][:38]:38s} {v1.decision:6s} {v2.decision:6s} "
                   f"{merged:7s} {owner}")
             fails.extend(proto)
+            fail_ids.add(c["id"])
             continue
         if not ok and c.get("known_gap"):
             print(f"XFAIL {c['id']} {c['known_gap']} 实际={got}")
@@ -142,8 +144,9 @@ def main():
               f"{merged:7s} {owner}")
         if not ok:
             fails.append(f"{c['id']} 期望={exp} 实际={got}")
-    print(f"SUMMARY conformance pass={len(cases)-len(fails)-len(known)} "
-          f"xfail={len(known)} fail={len(fails)} of {len(cases)}")
+            fail_ids.add(c["id"])
+    print(f"SUMMARY conformance pass={len(cases)-len(fail_ids)-len(known)} "
+          f"xfail={len(known)} fail={len(fail_ids)} of {len(cases)}")
     for f in fails:
         print("FAIL", f)
     return 2 if fails else 0
