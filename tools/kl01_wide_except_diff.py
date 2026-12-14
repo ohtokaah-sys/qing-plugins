@@ -65,6 +65,35 @@ def scan(root):
     return files, sites
 
 
+def _adapter_problem(root):
+    """两个适配器文件是否都落了 ADAPTER-ERROR；不全就返回问题句（全 → None）。"""
+    adapter_hits = set()
+    for rel in ADAPTERS:
+        p = os.path.join(root, rel)
+        if not os.path.exists(p):
+            continue
+        body = open(p, encoding="utf-8", errors="replace").read()
+        if "ADAPTER-ERROR" in body:
+            adapter_hits.add(rel)
+    if adapter_hits == set(ADAPTERS):
+        return None
+    return ("适配器 ADAPTER-ERROR 落地不全：%s（只跑一半不得算绿）"
+            % ("、".join(sorted(adapter_hits)) or "一个都没有"))
+
+
+def _spec_anchor(root):
+    """协议里第一条同时含 fail-closed 与 ADAPTER-ERROR 的行号（None=锚点缺失）。"""
+    spec_path = os.path.join(root, SPEC)
+    if not os.path.exists(spec_path):
+        return None
+    with open(spec_path, encoding="utf-8", errors="replace") as fh:
+        spec_lines = fh.read().splitlines()
+    for i, line in enumerate(spec_lines, 1):
+        if "fail-closed" in line and "ADAPTER-ERROR" in line:
+            return i
+    return None
+
+
 def analyze(root):
     files, sites = scan(root)
     unannotated = [s for s in sites if not s["reason"]]
@@ -84,26 +113,11 @@ def analyze(root):
         problems.append("协议 §4.5 强制的适配器 fail-closed 兜底 < 2 处（现 %d）：反证链断了"
                         % len(adapter_x))
 
-    adapter_hits = set()
-    for rel in ADAPTERS:
-        p = os.path.join(root, rel)
-        if not os.path.exists(p):
-            continue
-        body = open(p, encoding="utf-8", errors="replace").read()
-        if "ADAPTER-ERROR" in body:
-            adapter_hits.add(rel)
-    if adapter_hits != set(ADAPTERS):
-        problems.append("适配器 ADAPTER-ERROR 落地不全：%s（只跑一半不得算绿）"
-                        % ("、".join(sorted(adapter_hits)) or "一个都没有"))
+    adapter_problem = _adapter_problem(root)
+    if adapter_problem:
+        problems.append(adapter_problem)
 
-    spec_path = os.path.join(root, SPEC)
-    anchor = None
-    if os.path.exists(spec_path):
-        spec_lines = open(spec_path, encoding="utf-8", errors="replace").read().splitlines()
-        for i, line in enumerate(spec_lines, 1):
-            if "fail-closed" in line and "ADAPTER-ERROR" in line:
-                anchor = i
-                break
+    anchor = _spec_anchor(root)
     if anchor is None:
         problems.append("协议锚点缺失：%s 里找不到同时含 fail-closed 与 ADAPTER-ERROR 的约束行"
                         % SPEC)
