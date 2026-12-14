@@ -329,6 +329,17 @@ SELFTEST_CASES = [
     ("SECRET", "key: changeme", False),
 ]
 
+# 尾界回归锁（评审 Y1 的「主机名 + _IP」形态）：直接打 HOST_RX，不经 line_hits，保证锁在正则本身。
+# 主机号用合成的 PROBE_HOST：本文件会被仓内自扫描排除，但仍不把真实主机名写进公开仓。
+HOST_TAIL_CASES = [
+    ("HOST-tailbound-assign", PROBE_HOST.upper() + "_IP=x", True),   # 赋值形态（真实写法）：下划线不是词内续写，必中
+    ("HOST-tailbound-alpha", PROBE_HOST.upper() + "X", False),       # 主机号紧贴字母：不是本机名，必不中
+]
+
+
+def _host_tail_checks():
+    return [(name, bool(HOST_RX.search(text)) == want) for name, text, want in HOST_TAIL_CASES]
+
 
 def selftest():
     ok = True
@@ -343,6 +354,10 @@ def selftest():
         got = [c for c, _ in line_hits(text)]
         chk("%s-%s" % (cat, "pos" if want else "neg"),
             (cat in got) == want, "%r -> %s" % (text, got or "[]"))
+
+    # 1b) 尾界回归锁：直接打 HOST_RX，正则本身必中/必不中（评审 Y1）
+    for name, cond in _host_tail_checks():
+        chk(name, cond)
 
     # 2) 人名：不注入不查；注入必中（含 --terms 清单走通）
     tmp = tempfile.mkdtemp(prefix="privacy_selftest_")

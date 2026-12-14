@@ -46,6 +46,8 @@ syntax:
 scan:
 	python3 tools/privacy_scan.py
 
+# ci = 三步：ci_checks.py（检查项自检）→ gen_baseline.py --check（两口径逐列比对）→ 退化态夹具（必须红）。
+# pass= 数字只在各步回显与 docs/TEST_BASELINE.md 里，本文件不手抄；README 的 14/14 只对应第一步。
 ci:
 	python3 tools/ci_checks.py
 	python3 tools/gen_baseline.py --check   # 基线数字必须等于实测；漂移就红，禁止手改

@@ -221,8 +221,28 @@ def _cost_pricer(pol: dict):
         return None, {}
 
 
+def _internal_hosts_alt() -> str:
+    """内网主机名清单**不进公开仓**：从环境变量 `DG_INTERNAL_HOSTS`（逗号/空白分隔）
+    或本地文件 `~/.hermes/config/intranet_hosts.txt` 读取，转成正则分支。
+
+    2026-12-15（外部评审红项）：本文件原先直写雇主内网域名，属公开仓不可接受的实义残留；
+    改为「配置驱动 + 默认空」。缺配置时，内网判定退化为 `intranet|内网` 关键字与固定局域网端点，
+    后果是内网调用可能按外网计价（偏贵）⇒ 偏保守，属 fail-closed 方向。
+    """
+    raw = os.environ.get("DG_INTERNAL_HOSTS", "")
+    if not raw:
+        try:
+            raw = (Path(os.path.expanduser("~")) / ".hermes" / "config" / "intranet_hosts.txt").read_text(encoding="utf-8")
+        except OSError:
+            raw = ""
+    hosts = [h.strip() for h in re.split(r"[,\s]+", raw) if h.strip()]
+    return "|".join(re.escape(h) for h in hosts)
+
+
+_INTERNAL_HOSTS_ALT = _internal_hosts_alt()
 _COST_INTERNAL_SIGNAL_RE = re.compile(
-    r"(llm\.corp\.internal|custom:hn-(ds|model-alt|audit-model)|127\.0\.0\.1:8081|"
+    "(" + (_INTERNAL_HOSTS_ALT + "|" if _INTERNAL_HOSTS_ALT else "")
+    + r"custom:hn-(ds|model-alt|audit-model)|127\.0\.0\.1:8081|"
     r"HN_(llm|model-alt|audit-model)_KEY|runner_local|intranet|内网)", re.I)
 
 

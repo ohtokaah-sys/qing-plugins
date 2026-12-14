@@ -7,15 +7,15 @@
 > `HERMES_*`/`DG_*` 部署指针的干净口径）下跑一次 `make test`，数字直接取自 SUMMARY 行。
 > README 只链接本文件，不再手写 pass/fail/RC。
 
-- 生成时间：2026-12-14 21:32:51 CST
-- 生成时 HEAD：`98d2175`（`98d2175` 为 2026-12-14 历史重写后的同一提交；重写前为 `10c9015`），工作树：有未提交改动（本文件除外）
+- 生成时间：2026-12-15 07:58:45 CST
+- 生成时 HEAD：`bb4b7f3`（`bb4b7f3e3e3c05aa23a1aa973df735bbf18a698c`），工作树：干净
   （本文件自身提交后 HEAD 会前移一次，故 sha 可能落后一格；数字与代码同源，--check 只比数字）
 - 命令：`make baseline`；单口径超时 900s
 
 | 环境 | legacy 回归 | 包级契约 | 包冒烟 | 用例级（含 SKIP） | `make test` RC | 耗时 |
 |:--|:--|:--|:--|:--|:--|:--|
-| 本机 HOME（继承 $HOME） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=25 fail=0 of 9 packages` | `pass=31 fail=0 skip=3 of 34` | **0** | 34.3s |
-| 空白 HOME（mktemp -d + 清空部署指针） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=25 fail=0 of 9 packages` | `pass=31 fail=0 skip=3 of 34` | **0** | 2.6s |
+| 本机 HOME（继承 $HOME） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=25 fail=0 of 9 packages` | `pass=31 fail=0 skip=3 of 34` | **0** | 36.0s |
+| 空白 HOME（mktemp -d + 清空部署指针） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=25 fail=0 of 9 packages` | `pass=31 fail=0 skip=3 of 34` | **0** | 3.4s |
 
 **用例级合计（两口径）**：68 条 case 被枚举（SKIP 单列，不折算成 PASS）。
 
@@ -46,6 +46,12 @@
 并在 `KNOWN_LIMITS.md` 建/更新条目；不要改断言凑绿，也不要手改本文件。
 
 ## 原始 SUMMARY（可核对）
+
+> **两块的 `SKIP-DETAIL … act=` 为何不同（不是口径漂移）**：`act=` 记录的是**该环境下门禁的实际动作**。
+> 「本机 HOME」有 §2D 归因脚本（`[内部] $HERMES_HOME/scripts/s2d_gate.py`）⇒ 判不了的条按可归因处理，写作 `act=pass`；
+> 「空白 HOME」没有该脚本 ⇒ 门禁按 fail-closed 拦下，写作 `act=block` 并附拦截文案。
+> 同一用例两块 act 不同正好说明「两个环境各自诚实」，**判据只看 `SUMMARY cases … skip=N` 与上方表格**，
+> `--check` 也只比对那两个数字；`act=` 不参与判红。
 
 **本机 HOME（继承 $HOME）** rc=0
 

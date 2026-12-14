@@ -125,9 +125,13 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **将来怎么拆**：按 A1–A8 检查项改成列表驱动，规则表外置到 yaml。
 复跑（2026-12-13 增补）：`python3 -c "import ast;t=ast.parse(open('tools/refactor_admission.py').read());r=sorted(((n.end_lineno-n.lineno+1,n.name) for n in ast.walk(t) if isinstance(n,ast.FunctionDef)),reverse=True);print(r[:3])"`
 - **2026-12-14 复跑核对**：同一条命令 ⇒ `[(57,'selftest'),(23,'_check_slices'),(19,'_check_golden')]`
-  ⇒ 最大函数是 `selftest` 57 行，`check` 已不存在。标题里的「96 行 / CCN 38」是旧手抄（未复现同一口径），
-  已从标题移除，避免与本条结论（已拆）自相矛盾。CCN 未复测：本机无 `mccabe`/`radon`（实测 `ModuleNotFoundError`），
-  要 CCN 得先装依赖再跑。本条留档不删。
+  ⇒ 最大函数是 `selftest` 57 行。**注意：该命令只打印前 3 名，不能据此断言 `check` 不存在**（原正文写「`check` 已不存在」，2026-12-15 实测为假）。
+- **2026-12-15 复跑核对（Q2 更正）**：`grep -n '^def check' tools/refactor_admission.py` ⇒ `175:def check(blueprint, root):`（存在，
+  `check` 仍是唯一对外入口）；ast 量其自身长度 ⇒ `check 175 187 13`，即 13 行，逻辑已拆进
+  `_check_sections`、`_check_coverage`、`_check_slices`、`_check_approval`、`_check_golden` 五个子函数，`check` 只做编排。复跑：
+  `python3 -c "import ast;t=ast.parse(open('tools/refactor_admission.py').read());print([(n.name,n.lineno,n.end_lineno,n.end_lineno-n.lineno+1) for n in t.body if isinstance(n,ast.FunctionDef)])"`
+  标题里的「96 行 / CCN 38」是旧手抄（未复现同一口径），已从标题移除，避免与本条结论（已拆）自相矛盾。
+  CCN 未复测：本机无 `mccabe`/`radon`（实测 `ModuleNotFoundError`），要 CCN 得先装依赖再跑。本条留档不删。
 
 ## KL-06 `claim-verify-gate` golden 3/3 全 null（包已退役）
 
@@ -260,3 +264,18 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **退化输入实测（2026-12-13）**：正常输入 RC 0；注入幽灵引用（`tools/` 下不存在的文件）→ RC 2，证明 B 路径真会红、不是恒绿。
 - **已知残限（实测同一轮）**：① 全仓 md 清空 → 直接跑本脚本 RC 0（WARN 68）；② 删掉 `README.md` → 直接跑本脚本 RC 0（A 路径静默空跑，WARN 仍 18）；③ 同场景走 `make ci` 时并不由本脚本判红，而是先在 `declarations` 检查处崩（读不到 `README.md` → Traceback，RC 1，实测 2026-12-13）——那是另一道检查的偶然兜底，不是本脚本的覆盖保证。所以本检查只能证明「写了的话有对应物」，不能证明「每个包/实现都被文档覆盖」；后者要靠 WARN 条数与人工回填，不能当成已覆盖。
 复跑：`python3 tools/check_declaration_consistency.py; echo "RC=$?"`——末行应为 `OK 声明与实际一致（FAIL 0，WARN n）`、RC=0，n 当场读回显、不抄本段；退化口径：把整树 `cp -a` 到临时目录，往任一 md 追加一行反引号包起来的「tools/ 下一个不存在的脚本名」再跑同一命令，必须打印该行 `FAIL` 且 RC=2。2026-12-14 实测：正常 WARN 18 / RC 0，注入幽灵引用 RC 2。
+
+## KL-15 已知历史残留：早期提交的 blob 里仍有本机路径/生产主机名（工作树已干净，历史未重写）
+
+- **现象**：脱敏只作用于**工作树**。早期提交的 blob 仍挂在对象库里，`git log --all --objects` 能直接取到，任何克隆者都能用
+  `git log -p` / `git cat-file` 翻出来。本轮**不动历史**（重写历史是不可逆操作，见下）。
+- **实测（2026-12-15，命令见文末）**：
+  - `git rev-list --all --objects | wc -l` ⇒ `1990`（当前可达对象数；历史只增不减）
+  - `git grep -l "/home/" af11852` ⇒ 13 个文件仍含真家目录段（`af11852` = 2026-12-12 引入本文件那一版；路径脱敏到 `ce6b48d` 才补上）
+  - `git rev-parse af11852:KNOWN_LIMITS.md` ⇒ `2bc8114…`，对该 blob 跑 `grep -c "/home/"` ⇒ `1`——历史里确有可回读的私有路径
+  - `git log --all --oneline -S "<某生产主机名>" | wc -l` ⇒ `10`（该串在历史里出现过、又被后续提交删掉；删掉不等于旧 blob 里没有）
+- **影响范围**：只影响「谁能取到历史」——已有克隆、任何新克隆都能看到上述旧 blob。**当前状态是干净的**：工作树、发布包、`make ci`、
+  隐私扫描都不命中（`grep -rn "/home/"` 在 HEAD 只剩 `/home/user`、`/home/<user>` 这类占位）。
+- **处置**：留档披露，不改历史。是否重写历史（改写全部 commit）后强推、并通知已有克隆，由维护者单独决定——重写会改掉所有 commit sha，
+  与已发布的 tag/引用冲突，且对已克隆方不可逆，必须单独授权后执行。历史里的作者身份已是化名（`ohtokaah-sys`），只有邮箱 local-part 含用户名。
+- **复跑**：上面四条命令逐条跑即可；主机名的具体串不写进本文件（写出来等于二次泄露），由维护者从本机台账取。

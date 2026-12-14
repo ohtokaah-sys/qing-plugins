@@ -80,7 +80,23 @@ flowchart LR
 ```
 
 每个包都是独立的 Python 模块，运行时只依赖标准库（`PyYAML`、`requests` 是**可选**依赖：源码一律 `try: import … except ImportError` 后降级，
-缺它们包照常加载——无 PyYAML 的解释器下 `make ci` 实测 14/14 项通过、golden 77 用例 0 skip，见 `KNOWN_LIMITS.md` KL-13）。装入方式见下。
+缺它们包照常加载）。数字一律由下面这些命令当场产出（实测 2026-12-15，逐字回显）：
+
+| 命令 | 回显 |
+|:--|:--|
+| `python3 tools/ci_checks.py` | `SUMMARY pass=14 fail=0 of 14 checks` |
+| `python3 -S tools/ci_checks.py`（无 PyYAML 的解释器；`-S` 下实测 `import yaml` 抛 `ModuleNotFoundError`） | `SUMMARY pass=14 fail=0 of 14 checks` |
+| `python3 tools/run_golden_all.py` | `SUMMARY golden packages=9 ran=9 skip_env=0 cases=77 fail=0` |
+| `python3 -S tools/run_golden_all.py`（无 PyYAML） | 同上 |
+
+**两处「用例数」不是同一个数**：上面的 `cases=77` 是 9 包 golden 矩阵（`tools/run_golden_all.py`，每包逐条）；
+`docs/TEST_BASELINE.md` 里的 `cases pass=31 fail=0 skip=3 of 34` 是 legacy 脚本回归（`tools/run_tests.py`）的用例级计数
+（该文件表格正下方那句 `68` 是同一条清单在本机 HOME 与空白 HOME 各跑一次的合计，34×2），
+三处清单不同，不互相折算，也不要求相等。
+
+**14/14 这个数只属于第一步**：`make ci` 是三步（`tools/ci_checks.py` → `tools/gen_baseline.py --check` → `tests/ci/test_ci_checks_degenerate.py`），
+后两步是「基线两口径逐列比对」和「退化态必须红」，本身不产出 pass= 计数；两口径的完整数字表见 `docs/TEST_BASELINE.md`，
+无 PyYAML 时的 SKIP 与影响见 `KNOWN_LIMITS.md` KL-13。装入方式见下。
 
 ## 快速开始
 

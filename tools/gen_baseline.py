@@ -200,7 +200,12 @@ def _render_footer_lines() -> list[str]:
 
 
 def _render_raw_summary_lines(runs: list[dict]) -> list[str]:
-    lines = ["## 原始 SUMMARY（可核对）", ""]
+    lines = ["## 原始 SUMMARY（可核对）", "",
+             "> **两块的 `SKIP-DETAIL … act=` 为何不同（不是口径漂移）**：`act=` 记录的是**该环境下门禁的实际动作**。",
+             "> 「本机 HOME」有 §2D 归因脚本（`[内部] $HERMES_HOME/scripts/s2d_gate.py`）⇒ 判不了的条按可归因处理，写作 `act=pass`；",
+             "> 「空白 HOME」没有该脚本 ⇒ 门禁按 fail-closed 拦下，写作 `act=block` 并附拦截文案。",
+             "> 同一用例两块 act 不同正好说明「两个环境各自诚实」，**判据只看 `SUMMARY cases … skip=N` 与上方表格**，",
+             "> `--check` 也只比对那两个数字；`act=` 不参与判红。", ""]
     for r in runs:
         sums = [l for l in r["raw"].splitlines()
                 if l.startswith(("SUMMARY", "CASES", "SKIP-DETAIL", "TOTAL"))]
