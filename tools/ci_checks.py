@@ -158,7 +158,7 @@ def _run(script):
 
 
 def scanner_alive():
-    """植入一个假密钥，扫描器必须命中——保证规则不是空转。"""
+    """植入一个假密钥，扫描器必须命中；并跑一遍规则正负矩阵——保证规则不是空转。"""
     # 2026-12-13：不再改 sys.path，按文件路径加载仓库内扫描器
     _p = os.path.join(ROOT, "tools", "privacy_scan.py")
     _spec = importlib.util.spec_from_file_location("privacy_scan", _p)
@@ -167,7 +167,17 @@ def scanner_alive():
     _spec.loader.exec_module(privacy_scan)
     fake = "s" + "k" + "-" + "A" * 24
     assert privacy_scan.RULES["SECRET"].search(fake), "SECRET 规则未命中假密钥"
-    return "rule alive"
+    # 2026-12-14：单条 SECRET 规则活着不代表别的维度活着。整张正负矩阵（路径/主机/IP/凭据/
+    # 人名 + 干净树绿 + 阳性树红 + 空清单 rc=2 + 字节码维度）挂在同一个检查里跑，
+    # 这样「规则被悄悄改弱」会在 make ci 直接红，而不是等评审来发现。
+    p = subprocess.run([sys.executable, _p, "--selftest"], cwd=ROOT,
+                       capture_output=True, text=True)
+    out = (p.stdout or "") + (p.stderr or "")
+    fails = [ln for ln in out.splitlines() if ln.startswith("FAIL")]
+    assert p.returncode == 0 and "SELFTEST PASS" in out and not fails, \
+        "privacy_scan --selftest 未通过：" + ("；".join(fails[:3]) or out[-300:])
+    return "rule alive + selftest pass(%d 项)" % len(
+        [ln for ln in out.splitlines() if ln.startswith("PASS selftest-")])
 
 
 def declarations():
