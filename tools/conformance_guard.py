@@ -113,7 +113,9 @@ def adapter_error_contract(dg, l0, cmd):
     for tag, mod_name, fn_name, adapter in targets:
         try:
             mod = importlib.import_module(mod_name)
-        except Exception as exc:  # reason: 依赖结构变了 ⇒ 契约用例失效，必须红而不是静默跳过
+        except Exception as exc:
+        # reason: 导入期可抛任意异常（模块顶层代码/依赖自身失败），不只是 ImportError；
+        # 收窄会让这类失败以 traceback 崩掉检查器，而不是记成 ADAPTER-ERROR 红
             problems.append(f"ADAPTER-ERROR/{tag}: 取不到适配依赖 {mod_name}（{exc!r}）")
             continue
         if not hasattr(mod, fn_name):
@@ -123,7 +125,9 @@ def adapter_error_contract(dg, l0, cmd):
         setattr(mod, fn_name, _boom)
         try:
             v = adapter.evaluate("terminal", {"command": cmd})
-        except Exception as exc:  # reason: 异常分支自己没兜住 ⇒ 协议 §4.5 失效，必须红
+        except Exception as exc:
+        # reason: 本用例的判据就是「适配器抛异常时 evaluate 必须兜住并给 ADAPTER-ERROR」；
+        # 这里能接到的任意异常都算协议 §4.5 失效，收窄等于漏掉未列类型、把失效当通过
             problems.append(f"ADAPTER-ERROR/{tag}: evaluate 在适配器异常时又抛了 {exc!r}（fail-closed 失效）")
             continue
         finally:
