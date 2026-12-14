@@ -312,6 +312,24 @@ def _stdout(argv):
     return rc, buf.getvalue()
 
 
+# 夹具表放在模块级：selftest 只留断言流程，函数体不至于越界（结构债门禁按函数计行数）。
+SELFTEST_CASES = [
+    ("PATH", PROBE_PATH, True),
+    ("PATH", "~/hermes-local/journey/x.md", False),
+    ("PATH", "/home/user/notes.md", False),
+    ("PATH", "/home/<user>/x", False),
+    ("HOST", PROBE_HOST, True),
+    ("HOST", PROBE_HOST.upper() + "_IP", True),            # 主机名当标识符前缀：下划线不得被当成词内续写
+    ("HOST", PROBE_HOST.upper() + "_IP" + " 仍可取到", True),
+    ("HOST", PROBE_HOST + "abc", False),                   # 主机号后直接跟字母：不是本机名的写法
+    ("HOST", "gemstone pipeline", False),
+    ("IP", PROBE_IP, True),
+    ("IP", "203.0.113.9", False),
+    ("SECRET", PROBE_SECRET, True),
+    ("SECRET", "key: changeme", False),
+]
+
+
 def selftest():
     ok = True
 
@@ -321,27 +339,10 @@ def selftest():
         print("%s selftest-%-20s %s" % ("PASS" if cond else "FAIL", name, detail))
 
     # 1) 每类规则 1 正 1 负
-    cases = [
-        ("PATH", PROBE_PATH, True),
-        ("PATH", "~/hermes-local/journey/x.md", False),
-        ("PATH", "/home/user/notes.md", False),
-        ("PATH", "/home/<user>/x", False),
-        ("HOST", PROBE_HOST, True),
-        ("HOST", PROBE_HOST.upper() + "_IP", True),          # 主机名当标识符前缀：下划线不得被当成词内续写
-        ("HOST", PROBE_HOST.upper() + "_IP" + " 仍可取到", True),
-        ("HOST", PROBE_HOST + "abc", False),                 # 主机号后直接跟字母：不是本机名的写法
-        ("HOST", "gemstone pipeline", False),
-        ("IP", PROBE_IP, True),
-        ("IP", "203.0.113.9", False),
-        ("SECRET", PROBE_SECRET, True),
-        ("SECRET", "key: changeme", False),
-    ]
-    for cat, text, want in cases:
+    for cat, text, want in SELFTEST_CASES:
         got = [c for c, _ in line_hits(text)]
         chk("%s-%s" % (cat, "pos" if want else "neg"),
             (cat in got) == want, "%r -> %s" % (text, got or "[]"))
-
-    # 1b) 主机名当标识符前缀（…_IP / …_HOST）的形态已并入上面 cases（下划线不得被当成词内续写而漏判）
 
     # 2) 人名：不注入不查；注入必中（含 --terms 清单走通）
     tmp = tempfile.mkdtemp(prefix="privacy_selftest_")
