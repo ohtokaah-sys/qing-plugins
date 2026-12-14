@@ -401,10 +401,14 @@ def _cost_rule_error_verdict(tool_name: str, args: Any, text: str, err: str) -> 
         if not pol:
             try:
                 pol = _cost_policy()
-            except Exception:  # reason: 连策略都读不出 ⇒ 用空字典走默认 mode（默认 shadow ≠ off，仍会拦）
+            except Exception:
+            # reason: 策略文件/闸内导入期都可能抛任意异常；收窄会漏掉未知类型 ⇒ 闸自己崩。
+            # 回落到空字典后 mode 走默认（默认 shadow ≠ off，仍然会拦），不静默
                 pol = {}
         mode = _cost_mode(pol or {})
-    except Exception:  # reason: 连 mode 都读不出来 ⇒ 按最严处理（fail-closed），不回落 shadow
+    except Exception:
+    # reason: 走到这里说明闸自身已坏（_cost_mode 在极简回落态还失败）；收窄只会把
+    # 「判不了」变成抛穿 pre_tool_call hook。按最严处理 block（fail-closed），不回落 shadow
         mode = "block"
     if mode == "off":
         _cost_say(f"[COST-001] mode=off（人工一键停判）⇒ 本次放行；规则异常仍需修：{err}")
@@ -424,7 +428,9 @@ def _cost_rule_error_verdict(tool_name: str, args: Any, text: str, err: str) -> 
         if lib is not None:
             _cost_record(lib, mode or "?", "block", "rule_error", "", "rule_error", "?",
                          "", "", "")
-    except Exception:  # reason: 台账写不进不得掩盖拦截（旁路降级）
+    except Exception:
+    # reason: 台账写不进（IO/序列化/库缺失都可能）不得掩盖上面已经定下的拦截结论；
+    # 旁路降级只丢一条留痕，block 照发
         pass
     _cost_degraded("cost.rule_error", f"{tool_name}: {err}")
     _cost_say("[COST-001] " + msg.replace("\n", " | "))
@@ -435,7 +441,9 @@ def _cost_degraded(where: str, detail: str) -> None:
     """降级留痕包装：写盘失败绝不影响拦截结论（旁路降级）。"""
     try:
         degraded(where, detail)
-    except Exception:  # reason: 留痕自身失败不得把「拦」降级成「崩」（旁路降级）
+    except Exception:
+    # reason: 留痕本身写盘失败不得把「拦」降级成「崩」；拦截结论已定，这里只是
+    # 出声包装（旁路降级），吞掉后返回 None 继续走拦截
         pass
 
 
@@ -454,6 +462,8 @@ def cost_gate_check(tool_name: str = "", args: Any = None, **kwargs: Any) -> Opt
     # reason: 判不了 ⇒ 拦（KL-02 已修）：原实现异常时放行，等于计价故障期间支出闸整体失效
         try:
             text = _cost_cmd_text(tool_name, args)
-        except Exception:  # reason: 连命令文本都取不出 ⇒ 按「有信号」处理，宁可拦一次
+        except Exception:
+        # reason: 兜的是 args 为异形对象（dict 子类/自定义 get）时取值侧抛任意异常；
+        # 取不出命令文本就当「有付费信号」按 fail-closed 拦一次，宁可误拦不放行
             text = "unreadable"
         return _cost_rule_error_verdict(tool_name, args, text, f"{type(exc).__name__}: {exc}")
