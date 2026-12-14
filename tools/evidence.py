@@ -191,11 +191,22 @@ def evaluate_privacy(rc, out):
     if "person_rule=" not in mark or "human_names=" not in mark:
         return False, f"SCANNED 行缺 person_rule/human_names 标记（空转标记被吞）: {line[:120]}"
     human = next((ln for ln in out.splitlines() if ln.startswith("PRIVACY-HUMAN-NAMES:")), "")
+    ok, why = _human_name_verdict(mark, human)
+    if not ok:
+        return False, why
+    return True, f"rc=0 TOTAL=0 SCANNED={scanned} {mark}"
+
+
+def _human_name_verdict(mark, human):
+    """人名维度必须与实际开关一致：关着要报 unverified，开着要报 checked。
+
+    空转标记被吞 = 把「没查」说成「干净」，属假绿，单列成函数以免 evaluate_privacy 越写越复杂。
+    """
     if "person_rule=off" in mark and "unverified" not in human:
         return False, f"人名维度关着却没报 unverified（把没查说成干净）: {human[:120] or '缺该行'}"
     if "person_rule=on" in mark and "PRIVACY-HUMAN-NAMES: checked" not in human:
         return False, f"人名维度开着却没报 checked: {human[:120] or '缺该行'}"
-    return True, f"rc=0 TOTAL=0 SCANNED={scanned} {mark}"
+    return True, ""
 
 
 def worktree_dirty(root):
@@ -366,6 +377,9 @@ def main():
         for step in steps:
             try:
                 step()
+            # 单个 check 崩溃时只把该项记 FAIL（record 后继续跑后续项），不能让整轮中断；
+            # 这里抓 Exception 是为了把任意未预期异常转成该项的 FAIL 证据，异常文本进 record 的 detail。
+            # reason: 单项崩溃=该项 FAIL（fail-closed），不是掩盖错误；整轮中断会让后续 check 漏跑成假绿
             except Exception as exc:                     # 单项炸掉 = 这项 FAIL，不许整体跳过装绿
                 record(f"{step.__name__}-crash", False, f"{type(exc).__name__}: {exc}")
     finally:
