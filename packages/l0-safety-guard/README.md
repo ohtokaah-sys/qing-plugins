@@ -26,14 +26,14 @@
 ## 测试
 
 ```bash
-python3 packages/l0-safety-guard/tests/test_smoke.py   # 冒烟 2 例（pass=2）
-python3 tests/golden/run_matrix.py l0-safety-guard     # 黄金矩阵 20 例（NAS/软链/rsync/发送校验快照）
-make conformance                                       # 与 destructive-gate 的统一决策矩阵 10 例（9 过 1 xfail）
-make test                                              # 全仓：契约 9/9 + 9 包冒烟 18/18
+python3 packages/l0-safety-guard/tests/test_smoke.py   # 冒烟（条数以末行 pass=/rc= 为准）
+python3 tests/golden/run_matrix.py l0-safety-guard     # 黄金矩阵（NAS/软链/rsync/发送校验快照；例数以末行 OK N cases 为准）
+make conformance                                       # 与 destructive-gate 的统一决策矩阵（条数/通过数以其末行 SUMMARY conformance … 为准）
+make test                                              # 全仓：契约 + 包冒烟（各段条数以末行 SUMMARY … of N 为准）
 ```
 
 原先那两个 legacy 脚本（媒体/NAS 与 NAS 软链）已并入 `tools/golden/l0-safety-guard/cases/`
-（20 例，覆盖 NAS 读写、软链、rsync 变体、发送校验超时与异常分支）。计数为 2026-12-13 实测。
+（覆盖 NAS 读写、软链、rsync 变体、发送校验超时与异常分支）。例数以末行 `OK N cases` 为准，不在正文手抄。
 
 ## 迁移
 
