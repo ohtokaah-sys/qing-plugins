@@ -189,7 +189,7 @@ def _log_override(code: str, command: str, session_id: str = '') -> bool:
     try:
         OVERRIDE_LOG.parent.mkdir(parents=True, exist_ok=True)
         ts = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-        # 2026-12-06 修（小D）：加 src= 来源标记。起因：fixtures/c2_dirwide_live_backup_verify.py
+        # 2026-12-06 修（审计协作方）：加 src= 来源标记。起因：fixtures/c2_dirwide_live_backup_verify.py
         #   每次全量跑会故意造 2 条 override（rsync --delete + rm -rf $FOO/x），一天刷 12 行，
         #   让人以为有野写入方，白查了半天。夹具/探针置 HERMES_RISK_OVERRIDE_TAG=<来源> 即可被
         #   `grep -v 'src=fixture:'` 秒筛掉。空值不写该字段 ⇒ 与历史行格式兼容（下游按行计数不受影响）。

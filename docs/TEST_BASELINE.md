@@ -7,15 +7,15 @@
 > `HERMES_*`/`DG_*` 部署指针的干净口径）下跑一次 `make test`，数字直接取自 SUMMARY 行。
 > README 只链接本文件，不再手写 pass/fail/RC。
 
-- 生成时间：2026-12-14 08:57:13 CST
-- 生成时 HEAD：`7e34c36`（`7e34c36801b55fe66f548ffb6fea2935e291c57a`），工作树：有未提交改动（本文件除外）
+- 生成时间：2026-12-14 21:32:51 CST
+- 生成时 HEAD：`10c9015`（`10c9015e055f6b35bcc57422d5eca56643365451`），工作树：有未提交改动（本文件除外）
   （本文件自身提交后 HEAD 会前移一次，故 sha 可能落后一格；数字与代码同源，--check 只比数字）
 - 命令：`make baseline`；单口径超时 900s
 
 | 环境 | legacy 回归 | 包级契约 | 包冒烟 | 用例级（含 SKIP） | `make test` RC | 耗时 |
 |:--|:--|:--|:--|:--|:--|:--|
-| 本机 HOME（继承 $HOME） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=25 fail=0 of 9 packages` | `pass=31 fail=0 skip=3 of 34` | **0** | 37.8s |
-| 空白 HOME（mktemp -d + 清空部署指针） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=25 fail=0 of 9 packages` | `pass=31 fail=0 skip=3 of 34` | **0** | 2.5s |
+| 本机 HOME（继承 $HOME） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=25 fail=0 of 9 packages` | `pass=31 fail=0 skip=3 of 34` | **0** | 34.3s |
+| 空白 HOME（mktemp -d + 清空部署指针） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=25 fail=0 of 9 packages` | `pass=31 fail=0 skip=3 of 34` | **0** | 2.6s |
 
 **用例级合计（两口径）**：68 条 case 被枚举（SKIP 单列，不折算成 PASS）。
 
