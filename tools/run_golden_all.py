@@ -43,7 +43,13 @@ def _plugin_packages():
 
 
 def _check_pkg(pkg, bad, skipped):
-    """跑一个包，命中 SKIP / 空清单 / 失败时把包名记进 skipped/bad。返回该包 case 数。"""
+    """跑一个包，命中 SKIP / 空清单 / 失败时把包名记进 skipped/bad。
+
+    返回「真正执行过的 case 数」——SKIP 的包返回 0。原实现把 SKIP 包的 n_cases 也计进
+    cases，于是 `GOLDEN_FORCE_SKIP=1` 全 SKIP 时 SUMMARY 仍是 `cases=77`，跟「cases=已执行
+    用例数」这个口径自相矛盾（77 条一条都没跑）。SKIP 的用例数改由 skip_env 的包数体现，
+    cases 只算真跑了的分母：全 SKIP 时 cases=0，让本文件下面的退化判据直接生效。
+    """
     man = json.loads((GDIR / pkg / "manifest.json").read_text(encoding="utf-8"))
     n_cases = len(man.get("cases") or [])
     if FORCE_SKIP or man.get("env_restricted"):
@@ -51,7 +57,7 @@ def _check_pkg(pkg, bad, skipped):
         why = man.get("env_reason", "")[:60] if not FORCE_SKIP else "GOLDEN_FORCE_SKIP 演练"
         print(f"{pkg:26s} SKIP(env) {why}")
         skipped.append(pkg)
-        return n_cases
+        return 0
     if n_cases == 0:
         # 空清单：包在跑，但 manifest 里一条 case 都没有 ⇒ 同样是「没跑」
         print(f"{pkg:26s} FAIL manifest 里 0 条 case（空集合不能算通过）")

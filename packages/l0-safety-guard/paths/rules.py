@@ -164,16 +164,21 @@ PROD_HOST = _L0_HOSTS["prod_host"]
 NOTEBOOK_IP = _L0_HOSTS["notebook_ip"]
 NOTEBOOK_HOST = _L0_HOSTS["notebook_host"]
 
-# 旧符号名兼容（PEP 562）：下游仍 import 旧名时运行时映射到新常量；
-#   旧名拼装而非字面量，公开源码不落主机标识。
-_LEGACY_ALIASES = {"GEM" + "12_IP": PROD_IP, "GEM" + "12_HOST": PROD_HOST}
+# 旧符号名兼容（PEP 562）：下游仍 import 旧名（<主机大写>_IP / <主机大写>_HOST）时，运行时
+# 映射到配置里的生产主机常量。
+# 原实现是 {"<字面主机名>_IP": ...} 字典——公开源码里落主机标识，而且字符串常量会原样留在
+# .pyc 里（strings 一行就还原，拆串等于没拆）。现在前缀由配置的 prod_host 推导、后缀走白名单：
+# 源码与字节码都不含具体主机名；前缀对不上（例如拼错成别的名字）仍然 AttributeError，
+# 不会静默返回生产地址。
+_LEGACY_RX = re.compile(r"^([A-Z][A-Z0-9]{1,15})_(IP|HOST)$")
 
 
 def __getattr__(name):
-    try:
-        return _LEGACY_ALIASES[name]
-    except KeyError:
-        raise AttributeError(name) from None
+    m = _LEGACY_RX.match(name)
+    host = str(PROD_HOST or "").strip()
+    if m and host and m.group(1) == host.upper().replace("-", ""):
+        return PROD_IP if m.group(2) == "IP" else PROD_HOST
+    raise AttributeError(name)
 
 
 def _load_extra_hosts() -> set:

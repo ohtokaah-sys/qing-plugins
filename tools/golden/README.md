@@ -1,15 +1,28 @@
 # tools/golden — golden 矩阵的覆盖口径与可移植性登记
 
+> 脱敏声明：本目录随仓公开，属**公开版 / desensitized public edition**——用例路径一律中性
+> 示例（`/home/user/…`、`/tmp/…`、`203.0.113.x`），不含真实姓名、内网主机名、真实家目录、
+> 真实私网地址；基线里的 `<HOME>`/`<TMP>`/`<HOST>` 是沙箱占位，不是录制机的真实值。
+
 本目录是 `make golden`（`tools/run_golden_all.py` → `tests/golden/run_matrix.py`）的数据面：
 每个包一个目录，`manifest.json` 声明用例清单与哈希，`baseline.json` 冻结逐字期望输出。
 
-## 1. 记数口径（2026-12-13 起）
+## 1. 记数口径（2026-12-14 修订）
 
-- `SUMMARY golden packages=9 ran=9 skip_env=0 cases=77 fail=0`：**cases 只 count 真正执行过的用例**。
-  包级 `env_restricted` 已全部删除——不再存在「整包永久 SKIP、但用例仍计入总数」的口径。
+- `SUMMARY golden packages=9 ran=9 skip_env=0 cases=77 fail=0`：**cases = 真正执行过的用例数**，
+  精确含义是「Σ 未被整包 SKIP 的包的 manifest 用例数」。
+- 2026-12-14 修正：原实现把 SKIP 包的用例也计进 `cases`，于是 `GOLDEN_FORCE_SKIP=1` 全 SKIP
+  时 SUMMARY 仍是 `cases=77`——77 条一条没跑却写成 77，与本节口径自相矛盾（评审 5 指出）。
+  现在 SKIP 包返回 0，全 SKIP 演练实测 `cases=0` 并直接命中退化判据（`ran==0` / `cases==0`）：
+  ```
+  $ GOLDEN_FORCE_SKIP=1 make golden
+    → SUMMARY golden packages=9 ran=0 skip_env=9 cases=0 fail=0
+    → FAIL 退化输入：全部包被 SKIP …   RC≠0
+  ```
+  SKIP 掉多少包由 `skip_env` 报，不再混进 `cases`。
 - 若将来确有整包不可跑，做法是：把该包用例从 `cases` 里移出，写进 `manifest.json` 的
-  `deferred_cases`（含 id + 原因 + 复跑判据），SUMMARY 的 `cases` 自然只含已执行项。
-  `env_restricted` 字段不再被任何包使用；重新引入须在此处登记并与 `run_golden_all` 同步改口径。
+  `deferred_cases`（含 id + 原因 + 复跑判据）。`env_restricted` 字段当前无包使用；
+  重新引入须在此处登记并与 `run_golden_all` 同步改口径。
 - 用例级环境依赖写在 `cases[].env_deps` / `env_dep_reason`，包级汇总写在 `manifest.portability`。
   这两个字段不参与比对，只做登记；判据与实测见下文第 3 节。
 - **矩阵自体密闭**：`run_matrix.py` 在跑任何用例前把环境钉成一套可复现值（临时 HOME、沙箱内
@@ -101,8 +114,8 @@ slug 钉死后改了 `S3_tmp_output`（`产出区/hermes_home/…` → `产出�
 2. 改用例文件必须同步 `manifest.json` 里该条的 `sha256`；改 `baseline.json` 必须同步
    `manifest.baseline.sha256`（当前无机械校验，属自觉口径，改动请在同一次提交内完成）。
 3. 用例里的路径一律用中性示例（`/home/user/…`、`/tmp/…`、`203.0.113.x`），不得出现真名、
-   内网主机名、真实家目录（例：`R6_doc_write` 的 `/home/user/hermes-local/<user>/notes.md`
-   已改为 `/home/user/hermes-local/notes.md`）。
+   内网主机名、真实家目录。例：`R6_doc_write` 的入参原带一层本机用户名目录段
+   （`/home/user/hermes-local/<用户名>/notes.md`），已改为 `/home/user/hermes-local/notes.md`。
 4. 改 `run_matrix.py` 的**环境钉法**（沙箱父目录、HOME/TMPDIR、部署指针、归一化顺序）= 改了
    全部基线的前提：必须重跑本机 + 容器两条命令、确认 stdout 逐字节一致、并只 splice 真正变了
    的条目（本次只有 `N1_foreign_ssh`）。只在本机绿就提交，等于把环境依赖重新种回去。
