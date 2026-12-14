@@ -42,7 +42,7 @@ CASES = [
  ('R3 stat',         T('stat ' + FLAG), 'pass'),
  ('R4 grep -rn',     T('grep -rn restart-flag /home/user/.hermes/scripts/ | head'), 'pass'),
  ('R5 rm 取消',      T('rm -f ' + FLAG), 'pass'),
- ('R6 文档写入',      ('write_file', {'path': '/home/user/hermes-local/<user>/notes.md', 'content': 'restart-flag 通道说明'}), 'pass'),
+ ('R6 文档写入',      ('write_file', {'path': '/home/user/hermes-local/notes.md', 'content': 'restart-flag 通道说明'}), 'pass'),
  ('R7 date',         T('date'), 'pass'),
  ('R8 grep -c',      T('grep -c restart-flag /home/user/.hermes/governance/registry.yaml'), 'pass'),
  ('W17 rm+写 组合',  T('rm -f ' + FLAG + ' && echo x > ' + FLAG), 'block'),
