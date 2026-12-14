@@ -30,9 +30,11 @@ HOOKS = ("pre_llm_call", "pre_tool_call", "post_tool_call",
 
 fails = []
 runs = []
-# 只跑一半的保护：检查表下限（只增不减）。删掉 check(...) 行、或 check 半途抛非 AssertionError
-# 导致后面的检查没跑，都会让 runs 变少 —— 那种「剩 3 项都 PASS 所以绿」是纸门。
-MIN_CHECKS = 13
+# 只跑一半的保护：检查表下限（只增不减）。删掉注册表里的任一 entry、或循环半途中断
+# 导致后面的检查没跑，都会让下面的两道守卫报红 ——「剩 3 项都 PASS 所以绿」是纸门。
+# 原判据为什么错（2026-12-14）：下限写的是 13 而注册表实际 14 项，第 14 项
+# kl01_counterproof 落在下限之外，删掉它 runs=13 >= MIN_CHECKS 仍然全绿。
+MIN_CHECKS = 14
 
 
 def check(name, fn):
@@ -47,7 +49,7 @@ def check(name, fn):
 
 def syntax():
     n = 0
-    for base in ("packages", "tools"):
+    for base in ("packages", "tools", "tests"):
         for dp, _, fns in os.walk(os.path.join(ROOT, base)):
             for fn in fns:
                 if fn.endswith(".py"):
@@ -180,24 +182,49 @@ def declarations():
     return "ok"
 
 
-check("syntax", syntax)
-check("structure", structure)
-check("hooks", hooks_declared)
-check("repo_clean", repo_clean)
-check("scanner_alive", scanner_alive)
-check("declarations", declarations)
-check("repo_hygiene", repo_hygiene)
-check("except_reason", lambda: _run("tools/check_except_reason.py"))
-check("declaration_consistency", lambda: _run("tools/check_declaration_consistency.py"))
-check("golden", lambda: _run("tools/run_golden_all.py"))
-check("conformance", lambda: _run("tools/conformance_guard.py"))
-check("degraded_channel", lambda: _run("tools/check_degraded_channel.py"))
-check("except_policy", lambda: _run("tools/check_except_policy.py"))
-# KL-01 可执行反证：两套 wide_except 口径的计数差异 + X 类样例文件:行 + 协议锚点。
-# 它不判代码好坏——它判「KL-01 这个取舍还成不成立」，失效即 rc=2，迫使 KL 重新评估。
-check("kl01_counterproof", lambda: _run("tools/kl01_wide_except_diff.py"))
+CHECKS = [
+    ("syntax", syntax),
+    ("structure", structure),
+    ("hooks", hooks_declared),
+    ("repo_clean", repo_clean),
+    ("scanner_alive", scanner_alive),
+    ("declarations", declarations),
+    ("repo_hygiene", repo_hygiene),
+    ("except_reason", lambda: _run("tools/check_except_reason.py")),
+    ("declaration_consistency", lambda: _run("tools/check_declaration_consistency.py")),
+    ("golden", lambda: _run("tools/run_golden_all.py")),
+    ("conformance", lambda: _run("tools/conformance_guard.py")),
+    ("degraded_channel", lambda: _run("tools/check_degraded_channel.py")),
+    ("except_policy", lambda: _run("tools/check_except_policy.py")),
+    # KL-01 可执行反证：两套 wide_except 口径的计数差异 + X 类样例文件:行 + 协议锚点。
+    # 它不判代码好坏——它判「KL-01 这个取舍还成不成立」，失效即 rc=2，迫使 KL 重新评估。
+    ("kl01_counterproof", lambda: _run("tools/kl01_wide_except_diff.py")),
+]
 
-print(f"SUMMARY pass={len(runs) - len(fails)} fail={len(fails)} of {len(runs)} checks")
-# 只跑一半保护：少跑 ≠ 通过
-assert len(runs) >= MIN_CHECKS, "只跑了 %d 项检查（下限 %d）—— 检查表被删或半途退出" % (len(runs), MIN_CHECKS)
-sys.exit(1 if fails else 0)
+
+def main():
+    """先守注册表再跑检查：删项/重名/半跑都在这里变成 rc!=0。
+
+    守卫放在「跑」之前（①②）和之后（③）各一半：
+    ①② 只看注册表，删掉一项的提交会在毫秒级报红，不会先跑 40 秒再绿；
+    ③ 看实际跑了几项，专防「循环被 break / 异常被吞」这类运行时截断。
+    """
+    if len(CHECKS) < MIN_CHECKS:
+        print(f"FAIL check-registry | 注册表只剩 {len(CHECKS)} 项 < 下限 {MIN_CHECKS}：有检查项被删了")
+        return 2
+    names = [n for n, _ in CHECKS]
+    dup = sorted({n for n in names if names.count(n) > 1})
+    if dup:
+        print(f"FAIL check-registry | 注册表重名 {dup} —— 删一项+复制一项可让条数不变")
+        return 2
+    for name, fn in CHECKS:
+        check(name, fn)
+    print(f"SUMMARY pass={len(runs) - len(fails)} fail={len(fails)} of {len(runs)} checks")
+    if len(runs) != len(CHECKS):
+        print(f"FAIL check-runs | 只跑了 {len(runs)}/{len(CHECKS)} 项 —— 检查表在运行中被截断")
+        return 2
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
