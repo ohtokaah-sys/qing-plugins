@@ -13,15 +13,16 @@
 
 ## 测试分层
 
-- `make ci` 是本仓**唯一权威门禁**＝`tools/ci_checks.py` 的 13 项检查 + `tools/gen_baseline.py --check` 基线复算：
+- `make ci` 是本仓**唯一权威门禁**＝`tools/ci_checks.py` 的全部检查项 + `tools/gen_baseline.py --check` 基线复算
+  （检查项**条数以运行末行 `SUMMARY pass=… of N checks` 为准**，不在文档里手抄；`MIN_CHECKS` 只是下限）：
   语法 / 结构 / hook / 隐私扫描 + 扫描器活性 / 声明完整性 / 仓内卫生 / 宽 except 纪律 / 声明一致性 /
-  `golden` / `conformance` / 降级留痕 / 异常策略；绿＝全部绿
+  `golden` / `conformance` / 降级留痕 / 异常策略 / KL-01 反证（逐项名单看运行输出）；绿＝全部绿
   （外部 `quality_selfcheck` 的 `wide_except` 是更严的外部视角，口径差异见 `KNOWN_LIMITS.md` KL-01）。
-  `ci_checks.py` 本身零第三方依赖；`make test` 走规则文件路径的用例需要 **PyYAML**（`packages/l0-safety-guard` 解析 YAML 规则），
-  缺它时那 3 条显式 SKIP（KL-13），CI 的 `full` job 显式安装。
+  `ci_checks.py` 本身零第三方依赖（只用标准库）；`make test` 走规则文件路径的用例需要 **PyYAML**（`packages/l0-safety-guard` 解析 YAML 规则），
+  缺它时这些用例显式 SKIP 并计入 `SUMMARY cases … skip=`（条数以回显为准，见 `KNOWN_LIMITS.md` KL-13），CI 的 `full` job 显式安装。
   **CI 是三个 job**（`.github/workflows/ci.yml`）：`portable`（py3.10/3.11/3.12 跑 `tools/ci_checks.py` + `make quality` 规模/复杂度基线）、
-  `full`（py3.11 装 PyYAML 跑 `make ci`，即 13 项 + 基线两口径）、`secrets`（gitleaks 密钥扫描）。任一 job 红都算 CI 红。
-- `make test`（三条命令：`tools/run_tests.py` + `tests/pkg/test_package_contracts.py` + `tools/run_pkg_tests.py`）：`legacy/` 回归脚本 + 9 个包的契约 + 包冒烟。具体数字不写在这里，
+  `full`（py3.11 装 PyYAML 跑 `make ci`，即 ci_checks 全部项 + 基线两口径）、`secrets`（gitleaks 密钥扫描）。任一 job 红都算 CI 红。
+- `make test`（三条命令：`tools/run_tests.py` + `tests/pkg/test_package_contracts.py` + `tools/run_pkg_tests.py`）：`legacy/` 回归脚本 + 逐包契约 + 包冒烟（包数与分母以各段末行 `of N` 为准）。具体数字不写在这里，
   跑下方「复跑命令」看 SUMMARY 末行——文档里的 pass 数总会过期，以命令输出为准。
 - 声明一致性（`tools/check_declaration_consistency.py`）：**只有 FAIL 判红，WARN 不阻断**；口径、当前条数来源与退化输入实测见 `KNOWN_LIMITS.md` 的 KL-14。
 
@@ -52,7 +53,7 @@
 | `l0-safety-guard` | pre_llm / pre_tool / post_tool | 拦截 | 唯一生产主机约束、禁止写外挂盘、文件名安全、备份目录只读、MEDIA 发送前校验 | 事故复盘 + 4 条 Iron Law |
 | `destructive-gate` | pre_tool_call | 拦截 | `DELETE FROM` / `DROP TABLE` / 索引覆盖 / 生产文件覆盖 / 批量脚本缺 checkpoint | batch-gate 审计 |
 | `injection-guard` | pre_tool_call / transform_tool_result | 拦截（L1）+ 改写（标注） | 提示词注入（L1 正则命中即 block，L2 语义审查在工具结果上加标注） | 外部网页/文件投毒 |
-| `claim-verify-gate` | transform_llm_output（仍注册） | **已退役（拒止桩）**：转换恒返回 `None`，不改回复 | 无——扫描脚本 `sys.exit(78)`，注入警告分支是死代码（`__init__.py:42-55`；golden 3 例快照全 null） | 反复出现的口头完成（历史） |
+| `claim-verify-gate` | transform_llm_output（仍注册） | **已退役（拒止桩）**：转换恒返回 `None`，不改回复 | 无——扫描脚本 `sys.exit(78)`，注入警告分支是死代码（`__init__.py:42-56`：`_scan` 恒返回 `None`，走不到构造警告那行；golden 3 例快照全 null） | 反复出现的口头完成（历史） |
 | `conclusion-anchor` | （已退役，不注册 hook） | 观测（当前未启用） | 结论与长期记忆矛盾（hook 注册行已注释，职责移交 output-orchestrator） | 结论漂移 |
 | `cron-create-gate` | pre_tool_call | 建议（只记日志，不阻断） | 创建定时任务时不带失败告警/后置钩子 → 写一条 advisory 日志 | cron 静默失败 |
 | `intent-drift-guard` | pre_llm_call | 提醒（注入上下文） | 新指令与刚完成任务冲突时的隐式覆盖 | 意图漂移 |
@@ -104,12 +105,12 @@ cp qing-plugins/config.env.example ~/.hermes/.env.plugins   # 填自己的端点
 ## 测试
 
 ```bash
-make ci            # 权威门禁：13 项 ci_checks（语法/结构/hook/隐私+扫描器活性/声明/仓内卫生/宽 except/声明一致性/golden/conformance/降级留痕/异常策略）+ 基线两口径复算
+make ci            # 权威门禁：ci_checks 全部检查项（条数看末行 `of N checks`）+ 基线两口径复算；逐项名单看运行输出
 make test          # 回归层：三个入口（tools/run_tests.py legacy 回归 + tests/pkg 包契约 + tools/run_pkg_tests.py 包冒烟），任一非零即失败；一个脚本都没找到也算失败
 ```
 
 `make test` 的真实行为（此前文档写成「逐个跑 `packages/*/tests/*.py`」，与代码不符，已更正）：
-`Makefile` 的 `test` 目标依次跑三条：`tools/run_tests.py` 递归执行 `legacy/*/*.py` 回归脚本，`tests/pkg/test_package_contracts.py` 跑 9 包契约，`tools/run_pkg_tests.py` 跑包冒烟；
+`Makefile` 的 `test` 目标依次跑三条：`tools/run_tests.py` 递归执行 `legacy/*/*.py` 回归脚本，`tests/pkg/test_package_contracts.py` 跑逐包契约（分母看末行 `of N`），`tools/run_pkg_tests.py` 跑包冒烟（同理）；
 **三段各自独立执行**——第一段红不会让后两段静默跳过（此前走 make 的逐行 fail-fast），末尾打一行 `SUMMARY make-test segments=3 rc1_legacy=… rc2_contracts=… rc3_pkg_tests=…` 说明三段各跑了什么，并按汇总 RC 退出；
 测试形态是脚本 + fixture + 期望输出，不需要 mock 框架；涉及模型的用例在未配置环境变量时跳过。
 
@@ -130,7 +131,7 @@ make evidence            # 每项 PASS/FAIL + 一行证据，末尾 SUMMARY evid
 python3 tools/evidence.py --json   # 末行是机器可读 JSON（items + summary）
 ```
 
-它把 18 项判定跑完，并且**连门禁自身会不会变成纸门一起验**：
+它把 `MIN_ITEMS` 项判定跑完（项数以下方末行 `items=N/M` 的 M 为准，不在文档里手抄），并且**连门禁自身会不会变成纸门一起验**：
 
 - 目标真跑：`make ci` / `make test` / `make golden` / `make conformance` 各自 RC=0，且输出里必须有对应 `SUMMARY` 行（跑空、跑半、改了输出格式都算红）。
 - 退化输入（仓内临时副本里做，不动工作树）：golden **全 SKIP**、**清单清空**（空集合）、**清单少一个**（只跑一半），三种都必须非 0。
@@ -156,7 +157,7 @@ python3 tools/evidence.py --json   # 末行是机器可读 JSON（items + summar
 - 夹具会在 `$HOME/.hermes/cache/scratch/` 下建临时树 ⇒ `$HOME` **必须可写**。实测：把 `HOME` 指到只读目录
   （`chmod 555`），`make test` RC=1。
 - `legacy_xcopy_backup_20261122.py` 用绝对路径拼 shell 命令，**路径含空格**会被词法切开。实测
-  `HOME="…/sp ace_xxx"` 时该脚本只有 4/21 例通过、rc=1；`mktemp -d` 不产空格，故常规隔离口径 21/21 通过。
+  `HOME="…/sp ace_xxx"` 时该脚本 rc=1、多数用例失败（通过数看 `FAIL-DETAIL` 与 `SUMMARY cases`，不在文档里手抄）；`mktemp -d` 不产空格，故常规隔离口径全部通过。
 - **KL-11（已定位并关闭）**：`legacy_xcopy_backup_20261122.py` 的 `N5 同目录 .bak.s2d-<ts>→放行` 与
   `N5b 同目录 .bak(mtime)→放行` 的「放行」依赖宿主机 `[内部] $HERMES_HOME/scripts/s2d_gate.py` 的归因判据（不在本仓）；
   该脚本不在时门禁 fail-closed，外部环境只能 block。现在判据脚本缺失时这两条**显式 SKIP**（`SKIP-DETAIL` + `SUMMARY cases skip=N`），
@@ -219,7 +220,7 @@ TOTAL 1
 
 ## 从旧仓库迁移
 
-这 9 个插件原先各自一个仓库，现已合并到本仓库 `packages/` 下。原仓已设为**私有**（其中
+这些插件（包数以 `ls -d packages/*/ | wc -l` 为准）原先各自一个仓库，现已合并到本仓库 `packages/` 下。原仓已设为**私有**（其中
 `hermes-plugin-system-prompt-stability` 已删除），匿名访问一律 404，不再对外可访问；历史只能从
 本仓库读取。
 

@@ -1,5 +1,9 @@
 # 重构准入与切片（P1）
 
+> **脱敏公开版**：本仓文档为脱敏公开版，示例中的包名、路径与数字属公开子集或占位；脱敏处理可能造成信息损失，以实际交付为准。
+>
+> **Public edition notice** — Desensitized public edition. Examples may contain placeholders; desensitization may cause information loss.
+
 ## 用法（`--root` 必须传**仓库根**）
 
 ```bash
