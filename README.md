@@ -20,8 +20,9 @@
   （外部 `quality_selfcheck` 的 `wide_except` 是更严的外部视角，口径差异见 `KNOWN_LIMITS.md` KL-01）。
   `ci_checks.py` 本身零第三方依赖（只用标准库）；`make test` 走规则文件路径的用例需要 **PyYAML**（`packages/l0-safety-guard` 解析 YAML 规则），
   缺它时这些用例显式 SKIP 并计入 `SUMMARY cases … skip=`（条数以回显为准，见 `KNOWN_LIMITS.md` KL-13），CI 的 `full` job 显式安装。
-  **CI 是三个 job**（`.github/workflows/ci.yml`）：`portable`（py3.10/3.11/3.12 跑 `tools/ci_checks.py` + `make quality` 规模/复杂度基线）、
-  `full`（py3.11 装 PyYAML 跑 `make ci`，即 ci_checks 全部项 + 基线两口径）、`secrets`（gitleaks 密钥扫描）。任一 job 红都算 CI 红。
+  **CI 是四个 job**（`.github/workflows/ci.yml`；job 名单以 `grep -nE '^  [a-z]+:' .github/workflows/ci.yml` 的回显为准）：
+  `portable`（py3.10/3.11/3.12 跑 `tools/ci_checks.py` + `make quality` 规模/复杂度基线）、`full`（py3.11 装 PyYAML 跑 `make ci`，
+  其中含退化态夹具）、`evidence`（py3.12 装 PyYAML + `fetch-depth: 0` 全历史，跑 `make evidence` 证据链）、`secrets`（gitleaks 密钥扫描）。任一 job 红都算 CI 红。
 - `make test`（三条命令：`tools/run_tests.py` + `tests/pkg/test_package_contracts.py` + `tools/run_pkg_tests.py`）：`legacy/` 回归脚本 + 逐包契约 + 包冒烟（包数与分母以各段末行 `of N` 为准）。具体数字不写在这里，
   跑下方「复跑命令」看 SUMMARY 末行——文档里的 pass 数总会过期，以命令输出为准。
 - 声明一致性（`tools/check_declaration_consistency.py`）：**只有 FAIL 判红，WARN 不阻断**；口径、当前条数来源与退化输入实测见 `KNOWN_LIMITS.md` 的 KL-14。
@@ -78,7 +79,8 @@ flowchart LR
   P5 --> O[回复]
 ```
 
-每个包都是独立的 Python 模块，只依赖标准库。装入方式见下。
+每个包都是独立的 Python 模块，运行时只依赖标准库（`PyYAML`、`requests` 是**可选**依赖：源码一律 `try: import … except ImportError` 后降级，
+缺它们包照常加载——无 PyYAML 的解释器下 `make ci` 实测 14/14 项通过、golden 77 用例 0 skip，见 `KNOWN_LIMITS.md` KL-13）。装入方式见下。
 
 ## 快速开始
 

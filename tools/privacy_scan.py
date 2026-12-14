@@ -41,7 +41,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SELF = os.path.abspath(__file__)
 SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", "node_modules",
              ".mypy_cache", ".pytest_cache"}
-EXTS = (".py", ".md", ".yaml", ".yml", ".json", ".sh", ".txt", ".toml")
+EXTS = (".py", ".md", ".yaml", ".yml", ".json", ".sh", ".txt", ".toml", ".log")
 BYTECODE_EXTS = (".pyc", ".pyo", ".pyd")
 PERSON_ENV = "PRIVACY_PERSON_RX"
 TERMS_ENV = "PRIVACY_TERMS"          # evidence.py 用它把私有清单递进来（不落仓）
@@ -76,8 +76,11 @@ HOME_RX = re.compile(
 )
 
 # 主机名：gem<N>（大小写不敏感）+ 内网/私有后缀域名。具体名不在源码里，靠 --terms 兜。
+# 尾界写成 (?![A-Za-z0-9\-])：下划线不算「词内续写」——主机名常以标识符前缀出现
+# （主机名_IP / 主机名_HOST 这类常量名），若把 `_` 当续写字符，整条就会被漏掉；
+# 而 `gem<N>abc` 这种「主机号后直接跟字母」的形态仍不命中（那不是本机名的写法）。
 HOST_RX = re.compile(
-    r"(?<![\w.\-])(?:gem\d{1,3}(?![\w\-])"
+    r"(?<![\w.\-])(?:gem\d{1,3}(?![A-Za-z0-9\-])"
     r"|[\w\-]{1,32}\.(?:internal|corp|intranet|intra|lan|localdomain|home\.arpa)(?![\w.\-]))",
     re.I,
 )
@@ -106,6 +109,9 @@ RULES = {
 PROBE_USER = "probeuser"
 PROBE_PATH = "/home/" + PROBE_USER + "/notes.md"
 PROBE_HOST = "gem" + "99"
+PROBE_HOST_IDENT = PROBE_HOST.upper() + "_IP"          # 主机名当标识符前缀的形态，如 主机名_IP
+PROBE_HOST_SENT = PROBE_HOST_IDENT + " 仍可取到"        # 同一形态带中文尾随
+PROBE_HOST_GLUED = PROBE_HOST + "abc"                  # 主机号后直接跟字母：不该命中
 PROBE_IP = ".".join(["10", "11", "12", "13"])
 _SK = "s" + "k"                     # 拆开拼，避免静态扫描把「假密钥形态」当硬编码凭据
 PROBE_SECRET = _SK + "-" + "A" * 24
@@ -334,6 +340,15 @@ def selftest():
         got = [c for c, _ in line_hits(text)]
         chk("%s-%s" % (cat, "pos" if want else "neg"),
             (cat in got) == want, "%r -> %s" % (text, got or "[]"))
+
+    # 1b) 主机名当标识符前缀（主机名_IP / 主机名_HOST）：下划线不得被当成词内续写而漏判
+    for name, text, want in (
+        ("HOST-ident", PROBE_HOST_IDENT, True),
+        ("HOST-ident-sentence", PROBE_HOST_SENT, True),
+        ("HOST-ident-glued-neg", PROBE_HOST_GLUED, False),
+    ):
+        got = [c for c, _ in line_hits(text)]
+        chk(name, ("HOST" in got) == want, "%r -> %s" % (text, got or "[]"))
 
     # 2) 人名：不注入不查；注入必中（含 --terms 清单走通）
     tmp = tempfile.mkdtemp(prefix="privacy_selftest_")

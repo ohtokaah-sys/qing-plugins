@@ -139,7 +139,7 @@ BLUEPRINT 表 S21 之后无剩余切片；root 现 400 行 = 纯 re-export 面�
 
 ## §17 / S22 完成：函数级质量拆分（destructive-gate 结构违规 31 → 0）
 
-口径与判据：`python3 ~/DSH_kaah/xq_monitor/xd_audit/quality_selfcheck.py --root packages/destructive-gate`
+口径与判据：`python3 <工作区>/xq_monitor/xd_audit/quality_selfcheck.py --root packages/destructive-gate`
 （函数 ≤80 行 / CCN ≤15 / 嵌套 ≤4 / 文件 ≤600 行）。**未动 `wide_except` 类**（另有人统一口径）。
 
 **before / after（packages/destructive-gate）**
