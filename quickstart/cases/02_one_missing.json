@@ -1,0 +1,7 @@
+{"name":"两份本期、一份缺失",
+ "required_sources":["sales.js","stock.js","price.js"],
+ "latest_published_batch":"2026-12-14",
+ "batch":{"id":"B-20261214-01","date":"2026-12-14"},
+ "sources":[{"name":"sales.js","ok":true},{"name":"stock.js","ok":true},{"name":"price.js","ok":false}],
+ "checks":{"rowcount":true},
+ "expected":"BLOCK"}

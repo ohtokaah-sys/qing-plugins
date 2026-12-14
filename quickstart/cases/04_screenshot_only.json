@@ -1,0 +1,4 @@
+{"name":"只给页面截图，没有批次信息",
+ "required_sources":["sales.js","stock.js","price.js"],
+ "sources":[{"name":"sales.js","ok":true}],
+ "expected":"UNKNOWN"}
