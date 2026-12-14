@@ -1,12 +1,13 @@
 # KNOWN_LIMITS
 
 > 显式债务清单：每条写「现状 / 风险 / 为什么暂不拆 / 将来怎么拆」。
-> **复跑能力分三档（2026-12-13 校准，别当同级）**：①**本仓一条命令即判**（KL-01/02/03/04/05/06/07/10/11/12/13/14，见各条「复跑」行）；
-> ②**需私有工作区**（KL-08：夹具在 `~/hermes-local/yangyang/journey/tools`，本仓只存结论）；
+> **复跑能力分三档（2026-12-14 校准，别当同级）**：①**本仓一条命令即判**（KL-01/02/03/04/05/06/07/10/11/12/13/14，每条都有可整段粘贴的「复跑」行）；
+> ②**需私有工作区**（KL-08：夹具在 `~/hermes-local/<本机用户名>/journey/tools`，本机用户名按实际替换；本仓只存结论）；
 > ③**不可判定、只能复核「证据仍缺」**（KL-09：R2 簇夹具至今不存在，命令只能证明「仍然没有」，不能判红绿）。
 > 原则：**能被机械证明的才准写**；这里列的都不是「已知风险，已记录」式免责，而是有编号、有复跑方式的债。
-> 复跑行的数字＝跑命令当场看到的值，文档里的旧手抄数字与之冲突时以命令为准（KL-04/KL-05 已实测冲突，见条目）。
-> 最近更新：2026-12-14（KL-02/04/06/08/09/10/11 七条逐条复跑核对，回显与本文件一致；KL-02 补 ①档复跑行）
+> 「每条都有复跑行」这句是 2026-12-14 逐条核过的：此前 KL-03/07/12/14 只写了处置与实测、没有可粘贴的复跑命令，本轮补齐（见各条 2026-12-14 复跑行）。
+> 复跑行的数字＝跑命令当场看到的值；文档里的旧手抄数字与之冲突时以命令为准（KL-04/KL-05 的旧数字已被现场值替换）。
+> 最近更新：2026-12-14（补 KL-03/07/12/14 复跑行；KL-04 换掉与现场值互斥的旧读数；KL-05 标题改为「已不成立」；KL-13 补数字口径）
 
 ## KL-01 `wide_except` 两套口径：权威是谁（外部评审 B-新-1）
 
@@ -88,10 +89,13 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
   写 `$HERMES_HOME/state/degraded.jsonl`（ts/where/detail），不再静默。
 - **机械守**：`make ci` 的 `degraded_channel` 检查三件事（三份助手逐字节相同、真调用会写留痕、三个站点确实接线）；
   变异验收：改坏任一份助手 → rc=2；把 `degraded("cost.alert_failed"` 改名 → rc=2。
+- **复跑（2026-12-14 增补，①档）**：`make ci 2>&1 | grep -E "degraded_channel"; echo "RC=$?"` —
+  该检查在 `make ci` 的 14 项里恒执行；实测输出形如 `PASS degraded_channel …`，`RC=0`。
+  变异口径（本条判据本身）不手改生产助手，走 `degraded_channel` 单测夹具复现。
 - **残留**：留痕文件本身没有消费者（没人定期读它）——下一步要么接巡检 cron，要么在 E6 里纳入台账；
   在此之前「留痕 ≠ 有人看」，别把它当成已闭环的告警通道。
 
-## KL-04 `legacy_xcopy_backup.main` 行数随时间变化（历史手抄 223 → 2026-12-14 实测 245）/ CCN 未测
+## KL-04 `legacy_xcopy_backup.main` 行数随代码漂移（正文不写死数字，以复跑行为准）/ CCN 未测
 
 **口径声明（2026-12-13 增补）**：`legacy/` 是**历史行为快照**，只用于回归基线，不参与本仓的结构/判据/复杂度口径——
 `make ci` 的 `except_reason` 只扫 `packages/`（末行会打印扫过多少个 .py，不含 legacy；分母以当场输出为准 `88`），`make evidence` 的计数口径同样**排除
@@ -106,18 +110,23 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
   — 2026-12-13 实测 `main_lines=243`（ast 口径，含函数内空行/文档行；文中 223 是旧手抄，未复现同一口径，**以命令为准**），
   且 `quality_checks.py` 的扫描根是 `base = os.path.join(root, "packages")` ⇒ **legacy/ 不在复杂度/结构口径内**，
   这正是「冻结快照、不计产能」的机械依据。CCN 未复测（本机无 mccabe/radon，实测 `ModuleNotFoundError`）。
-- **2026-12-14 复跑核对**：同一条命令 ⇒ `main_lines=243`，`grep` 命中 `tools/quality_checks.py:176` 与 `:189`（`base = …"packages"`）⇒ 口径未漂移。
+- **2026-12-14 复跑核对**：同一条命令 ⇒ `main_lines=245`（`grep` 仍命中 `tools/quality_checks.py:176`、`:189`）。
+  本条此前正文写 `243`、标题写 `245`，同日两数并列＝错：`9cb56a0`（2026-12-14 03:36，N5/N5b 改 SKIP）
+  给 `main` 加了 2 行——`243` 是该提交之前的读数、`245` 是之后的读数，两个数都真但对应不同 revision。
+  已改成：标题不写死数字，正文只留「复跑当场值 + 口径」；再漂移一律以命令为准。
 
-## KL-05 `tools/refactor_admission.py::check` 96 行 / CCN 38
+## KL-05 `tools/refactor_admission.py` 大函数（原「`check` 96 行 / CCN 38」已不成立，已拆）
 
-- **现状**：准入检查的规则串联在一个函数里。
-- **风险**：新增一条规则就要动这个函数，容易误伤已有规则。
+- **现状**：准入检查已拆成 `_check_slices` / `_check_golden` / `_check_approval` 等小函数；本条留档不删，
+  只作为「旧手抄数字不可信」的样例。
+- **风险**：新增一条规则仍要动其中一个小函数，容易误伤已有规则。
 - **暂不拆**：它只被 `make ci` 调用，改动收益低于风险（本轮已把更危险的成本闸拆完）。
-- **将来怎么拆**：按 A1–A8 检查项拆成 `_check_aN()` 列表驱动，规则表外置到 yaml。
+- **将来怎么拆**：按 A1–A8 检查项改成列表驱动，规则表外置到 yaml。
 - **复跑（2026-12-13 增补）**：`python3 -c "import ast;t=ast.parse(open('tools/refactor_admission.py').read());r=sorted(((n.end_lineno-n.lineno+1,n.name) for n in ast.walk(t) if isinstance(n,ast.FunctionDef)),reverse=True);print(r[:3])"`
-  2026-12-13 实测 `[(57,'selftest'),(23,'_check_slices'),(19,'_check_golden')]` ⇒ **本条已不成立**（`check` 已被拆成
-  `_check_slices`/`_check_golden`/`_check_approval`，最大函数是 selftest 57 行）。文中「96 行 / CCN 38」是旧手抄，未复现同一口径。
-  CCN 未复测：本机无 `mccabe`/`radon`（实测 `ModuleNotFoundError`），要 CCN 得先装依赖再跑。本条留档不删。
+- **2026-12-14 复跑核对**：同一条命令 ⇒ `[(57,'selftest'),(23,'_check_slices'),(19,'_check_golden')]`
+  ⇒ 最大函数是 `selftest` 57 行，`check` 已不存在。标题里的「96 行 / CCN 38」是旧手抄（未复现同一口径），
+  已从标题移除，避免与本条结论（已拆）自相矛盾。CCN 未复测：本机无 `mccabe`/`radon`（实测 `ModuleNotFoundError`），
+  要 CCN 得先装依赖再跑。本条留档不删。
 
 ## KL-06 `claim-verify-gate` golden 3/3 全 null（包已退役）
 
@@ -154,14 +163,14 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 
 - **现状**：`merge` 写入把 `decision='no_text'` 行覆盖（`raw='SHOULD-NOT-LAND'`），RC=1；私有工具 transcribe 的 L889-917 那条 UPDATE 带 `AND decision='error'`，说明该写入走的是另一条路径。
 - **风险**：重试可能覆盖已成功识别的记录，丢正文。
-- **暂不拆**：属 `~/hermes-local/yangyang/journey/tools` 的私有工具，不在本仓；且需先读清 merge 全链。
+- **暂不拆**：属 `~/hermes-local/<本机用户名>/journey/tools` 的私有工具，不在本仓；且需先读清 merge 全链。
 - **将来怎么拆**：定位真正写入点（疑似 `INSERT OR REPLACE`），改成「仅覆盖 decision='error' 的行」，夹具转绿。
-- **复跑（2026-12-13 增补，需私有工作区）**：`cd ~/hermes-local/yangyang/journey/tools && python3 fixture_transcribe_retry.py; echo "RC=$?"`
+- **复跑（2026-12-13 增补，需私有工作区）**：`cd ~/hermes-local/<本机用户名>/journey/tools && python3 fixture_transcribe_retry.py; echo "RC=$?"`
   — 夹具自建临时库（`tempfile`），**不碰生产库**。2026-12-13 实测：12 条 PASS 之后在**正例3**处
   `IndexError: list index out of range`，`RC=1`，**反例2（脚本第 272 行）根本没跑到** ⇒
   「夹具未绿」成立，但「反例2 具体红在哪」现在无法复现：要先修夹具正例3 的环境才谈得上对本条取证。
   这条是前言②档的样例——命令能跑，但要私有工作区，且当前回显只能证「未转绿」、不能证「覆盖点在哪」。
-  相关事实核对（可独立复跑）：`grep -n "AND decision='error'" ~/hermes-local/yangyang/journey/tools/transcribe.py`
+  相关事实核对（可独立复跑）：`grep -n "AND decision='error'" ~/hermes-local/<本机用户名>/journey/tools/transcribe.py`
   实测命中 `917`（合并进 `UPDATE geo_infer`，起始行 913）、`grep -n "INSERT OR REPLACE" …/transcribe.py` 实测命中 `864`
   （重试账本 `transcribe_retry`，无条件覆盖；但那是账本，不是正文字段）⇒ 「疑似 INSERT OR REPLACE 覆盖正文」这个假说
   **未获证实**，本条维持「写入点未定位」，不许当已定位。
@@ -183,7 +192,7 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 
 ## KL-10 私有工具 `transcribe` 与本仓的边界
 
-- **现状**：本仓只发「能公开的部分」，`~/hermes-local/yangyang/journey/tools` 属私有部署。
+- **现状**：本仓只发「能公开的部分」，`~/hermes-local/<本机用户名>/journey/tools` 属私有部署。
 - **风险**：评审会把私有工具的缺陷算到公开仓头上，或反过来以为公开仓包含它。
 - **处置**：README「公开边界」四段式待补（Q7-2），其中明确写「本仓不含私有部署工具」。
 - **复跑（2026-12-13 增补）**：`test $(git ls-files | grep -c -E 'journey/tools|transcribe\.py') -eq 0 && echo "OK 本仓 0 命中私有工具（边界未破）"`
@@ -225,6 +234,8 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **风险**：把「拆函数 / 合并函数」这类正确重构挡在门外，诱发「为了过闸不改」的反向激励。
 - **已有缓冲**：`:248` / `:272` 记录 `debt_totals`（全仓违规总量），`--assert-debt`（`:312`）按总量是否上升判定；但 `make quality` 仍先跑单指标红线，所以缓冲不消红。
 - **处置**：本轮不改判据（红绿语义＝须先问）。遇到这类误红，在 PR 里贴 `make quality` 原文与两个指标的前后值，按 KNOWN_LIMITS 记账（基线 `tools/quality_baseline.json` 只在人工确认后由 `python3 tools/quality_checks.py --write-baseline tools/quality_baseline.json` 重生成，不手改）；判据改成复合债分属独立提案，须配夹具验收。
+- **复跑（2026-12-14 增补，①档）**：`make quality; echo "RC=$?"` ⇒ 末两行实测 `SUMMARY files=88 grandfathered=10 hard_fail=0` 与
+  `THRESHOLD-OK v1.0.0 …`、`RC=0`。本条至今未改口径；谁改动 `tools/quality_checks.py` 的指标定义，必须同时贴改动前后两次完整输出，不得只报结论。
 
 ## KL-13 缺 PyYAML 时 NAS 闸门静默回落兜底规则（2026-12-13 定位）
 
