@@ -109,9 +109,6 @@ RULES = {
 PROBE_USER = "probeuser"
 PROBE_PATH = "/home/" + PROBE_USER + "/notes.md"
 PROBE_HOST = "gem" + "99"
-PROBE_HOST_IDENT = PROBE_HOST.upper() + "_IP"          # 主机名当标识符前缀的形态，如 主机名_IP
-PROBE_HOST_SENT = PROBE_HOST_IDENT + " 仍可取到"        # 同一形态带中文尾随
-PROBE_HOST_GLUED = PROBE_HOST + "abc"                  # 主机号后直接跟字母：不该命中
 PROBE_IP = ".".join(["10", "11", "12", "13"])
 _SK = "s" + "k"                     # 拆开拼，避免静态扫描把「假密钥形态」当硬编码凭据
 PROBE_SECRET = _SK + "-" + "A" * 24
@@ -330,6 +327,9 @@ def selftest():
         ("PATH", "/home/user/notes.md", False),
         ("PATH", "/home/<user>/x", False),
         ("HOST", PROBE_HOST, True),
+        ("HOST", PROBE_HOST.upper() + "_IP", True),          # 主机名当标识符前缀：下划线不得被当成词内续写
+        ("HOST", PROBE_HOST.upper() + "_IP" + " 仍可取到", True),
+        ("HOST", PROBE_HOST + "abc", False),                 # 主机号后直接跟字母：不是本机名的写法
         ("HOST", "gemstone pipeline", False),
         ("IP", PROBE_IP, True),
         ("IP", "203.0.113.9", False),
@@ -341,14 +341,7 @@ def selftest():
         chk("%s-%s" % (cat, "pos" if want else "neg"),
             (cat in got) == want, "%r -> %s" % (text, got or "[]"))
 
-    # 1b) 主机名当标识符前缀（主机名_IP / 主机名_HOST）：下划线不得被当成词内续写而漏判
-    for name, text, want in (
-        ("HOST-ident", PROBE_HOST_IDENT, True),
-        ("HOST-ident-sentence", PROBE_HOST_SENT, True),
-        ("HOST-ident-glued-neg", PROBE_HOST_GLUED, False),
-    ):
-        got = [c for c, _ in line_hits(text)]
-        chk(name, ("HOST" in got) == want, "%r -> %s" % (text, got or "[]"))
+    # 1b) 主机名当标识符前缀（…_IP / …_HOST）的形态已并入上面 cases（下划线不得被当成词内续写而漏判）
 
     # 2) 人名：不注入不查；注入必中（含 --terms 清单走通）
     tmp = tempfile.mkdtemp(prefix="privacy_selftest_")
