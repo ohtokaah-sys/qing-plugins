@@ -98,6 +98,6 @@ golden 基线：`tools/golden/destructive-gate/`（manifest.json 每例 sha）�
 
 ## 5 批准
 
-- 批准人: 小D（代用户）
+- 批准人: 审计协作方（代用户）
 - 批准日期: 2026-12-10
 - 蓝图sha256: e53d8d2df18ad972f7d417b63ac36dad598d223aea3adcace54cab548e6e4731
