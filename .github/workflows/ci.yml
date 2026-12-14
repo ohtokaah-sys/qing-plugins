@@ -18,18 +18,23 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      # 零第三方依赖：语法 / 结构 / 隐私扫描 / 声明完整性
+      # 零第三方依赖：语法 / 结构 / 隐私扫描 / 声明完整性 + 注册表守卫 + 退化态夹具
       - name: Portable checks
         run: python tools/ci_checks.py
+      # make quality 留在这里（不挪进 evidence job）：它只需要 stdlib，跑得比 evidence 快一个量级，
+      # 又和 portable 同一批 Python 版本矩阵，挪走等于把「存量债只降不升」的闸从 3 个解释器上撤掉。
       - name: Quality gate (baseline, 存量债只 WARN 不阻断)
         run: make quality
+      - name: 退化态夹具（删一项检查 / 只跑一半 / 空清单 / golden 全 SKIP）
+        run: make ci-degenerate
 
   full:
-    # make ci 全量 = ci_checks（13 项：语法/结构/隐私/声明完整性/golden/conformance）+ gen_baseline
-    # --check（本机 HOME 与空白 HOME 两口径）。干净 runner 上必须绿——任何偷偷依赖作者本机
-    # ~/.hermes 的用例都会在这里暴露（处置见 docs/TEST_BASELINE.md「历史差异」与 KNOWN_LIMITS KL-11）；
-    # 确实本环境判不了的用例显式 SKIP 并计入 SUMMARY，不折算成 PASS。
-    # 为什么不再单列 baseline job：make ci 已含 gen_baseline --check，单列会重复跑两遍 make test。
+    # make ci 全量 = ci_checks + gen_baseline --check（本机 HOME 与空白 HOME 两口径）+ 退化态夹具。
+    # 检查项的条数与名字以 `python tools/ci_checks.py` 末行 `SUMMARY ... of N checks` 为准（当前 14 项），
+    # 本文不抄清单——抄了就会漂（评审抓到的「注释写 13、实跑 14」就是这么来的）。
+    # 干净 runner 上必须绿——任何偷偷依赖作者本机 ~/.hermes 的用例都会在这里暴露（处置见
+    # docs/TEST_BASELINE.md「历史差异」与 KNOWN_LIMITS KL-11）；确实本环境判不了的用例显式 SKIP
+    # 并计入 SUMMARY，不折算成 PASS。为什么不再单列 baseline job：make ci 已含 gen_baseline --check。
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -45,6 +50,32 @@ jobs:
         run: python -m pip install --quiet pyyaml && python -c "import yaml; print('pyyaml', yaml.__version__)"
       - name: make ci
         run: make ci
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+
+  # make evidence：把「四个目标的 RC + 退化输入三分类 + 隐私扫描 + git 元数据 + 基线一致性」
+  # 变成一次可复跑的证据链。它比 make ci 重（自己会再跑一遍 make ci/test/golden），所以单列一个 job，
+  # 不进 portable 矩阵——矩阵要的是 3 个解释器上的可移植性，不是重复跑证据链。
+  # 依赖：make/git（runner 自带）+ PyYAML（见下方安装步骤；缺它 Makefile 的 deps-check 会先红，
+  # 不会静默跑到 15/18）。fetch-depth: 0 是 git 元数据检查要全历史（--all）。
+  evidence:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 声明 make / git / Python 版本（证据链的前置）
+        run: |
+          make --version | head -1
+          git --version
+          python -V
+      - name: 声明 PyYAML 依赖（golden 的规则文件解析）
+        run: python -m pip install --quiet pyyaml && python -c "import yaml; print('pyyaml', yaml.__version__)"
+      - name: make evidence
+        run: make evidence
         env:
           PYTHONDONTWRITEBYTECODE: "1"
 
