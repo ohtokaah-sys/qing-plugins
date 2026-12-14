@@ -12,9 +12,14 @@
   ② 退化输入（临时副本里做，不动工作树）—— 全 SKIP / 空清单 / 清单被删，三者都必须非 0：
      `GOLDEN_FORCE_SKIP=1`（每包都算 SKIP）、清空 9 个包清单（空集合）、删掉单包清单（少一个）。
   ③ 隐私 —— 工作树 `tools/privacy_scan.py` 必须 0 命中且真扫过文件（扫描数 > 0）；
+     前置要求工作树干净（`git status --porcelain` 非空 ⇒ 该项失败并写明原因：脏树上的
+     「0 命中」不代表任何可发布状态）。人名维度默认不查，证据必须原样带出
+     `person_rule=off` 与 `unverified`，不能把「没查」报告成「干净」；
+     给了 `PRIVACY_TERMS` 私有清单则标「外部清单 n 条」。
      另做空树退化：只剩扫描器自己时必须被判失败（否则「扫了 0 个文件」会被当成干净）。
   ④ git 元数据 —— `git log --all` 的作者/提交者只允许一个身份；提交信息不得含本机路径、主机名、
-     人名。两项都带 A/B 对照：临时仓里植入外来身份 / 禁词，检查器必须判红（证明它不是空转）。
+     人名（路径/主机/IP/凭据走 privacy_scan 的通用规则，人名走同一个外置 terms 口径）。
+     两项都带 A/B 对照：临时仓里植入外来身份 / 合成泄漏值，检查器必须判红（证明它不是空转）。
   ⑤ 基线一致性 —— `tools/gen_baseline.py --check`（比 pass/fail/skip + 用例级 cases + RC）；
      再在临时仓里篡改 skip 与 cases，两次都必须非 0，未篡改的对照必须为 0。
 
@@ -26,6 +31,7 @@
 退出码：0=全绿；1=任一 FAIL；2=项目数不足（保护「只跑一半」）。
 """
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -39,17 +45,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PY = sys.executable or "python3"
 SCRATCH = Path(os.environ.get("TMPDIR") or tempfile.gettempdir())
+# 按文件路径加载扫描器（不走 sys.path：不给自己加同名模块劫持面）。
+# 与扫描器共用同一套通用规则：规则只写一处，证据与门禁不会漂移。
+_spec = importlib.util.spec_from_file_location("_privacy_scan", ROOT / "tools" / "privacy_scan.py")
+privacy_scan = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(privacy_scan)
 
 IDENT = "ohtokaah-sys <ohtok@users.noreply.github.com>"
 ALLOWED_IDENTS = {IDENT, "GitHub <noreply@github.com>"}  # GitHub 合并提交的 committer，非隐私标识
 IDENT_NAME = IDENT.split(" <")[0]
 IDENT_MAIL = IDENT.split("<")[1].rstrip(">")
 
-# 禁词在源码里拆开拼：本文件自己也要过 privacy_scan，整串写进来会自己撞自己。
-HOME_TOKEN = "/home/" + "ohtok"
-HOST_TOKEN = "gem" + "12"
-NAME_TOKEN = "\u6768" + "\u65f8"   # 人名：拆码位书写，源码里不落原字（否则本文件会被自己的隐私扫描命中）
-FORBIDDEN = (HOME_TOKEN, HOST_TOKEN, NAME_TOKEN)
+# 隐私检查不再在本文件里写死任何真实姓名/主机名/家目录：本文件自己也要过 privacy_scan，
+# 而「拆码位拼串」只会把禁词搬进 .pyc（字符串常量会被常量折叠还原成原文）。现在一律复用
+# privacy_scan 的通用规则，具体名走外置 terms 清单（PRIVACY_TERMS，不进仓）。
+TERMS_ENV = privacy_scan.TERMS_ENV
 
 MIN_ITEMS = 18
 TARGETS = (
@@ -173,12 +183,42 @@ def evaluate_privacy(rc, out):
         return False, f"rc={rc} TOTAL={total} SCANNED={scanned} 首条={first[:120]}"
     if scanned == 0:
         return False, "SCANNED=0 —— 一个文件都没扫，TOTAL 0 不算干净（空集合退化）"
-    return True, f"rc=0 TOTAL=0 SCANNED={scanned}"
+    # 空转标记必须原样带出来：person_rule=off 说明人名维度根本没查。吞掉这个字段，
+    # 读证据的人就会把「通用维度 0 命中」误读成「全部都查过且干净」。
+    line = next((ln for ln in out.splitlines() if ln.startswith("SCANNED ")), "")
+    mark = " ".join(p for p in line.split()
+                    if p.startswith(("person_rule=", "human_names=", "tracked=")))
+    if "person_rule=" not in mark or "human_names=" not in mark:
+        return False, f"SCANNED 行缺 person_rule/human_names 标记（空转标记被吞）: {line[:120]}"
+    human = next((ln for ln in out.splitlines() if ln.startswith("PRIVACY-HUMAN-NAMES:")), "")
+    if "person_rule=off" in mark and "unverified" not in human:
+        return False, f"人名维度关着却没报 unverified（把没查说成干净）: {human[:120] or '缺该行'}"
+    if "person_rule=on" in mark and "PRIVACY-HUMAN-NAMES: checked" not in human:
+        return False, f"人名维度开着却没报 checked: {human[:120] or '缺该行'}"
+    return True, f"rc=0 TOTAL=0 SCANNED={scanned} {mark}"
+
+
+def worktree_dirty(root):
+    """工作树必须干净：脏树上扫出来的「0 命中」不代表任何可发布状态。"""
+    p, _ = run(["git", "status", "--porcelain"], root)
+    if p.returncode != 0:
+        return "非 git 仓（git status 失败），无法确认工作树干净"
+    lines = [ln for ln in p.stdout.splitlines() if ln.strip()]
+    if not lines:
+        return None
+    head = "；".join(lines[:3])
+    return (f"工作树不干净：{len(lines)} 条未提交改动（{head}"
+            f"{' …' if len(lines) > 3 else ''}）")
 
 
 def check_privacy():
-    p, sec = run([PY, "tools/privacy_scan.py"])
+    terms = (os.environ.get(TERMS_ENV) or "").strip() or None
+    cmd = [PY, "tools/privacy_scan.py"] + (["--terms", terms] if terms else [])
+    p, sec = run(cmd)
     ok, ev = evaluate_privacy(p.returncode, p.stdout)
+    dirty = worktree_dirty(ROOT)
+    if dirty:
+        ok, ev = False, f"{dirty} ⇒ 扫描结果不可作为发布判定 | {ev}"
     record("privacy-worktree", ok, ev, sec)
 
     # 空集合退化：临时目录里只放扫描器自己 ⇒ SCANNED=0，判定必须红
@@ -218,16 +258,35 @@ def evaluate_identity(rc, out):
     return False, f"{len(bad)}/{len(rows)} 行身份不符；非白名单身份：{top}"
 
 
+def person_rule():
+    """人名维度：私有清单走 PRIVACY_TERMS（不落仓），没给就明说 unverified。"""
+    terms = (os.environ.get(TERMS_ENV) or "").strip() or None
+    rx, n, err, _src = privacy_scan.resolve_person(terms)
+    return rx, n, err
+
+
 def evaluate_message(rc, out):
     if rc != 0:
         return False, f"git log 失败 rc={rc}"
     text = out or ""
     if not text.strip():
         return False, "0 条提交信息 —— 不可信"
-    hits = {t: text.count(t) for t in FORBIDDEN if text.count(t)}
+    rx, n_terms, err = person_rule()
+    if err:
+        return False, f"人名清单不可用：{err}"
+    hits = []
+    for ln in text.splitlines():
+        if ln.strip():
+            hits.extend(f"{cat}:{tok}" for cat, tok in privacy_scan.line_hits(ln, rx))
     if hits:
-        return False, f"提交信息命中禁词 {sum(hits.values())} 次（{len(hits)} 类）"
-    return True, f"{len(text.splitlines())} 行提交信息，禁词 0 命中"
+        return False, (f"提交信息命中 {len(hits)} 条隐私规则"
+                       f"（{', '.join(sorted(set(hits))[:3])}）")
+    n_lines = len(text.splitlines())
+    if rx is None:
+        return True, (f"{n_lines} 行提交信息：通用维度（路径/主机/IP/凭据）0 命中；"
+                      f"人名维度 unverified（公开版不内置姓名，需私有 terms）")
+    return True, (f"{n_lines} 行提交信息：通用维度 0 命中；"
+                  f"人名维度外部清单 {n_terms} 条 0 命中")
 
 
 def check_git():
@@ -245,7 +304,8 @@ def check_git():
     rc_m, out_m = git_log(dst, "%B")
     clean_ok = evaluate_identity(rc_a, out_a)[0] and evaluate_message(rc_m, out_m)[0]
     run(["git", "-c", "user.name=outsider", "-c", "user.email=outsider@example.com",
-         "commit", "--allow-empty", "-qm", f"fixture {HOME_TOKEN} {HOST_TOKEN}"], dst)
+         "commit", "--allow-empty", "-qm",
+         f"fixture {privacy_scan.PROBE_PATH} {privacy_scan.PROBE_HOST}"], dst)
     rc_b, out_b = git_log(dst, "%an <%ae>|%cn <%ce>")
     rc_n, out_n = git_log(dst, "%B")
     id_red = not evaluate_identity(rc_b, out_b)[0]
