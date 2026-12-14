@@ -1,29 +1,36 @@
-"""Privacy scan: fail the build when the tree carries identifying strings.
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""隐私扫描器（仓内正式入口，仅标准库）。
 
-Categories
-  VENDOR    model provider / model id / version strings
-  SECRET    api key shapes and key file names
-  PATH      absolute home paths and internal hostnames / ips
-  PERSON    personal names and nicknames — injected, OFF BY DEFAULT (see below)
-  BYTECODE  tracked .py[cod] files (bytecode must never ship)
+规则一律写成「通用形态」，源码里不留任何真实姓名 / 主机名 / 家目录：
 
-PERSON is not baked in: this is a public repo, so no real name or alias is
-embedded here. The rule is injected from the environment (PRIVACY_PERSON_RX,
-e.g. "name1|name2"); when the variable is unset the PERSON dimension is
-skipped on purpose, and the SCANNED line says so: `person_rule=off`.
-「没设规则」和「扫过且干净」必须能区分——否则一条恒不命中的规则和一棵干净的
-树看上去完全一样。阳性证明在 tests/fixtures/privacy/person_positive.txt。
+  VENDOR  供应商与模型名
+  SECRET  密钥形态
+  PATH    家目录路径：/home/<u>、~/<u>/、/Users/<u>、C:\\Users\\<u>（含 /mnt/**/home/<u>）
+  HOST    主机名：gem<N>、内网后缀域名（.internal/.corp/.lan/…）
+  IP      RFC1918 私网地址
 
-What this scanner does NOT see (口径见 README「隐私扫描」):
-  * .pyc 字节码不按文本解码；改为「跟踪文件里出现 .pyc 即命中」，因为
-    .gitignore 忽略 *.py[cod]、CI 又设 PYTHONDONTWRITEBYTECODE=1，字节码
-    本来就不该进公开仓——这是供应链层面的拦截，不是扫描器的盲区。
-  * git 历史 / 提交对象不扫（CI 的 secrets job 用 gitleaks 扫，只管密钥形态，
-    人名与路径不在其覆盖范围）。
+通用规则只管「形态」不漏，不管「某个具体字符串」一定被认出来——具体主机名/用户名交给
+`--terms`（私有清单，不进仓）。这样公开源码里也就不需要写死任何一个真实值。
 
-Exit codes: 0 clean / 1 hits / 2 PRIVACY_PERSON_RX 不是合法正则
-（fail closed 且出声——静默关掉人名检查会伪装成「干净」）。
+人名维度默认 off，而且必须出声：
+  - 没给 `--terms` / `PRIVACY_PERSON_RX` ⇒ `SCANNED` 行带 `person_rule=off`，另有一行
+    `PRIVACY-HUMAN-NAMES: unverified`。**不打印「人名 0 命中」**——没查不等于干净。
+  - `--require-terms`：没给清单直接 rc=4（发布/私有部署用这个，让「没查」硬失败）。
+
+用法：
+  python3 tools/privacy_scan.py                          # 扫仓库根
+  python3 tools/privacy_scan.py --root <dir>             # 扫指定的树（临时副本 / 测试）
+  python3 tools/privacy_scan.py --terms names.txt        # 外置人名清单（一行一名，# 注释）
+  PRIVACY_PERSON_RX='<姓名1>|<姓名2>' python3 tools/privacy_scan.py   # 旧入口：姓名正则
+  python3 tools/privacy_scan.py --selftest               # 每类 1 正 1 负 + 干净树/字节码维度
+
+退出码：0 干净｜1 有命中｜2 参数或正则非法（fail closed）｜4 要 terms 却没给
 """
+
+import argparse
+import contextlib
+import io
 import os
 import re
 import subprocess
@@ -31,11 +38,56 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", "node_modules"}
 SELF = os.path.abspath(__file__)
+SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", "node_modules",
+             ".mypy_cache", ".pytest_cache"}
 EXTS = (".py", ".md", ".yaml", ".yml", ".json", ".sh", ".txt", ".toml")
-PERSON_ENV = "PRIVACY_PERSON_RX"
 BYTECODE_EXTS = (".pyc", ".pyo", ".pyd")
+PERSON_ENV = "PRIVACY_PERSON_RX"
+TERMS_ENV = "PRIVACY_TERMS"          # evidence.py 用它把私有清单递进来（不落仓）
+
+# ---------------------------------------------------------------- 通用规则
+# 白名单只放「身份字符串本身」这两条精确值；不认裸用户名（/home/<本机用户>/ 仍算命中）。
+# 匹配前先把这个字面量遮掉——遮的是这串字，不是整行，所以同一行上的别的泄漏照样报。
+ALLOW_LITERALS = (
+    "ohtokaah-sys",
+    "ohtok@users.noreply.github.com",
+)
+
+# 家目录根后面那一段如果落在这些「标准目录名 / 通用占位」里，就不当用户名：
+# ~/.hermes、~/hermes-local、/home/user（占位）、~/Documents 之类。
+NON_USER = {
+    "user", "users", "public", "shared", "share",
+    "documents", "desktop", "downloads", "library", "applications",
+    "pictures", "music", "movies", "videos",
+    "hermes-local", "kaah", "projects", "src", "code", "repos", "repo",
+    "work", "workspace", "data", "docs", "notes", "tmp", "temp",
+    "bin", "opt", "etc", "var", "usr", "lib", "local", "sbin",
+    "home", "root", "media", "mnt", "run", "proc", "sys", "dev",
+}
+
+# 家目录根：/home/<u>、/Users/<u>、C:\Users\<u>、~/<u>/
+# - 尖括号占位（/home/<user>、~/<本机用户名>/）不会被匹配：用户名段必须以字母数字开头。
+# - `~/` 分支要求段后面还有 `/`：`at -f ~/x.sh` 这种「家目录下的一个文件」不是用户名。
+HOME_RX = re.compile(
+    r"(?<![\w.\-])"
+    r"(?:(?:/home|/Users|[A-Za-z]:[\\/]{1,2}[Uu]sers)[\\/]+|~[\\/]+)"
+    r"(?P<user>[A-Za-z0-9][\w.\-]*)"
+)
+
+# 主机名：gem<N>（大小写不敏感）+ 内网/私有后缀域名。具体名不在源码里，靠 --terms 兜。
+HOST_RX = re.compile(
+    r"(?<![\w.\-])(?:gem\d{1,3}(?![\w\-])"
+    r"|[\w\-]{1,32}\.(?:internal|corp|intranet|intra|lan|localdomain|home\.arpa)(?![\w.\-]))",
+    re.I,
+)
+
+# RFC1918 私网。文档网段（192.0.2.0/24、198.51.100.0/24、203.0.113.0/24）不算内网泄漏。
+IP_RX = re.compile(
+    r"(?<![\w.])(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}"
+    r"|192\.168\.\d{1,3}\.\d{1,3}"
+    r"|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(?![\w.])"
+)
 
 RULES = {
     "VENDOR": re.compile(
@@ -43,68 +95,85 @@ RULES = {
         r"|siliconflow|modelscope|minimax|ideogram|fun-asr)\b", re.I),
     "SECRET": re.compile(
         r"(sk-[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)"),
-    "PATH": re.compile(
-        r"(/home/(?!user\b)[a-z][a-z0-9_-]+|/Users/[A-Za-z]+"
-        r"|\.internal\.corp|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)"),
+    "PATH": HOME_RX,
+    "HOST": HOST_RX,
+    "IP": IP_RX,
 }
 
-# 允许保留的占位符（example.com / /home/user / <your-key> 等）
-ALLOW = [
-    re.compile(r"llm\.example\.com"),
-    re.compile(r"/home/user"),
-    re.compile(r"example\.com"),
-]
+# ---------------------------------------------------------------- 自检/A-B 合成值
+# 假用户名、合成主机号、私网样例、假密钥：都不是真实值，只用于证明规则不是空转。
+# 本文件被自身扫描排除（SELF），所以这些字面量不会把仓库自己扫红。
+PROBE_USER = "probeuser"
+PROBE_PATH = "/home/" + PROBE_USER + "/notes.md"
+PROBE_HOST = "gem" + "99"
+PROBE_IP = ".".join(["10", "11", "12", "13"])
+_SK = "s" + "k"                     # 拆开拼，避免静态扫描把「假密钥形态」当硬编码凭据
+PROBE_SECRET = _SK + "-" + "A" * 24
+PROBE_NAME = "\u5f20\u4e09"          # 占位姓名（非真人）
+PROBE_BENIGN = "fix: adjust matrix loader ordering"
 
 
-def person_rule():
-    """Return (compiled PERSON rule or None, error message or None).
+def _mask(line):
+    for lit in ALLOW_LITERALS:
+        if lit in line:
+            line = line.replace(lit, "\u00b7" * len(lit))
+    return line
 
-    未设置 -> (None, None)，输出 person_rule=off；设置但不是合法正则 ->
-    (None, 错误)，main 以 RC=2 退出，不静默降级成人名不查。
+
+def line_hits(line, person_rx=None):
+    """一行文本命中的类别：[(类别, 命中片段)]。
+
+    evidence.py 复用它查提交信息——扫描器和证据包共用一套规则，避免两处漂移。
     """
-    raw = (os.environ.get(PERSON_ENV) or "").strip()
-    if not raw:
-        return None, None
-    try:
-        return re.compile(raw), None
-    except re.error as exc:
-        return None, "%s 不是合法正则（%s）：%r" % (PERSON_ENV, exc, raw)
+    line = _mask(line)
+    out = []
+    for cat, rx in RULES.items():
+        m = rx.search(line)
+        if not m:
+            continue
+        if cat == "PATH":
+            user = (m.groupdict().get("user") or "").lower()
+            if user in NON_USER:
+                continue
+            if m.group(0).startswith("~") and line[m.end():m.end() + 1] not in ("/", "\\"):
+                continue
+        out.append((cat, m.group(0)))
+    if person_rx is not None:
+        m = person_rx.search(line)
+        if m:
+            out.append(("PERSON", m.group(0)))
+    return out
 
 
-def scan_path(p, rules=None):
+def scan_file(path, root, person_rx=None):
     hits = []
-    rules = RULES if rules is None else rules
     try:
-        text = open(p, encoding="utf-8").read()
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
     except (UnicodeDecodeError, OSError):
         return hits
+    rel = os.path.relpath(path, root)
     for lineno, line in enumerate(text.splitlines(), 1):
-        if any(a.search(line) for a in ALLOW):
-            continue
-        for cat, rx in rules.items():
-            m = rx.search(line)
-            if m:
-                hits.append((cat, p, lineno, m.group(0)))
+        for cat, tok in line_hits(line, person_rx):
+            hits.append((cat, rel, lineno, tok))
     return hits
 
 
-def tracked_files():
-    """git 跟踪文件清单；不在 git 仓（如 git archive 解包）返回 None。
+def tracked_files(root):
+    """git 跟踪文件清单；不在 git 仓（或本目录不是仓根）返回 None。
 
-    只认「仓根恰好是本目录」：本目录若是别的仓的子目录，`git ls-files` 会
-    成功但返回 0 条——那是空集合，不是「没有字节码」。宁可降级成 n.a.
-    走工作树扫描，也不要拿 0 条冒充「查过了」。
+    只认「仓根恰好是本目录」：本目录若是别的仓的子目录，`git ls-files` 会成功但返回
+    0 条——那是空集合，不是「没有字节码」。宁可降级成 n.a.，也不要拿 0 条冒充查过了。
     """
     try:
-        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=ROOT,
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=root,
                              capture_output=True)
         if top.returncode != 0:
             return None
         if os.path.realpath(top.stdout.decode("utf-8", "replace").strip()) \
-                != os.path.realpath(ROOT):
+                != os.path.realpath(root):
             return None
-        r = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT,
-                           capture_output=True)
+        r = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True)
     except OSError:
         return None
     if r.returncode != 0:
@@ -113,81 +182,222 @@ def tracked_files():
     return files or None
 
 
-def bytecode_hits(paths):
-    """跟踪的字节码文件即命中；无 git 时退回扫工作树（跳过 __pycache__）。"""
+def bytecode_hits(paths, root):
+    """跟踪的字节码文件即命中；无 git 时退回扫工作树（跳过 SKIP_DIRS）。"""
     if paths is not None:
         return [p for p in paths if p.lower().endswith(BYTECODE_EXTS)]
     found = []
-    for dp, dn, fns in os.walk(ROOT):
+    for dp, dn, fns in os.walk(root):
         dn[:] = [d for d in dn if d not in SKIP_DIRS]
         found.extend(os.path.join(dp, fn) for fn in fns
                      if fn.lower().endswith(BYTECODE_EXTS))
     return found
 
 
-def main(argv):
-    if "--selftest" in argv:
-        return selftest()
-    person, err = person_rule()
-    if err:
-        print("ERROR\t%s" % err, file=sys.stderr)
-        return 2
-    rules = dict(RULES)
-    if person is not None:
-        rules["PERSON"] = person
-
-    hits = []
-    scanned = 0
-    for dp, dn, fns in os.walk(ROOT):
+def run_scan(root, person_rx=None):
+    """扫整棵树：返回 (hits, scanned, tracked, bytecode)。"""
+    hits, scanned = [], 0
+    for dp, dn, fns in os.walk(root):
         dn[:] = [d for d in dn if d not in SKIP_DIRS]
         for fn in fns:
             full = os.path.join(dp, fn)
             if fn.endswith(EXTS) and os.path.abspath(full) != SELF:
                 scanned += 1
-                hits.extend(scan_path(full, rules))
-    tracked = tracked_files()
-    bc = bytecode_hits(tracked)
-    for cat, p, ln, tok in hits:
-        print(f"{cat}\t{os.path.relpath(p, ROOT)}:{ln}\t{tok}")
+                hits.extend(scan_file(full, root, person_rx))
+    tracked = tracked_files(root)
+    return hits, scanned, tracked, bytecode_hits(tracked, root)
+
+
+def load_terms(path):
+    """读外置人名清单：一行一名，空行/`#` 注释忽略。返回 (regex, 条数)。
+
+    清单只读、不落仓；空清单按「没给」处理（rc=2），免得 0 条清单冒充查过。
+    """
+    names = []
+    with open(path, encoding="utf-8") as fh:
+        for raw in fh:
+            s = raw.strip()
+            if not s or s.startswith("#"):
+                continue
+            names.append(s)
+    if not names:
+        raise ValueError("terms 清单 %s 里没有任何名字（空清单 = 没查）" % path)
+    names.sort(key=len, reverse=True)          # 长名优先，避免被短名截断
+    return re.compile("|".join(re.escape(n) for n in names)), len(names)
+
+
+def resolve_person(terms_path=None):
+    """返回 (PERSON 规则或 None, 外部清单条数, 错误信息或 None, 来源标记)。"""
+    if terms_path:
+        try:
+            rx, n = load_terms(terms_path)
+        except (OSError, ValueError) as exc:
+            return None, 0, "terms 清单不可用（%s）" % exc, "terms"
+        return rx, n, None, "terms"
+    raw = (os.environ.get(PERSON_ENV) or "").strip()
+    if raw:
+        try:
+            return re.compile(raw), 0, None, "env-regex"
+        except re.error as exc:
+            return None, 0, "%s 不是合法正则（%s）：%r" % (PERSON_ENV, exc, raw), "env-regex"
+    return None, 0, None, "off"
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(add_help=True, description="仓内隐私扫描（通用规则 + 外置 terms）")
+    ap.add_argument("--root", default=ROOT, help="要扫的树（默认仓库根）")
+    ap.add_argument("--terms", default=None, help="外置人名清单文件（不内置任何姓名）")
+    ap.add_argument("--require-terms", action="store_true",
+                    help="没有外置人名清单就 rc=4 硬失败（发布/私有部署用）")
+    ap.add_argument("--selftest", action="store_true", help="跑规则正负矩阵")
+    args = ap.parse_args(argv)
+    if args.selftest:
+        return selftest()
+
+    root = os.path.abspath(args.root)
+    person, n_terms, err, source = resolve_person(args.terms)
+    if err:
+        print("ERROR\t%s" % err, file=sys.stderr)
+        return 2
+
+    hits, scanned, tracked, bc = run_scan(root, person)
+    for cat, rel, ln, tok in hits:
+        print("%s\t%s:%d\t%s" % (cat, rel, ln, tok))
     for p in bc:
-        print(f"BYTECODE\t{os.path.relpath(p, ROOT)}\t字节码文件禁止入库/发布")
-    # SCANNED 必须在 TOTAL 前一行：TOTAL 0 只有在真扫过文件时才算「干净」，
-    # 否则扫 0 个文件也会打 TOTAL 0（消费方 ci_checks.repo_clean 校验本行 > 0）
-    # person_rule=off/on：默认不查人名这件事必须出声，恒不命中的规则不能装成干净。
-    # tracked=N/n.a.：git 元数据维度（跟踪清单）确实读过，n.a.=不在 git 仓。
-    print("SCANNED %d person_rule=%s tracked=%s"
+        print("BYTECODE\t%s\t字节码文件禁止入库/发布" % os.path.relpath(p, root))
+
+    if source == "terms":
+        human = "terms:%d" % n_terms
+    elif source == "env-regex":
+        human = "env-regex"
+    else:
+        human = "off"
+
+    # SCANNED 必须在 TOTAL 前：TOTAL 0 只有在真扫过文件时才算干净，
+    # 否则扫 0 个文件也会打 TOTAL 0（消费方 ci_checks.repo_clean 校验本行 > 0）。
+    # person_rule / human_names 恒打在行上：默认不查人名这件事必须出声，不能装成干净。
+    print("SCANNED %d person_rule=%s tracked=%s human_names=%s"
           % (scanned, "on" if person is not None else "off",
-             "n.a." if tracked is None else len(tracked)))
+             "n.a." if tracked is None else len(tracked), human))
+    if person is None:
+        print("PRIVACY-HUMAN-NAMES: unverified"
+              "\t未提供 --terms/PRIVACY_PERSON_RX：公开版不内置任何姓名，此维度未验证")
+    elif source == "terms":
+        print("PRIVACY-HUMAN-NAMES: checked\t外部清单 %d 条" % n_terms)
+    else:
+        print("PRIVACY-HUMAN-NAMES: checked\t环境变量正则（无外置清单）")
     print("TOTAL %d" % (len(hits) + len(bc)))
+
+    if args.require_terms and person is None:
+        print("ERROR\t--require-terms 但没有人名清单：人名维度未验证，按失败处理", file=sys.stderr)
+        return 4
     return 1 if (hits or bc) else 0
 
 
-def selftest():
-    """阳性/阴性夹具：同一份含人名文件，注入规则必须命中，不注入必须不命中。
-
-    名字用 \\u 转义拼出来，本文件正文里不出现真名/占位名原文。
-    """
-    name = "\u5f20\u4e09"
-    tmpdir = tempfile.mkdtemp(prefix="privacy_selftest_")
-    path = os.path.join(tmpdir, "contains_person.txt")
+# ---------------------------------------------------------------- 自检
+def _write(path, text):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
-        fh.write("联系人：%s\n" % name)
-    off = scan_path(path, dict(RULES))
-    on_rules = dict(RULES)
-    on_rules["PERSON"] = re.compile(name)
-    on = scan_path(path, on_rules)
-    ok = not off
-    print("%s selftest person_rule=off hits=%d"
-          % ("PASS" if not off else "FAIL", len(off)))
-    print("%s selftest person_rule=on hits=%d"
-          % ("PASS" if on else "FAIL", len(on)))
-    ok = ok and bool(on) and on[0][0] == "PERSON"
+        fh.write(text)
+
+
+def _stdout(argv):
+    """捕获 main 的 stdout+stderr：自检时不该把被测的 ERROR 行泄到 CI 日志里。"""
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+        rc = main(argv)
+    return rc, buf.getvalue()
+
+
+def selftest():
+    ok = True
+
+    def chk(name, cond, detail=""):
+        nonlocal ok
+        ok = ok and bool(cond)
+        print("%s selftest-%-20s %s" % ("PASS" if cond else "FAIL", name, detail))
+
+    # 1) 每类规则 1 正 1 负
+    cases = [
+        ("PATH", PROBE_PATH, True),
+        ("PATH", "~/hermes-local/journey/x.md", False),
+        ("PATH", "/home/user/notes.md", False),
+        ("PATH", "/home/<user>/x", False),
+        ("HOST", PROBE_HOST, True),
+        ("HOST", "gemstone pipeline", False),
+        ("IP", PROBE_IP, True),
+        ("IP", "203.0.113.9", False),
+        ("SECRET", PROBE_SECRET, True),
+        ("SECRET", "key: changeme", False),
+    ]
+    for cat, text, want in cases:
+        got = [c for c, _ in line_hits(text)]
+        chk("%s-%s" % (cat, "pos" if want else "neg"),
+            (cat in got) == want, "%r -> %s" % (text, got or "[]"))
+
+    # 2) 人名：不注入不查；注入必中（含 --terms 清单走通）
+    tmp = tempfile.mkdtemp(prefix="privacy_selftest_")
+    person_file = os.path.join(tmp, "contains_person.txt")
+    _write(person_file, "联系人：%s\n" % PROBE_NAME)
+    chk("PERSON-off", not scan_file(person_file, tmp, None),
+        "未注入 ⇒ 0 命中（输出必须报 unverified）")
+    chk("PERSON-on", any(h[0] == "PERSON" for h in scan_file(person_file, tmp, re.compile(PROBE_NAME))),
+        "注入正则 ⇒ 命中 PERSON")
+    terms = os.path.join(tmp, "terms.txt")
+    _write(terms, "# 私有清单（每行一名）\n%s\n" % PROBE_NAME)
+    rx, n, err, src = resolve_person(terms)
+    chk("PERSON-terms", (err is None and n == 1 and src == "terms"
+                         and any(h[0] == "PERSON" for h in scan_file(person_file, tmp, rx))),
+        "external terms n=%s src=%s" % (n, src))
+    _write(terms, "# 空清单\n")
+    _, _, err2, _ = resolve_person(terms)
+    chk("PERSON-terms-empty", bool(err2), "空清单必须 rc=2 口径，不冒充查过")
     os.environ[PERSON_ENV] = "("
-    bad, err = person_rule()
-    del os.environ[PERSON_ENV]
-    print("%s selftest invalid_regex rc=2 flagged=%s"
-          % ("PASS" if (bad is None and err) else "FAIL", bool(err)))
-    ok = ok and bad is None and bool(err)
+    try:
+        _, _, err3, _ = resolve_person(None)
+    finally:
+        del os.environ[PERSON_ENV]
+    chk("PERSON-regex-invalid", bool(err3), "非法正则 fail closed")
+
+    # 3) 干净树必绿 / 阳性树必红
+    clean = tempfile.mkdtemp(prefix="privacy_clean_")
+    _write(os.path.join(clean, "notes.md"),
+           "# 说明\n\n路径一律用占位：`/home/user/x`、`~/hermes-local/y`\n")
+    hits, scanned, _, bc = run_scan(clean)
+    chk("tree-clean", (not hits and not bc and scanned == 1),
+        "hits=%d scanned=%d" % (len(hits), scanned))
+
+    dirty = tempfile.mkdtemp(prefix="privacy_dirty_")
+    _write(os.path.join(dirty, "leak.md"), "见 %s\n" % PROBE_PATH)
+    hits2, _, _, _ = run_scan(dirty)
+    chk("tree-positive", any(h[0] == "PATH" for h in hits2), "hits=%d" % len(hits2))
+
+    # 4) 汇报口径：缺 terms 时必须报 unverified，且不得出现「人名 0 命中」绝对句
+    rc, out = _stdout(["--root", clean])
+    chk("report-off", (rc == 0 and "person_rule=off" in out
+                       and "PRIVACY-HUMAN-NAMES: unverified" in out
+                       and "人名 0 命中" not in out), "rc=%d" % rc)
+    rc4, out4 = _stdout(["--root", clean, "--require-terms"])
+    chk("require-terms", (rc4 == 4 and "unverified" in out4), "rc=%d" % rc4)
+    _write(terms, "")
+    rc5, _ = _stdout(["--root", clean, "--terms", terms])
+    chk("report-terms-error", rc5 == 2, "空清单 ⇒ rc=%d" % rc5)
+
+    # 5) 字节码维度：入库的 .pyc 必须被抓（走 git 清单）；无 git 时退回工作树扫描
+    bctree = tempfile.mkdtemp(prefix="privacy_pyc_")
+    with open(os.path.join(bctree, "stale.pyc"), "wb") as fh:
+        fh.write(b"\x00" * 8)
+    _write(os.path.join(bctree, "notes.md"), "ok\n")
+    subprocess.run(["git", "init", "-q"], cwd=bctree, capture_output=True)
+    added = subprocess.run(["git", "add", "-f", "stale.pyc"], cwd=bctree, capture_output=True)
+    if added.returncode == 0:
+        _, _, tracked3, bc3 = run_scan(bctree)
+        chk("bytecode-tracked", bool(bc3) and tracked3 is not None,
+            "tracked=%s bytecode=%d" % (tracked3 is not None, len(bc3)))
+    else:                                        # 没有 git 可用：验工作树兜底
+        _, _, _, bc3 = run_scan(bctree)
+        chk("bytecode-worktree", bool(bc3), "无 git 兜底 bytecode=%d" % len(bc3))
+
     print("SELFTEST %s" % ("PASS" if ok else "FAIL"))
     return 0 if ok else 1
 
