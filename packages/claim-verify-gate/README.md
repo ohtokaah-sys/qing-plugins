@@ -12,7 +12,7 @@
 - `__init__.py:42-44`：`_scan()` 为 `None` ⇒ `_transform_llm_output` 直接 `return None` ⇒ 回复原样放行。
 - `__init__.py:46-55`：拼 `[⚠️ 机械门禁]` 警告的分支仍在源码里，但上面第 44 行先返回了，**永远执行不到**。
 - `__init__.py:58-60`：`register()` 仍把 `_transform_llm_output` 挂到 `transform_llm_output` 钩子上——钩子在跑，只是恒不改回复。
-- `tools/golden/claim-verify-gate/baseline.json`：3 个用例的判定快照**全为 `null`**——黄金矩阵锁定的就是「恒 None」。
+- `tools/golden/claim-verify-gate/baseline.json`：判定快照**全为 `null`**（用例数以 `run_matrix.py` 末行 `OK N cases` 为准，不手抄）——黄金矩阵锁定的就是「恒 None」。
 
 结论：早期版本文档写「无对应 grep/ls 验证块时注入 [⚠️ 未验证地面] 警告」——与实现不符，注入分支永远走不到。
 本文件按实现改写。`__init__.py:1-5` 的顶部 docstring 仍是旧表述（「注入 [⚠️ 未验证地面] 警告」），属包内代码，
@@ -36,12 +36,12 @@
 ## 测试与它的局限
 
 ```bash
-python3 packages/claim-verify-gate/tests/test_smoke.py   # 冒烟 2 例（只断言「不炸」）
-python3 tests/golden/run_matrix.py claim-verify-gate     # 黄金矩阵 3 例（OK 3 cases, 0 diff）
+python3 packages/claim-verify-gate/tests/test_smoke.py   # 冒烟（条数以末行 pass=/rc= 为准；只断言「不炸」）
+python3 tests/golden/run_matrix.py claim-verify-gate     # 黄金矩阵（例数以末行 OK N cases 为准）
 ```
 
 冒烟两例分别断言空文本 / 短文本 `_scan()` 不抛异常且返回 `list|None`——在桩状态下恒 PASS，**不能证明判据正确**；
-黄金矩阵 3 例锁的是 `null` 快照，改回「注入警告」会立刻红，这是它的唯一作用：防止有人悄悄复活旧判据。
+黄金矩阵锁的是 `null` 快照（例数以末行为准），改回「注入警告」会立刻红，这是它的唯一作用：防止有人悄悄复活旧判据。
 
 ## 迁移
 

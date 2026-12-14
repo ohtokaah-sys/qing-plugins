@@ -25,14 +25,14 @@
 ## 测试
 
 ```bash
-python3 packages/destructive-gate/tests/test_smoke.py   # 冒烟 2 例（pass=2）
-python3 tests/golden/run_matrix.py destructive-gate     # 黄金矩阵 35 例（意图矩阵快照，OK 35 cases）
-make conformance                                        # 与 l0-safety-guard 的统一决策矩阵 10 例（9 过 1 xfail）
-make test                                               # 全仓：契约 9/9 + 9 包冒烟 18/18
+python3 packages/destructive-gate/tests/test_smoke.py   # 冒烟（本包两套用例文件；条数以 tools/run_pkg_tests.py 末行 pass=/of 为准）
+python3 tests/golden/run_matrix.py destructive-gate     # 黄金矩阵（意图矩阵快照；例数以末行 OK N cases 为准）
+make conformance                                        # 与 l0-safety-guard 的统一决策矩阵（条数/通过数以其末行 SUMMARY conformance … 为准）
+make test                                               # 全仓：契约 + 包冒烟（各段条数以末行 SUMMARY … of N 为准）
 ```
 
-原先那套 legacy 意图矩阵（35 例）已并入 `tools/golden/destructive-gate/cases/` 逐例快照对比；
-改判定逻辑后先跑 golden，红了就是语义变了。计数为 2026-12-13 实测。
+原先那套 legacy 意图矩阵已并入 `tools/golden/destructive-gate/cases/` 逐例快照对比；
+改判定逻辑后先跑 golden，红了就是语义变了。例数以 `run_matrix.py` 末行为准。
 
 ## 迁移
 

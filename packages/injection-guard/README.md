@@ -41,12 +41,12 @@
 ## 测试
 
 ```bash
-python3 packages/injection-guard/tests/test_smoke.py   # 冒烟 2 例（pass=2）
-python3 tests/golden/run_matrix.py injection-guard     # 黄金矩阵 3 例（判定快照，OK 3 cases）
-make test                                              # 全仓：契约 9/9 + 9 包冒烟 18/18
+python3 packages/injection-guard/tests/test_smoke.py   # 冒烟（条数以末行 pass=/rc= 为准）
+python3 tests/golden/run_matrix.py injection-guard     # 黄金矩阵（例数以末行 OK N cases 为准）
+make test                                              # 全仓：契约 + 包冒烟（各段条数以末行 SUMMARY … of N 为准）
 ```
 
-冒烟覆盖装载与主判据正反例，黄金矩阵锁判定输出（改坏必须红）；完整拦截语义仍需在真实网关跑影子期观察误报率。以上计数为 2026-12-13 实测。
+冒烟覆盖装载与主判据正反例，黄金矩阵锁判定输出（改坏必须红）；完整拦截语义仍需在真实网关跑影子期观察误报率。条数/例数以命令末行为准，不在文档手抄。
 
 ## 迁移
 
