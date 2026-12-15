@@ -1,0 +1,7 @@
+{"name":"有批次号与日期，但没有任何来源清单与校验结果",
+ "required_sources":[],
+ "latest_published_batch":"2026-12-14",
+ "batch":{"id":"B-20261214-09","date":"2026-12-14"},
+ "sources":[],
+ "checks":{},
+ "expected":"UNKNOWN"}

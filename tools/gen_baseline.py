@@ -100,7 +100,7 @@ def _cell(value, fmt: str) -> str:
     return fmt.format(*value) if value else "—（缺 SUMMARY 行）"
 
 
-# 外部观测登记：只登记「已定位不了的差异」。2026-12-13 起为空——原先登记的 DSH 口径差异
+# 外部观测登记：只登记「已定位不了的差异」。2026-12-13 起为空——原先登记的主控会话口径差异
 # （legacy N5/N5b 判 block）已定位（归因判据脚本不在仓库里 + 干净环境 fail-closed）并改成
 # 用例级 SKIP 计入 SUMMARY，处置见本文「历史差异（已关闭）」与 KNOWN_LIMITS KL-11。
 EXTERNAL_OBSERVATIONS: list[dict] = []

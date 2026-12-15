@@ -123,12 +123,8 @@ def _mask(line):
     return line
 
 
-def line_hits(line, person_rx=None):
-    """一行文本命中的类别：[(类别, 命中片段)]。
-
-    evidence.py 复用它查提交信息——扫描器和证据包共用一套规则，避免两处漂移。
-    """
-    line = _mask(line)
+def _rule_hits(line):
+    """单行按 RULES 逐条判，返回 [(类别, 命中片段)]。"""
     out = []
     for cat, rx in RULES.items():
         m = rx.search(line)
@@ -141,6 +137,43 @@ def line_hits(line, person_rx=None):
             if m.group(0).startswith("~") and line[m.end():m.end() + 1] not in ("/", "\\"):
                 continue
         out.append((cat, m.group(0)))
+    return out
+
+
+QUOTED_RX = re.compile(r"""(?:"([^"\\\n]*)"|'([^'\\\n]*)')""")
+
+
+def concat_joins(line):
+    """拆串还原：把 `"/home/" + "ohtok"` 这类字面量拼接拼回整体，供规则再判一次。
+
+    只做**静态**还原（源码/文本里看得见的引号字面量）；运行时拼出来的串（env、读文件、
+    格式化占位）本函数不覆盖，evidence.py 会在结论里明说这条盲区，不冒充 0 命中。
+    """
+    if "+" not in line:
+        return []
+    parts = [m.group(1) if m.group(1) is not None else m.group(2)
+             for m in QUOTED_RX.finditer(line)]
+    if len(parts) < 2:
+        return []
+    joins = ["".join(parts)]
+    joins.extend(parts[i] + parts[i + 1] for i in range(len(parts) - 1))
+    return joins
+
+
+def line_hits(line, person_rx=None):
+    """一行文本命中的类别：[(类别, 命中片段)]。
+
+    evidence.py 复用它查提交信息——扫描器和证据包共用一套规则，避免两处漂移。
+    直接判不中时，再对「拆串还原」出来的候选串判一次（命中片段前缀「拆串还原：」）。
+    """
+    line = _mask(line)
+    out = _rule_hits(line)
+    if not out:
+        for joined in concat_joins(line):
+            got = _rule_hits(joined)
+            if got:
+                out.extend((cat, "拆串还原：" + tok) for cat, tok in got)
+                break
     if person_rx is not None:
         m = person_rx.search(line)
         if m:
@@ -413,6 +446,13 @@ def selftest():
     _write(os.path.join(dirty, "leak.md"), "见 %s\n" % PROBE_PATH)
     hits2, _, _, _ = run_scan(dirty)
     chk("tree-positive", any(h[0] == "PATH" for h in hits2), "hits=%d" % len(hits2))
+
+    # 3b) 扩展名覆盖锁：.log 必须进扫描面（把 EXTS 里的 .log 删掉，本项立刻红）
+    logtree = tempfile.mkdtemp(prefix="privacy_log_")
+    _write(os.path.join(logtree, "run.log"), "2026-11-14 启动 %s\n" % PROBE_PATH)
+    hits_log, scanned_log, _, _ = run_scan(logtree)
+    chk("log-extension", any(h[0] == "PATH" for h in hits_log) and scanned_log == 1,
+        "命中=%d 扫描=%d" % (len(hits_log), scanned_log))
 
     # 4) 汇报口径：缺 terms 时必须报 unverified，且不得出现「人名 0 命中」绝对句
     rc, out = _stdout(["--root", clean])

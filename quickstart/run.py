@@ -46,6 +46,14 @@ def judge(case):
                 "校验失败项",
                 "不得发布；修数据后重跑校验")
 
+    # 有批次号/日期，却没有来源清单或校验结果 ⇒ 证据不足，判 UNKNOWN。
+    # 这条拦的就是「什么证据都没有，却因为没东西可挑错而判 PASS」。
+    if not sources or not checks:
+        return ("UNKNOWN",
+                f"批次 {batch.get('id')}（{batch['date']}）缺证据：来源清单 {len(sources)} 条、校验结果 {len(checks)} 项",
+                "来源清单与校验结果至少各要一份，否则无法证明数据真的更新过",
+                "向采集端索要来源清单与校验结果；缺证据不许判 PASS")
+
     return ("PASS",
             f"批次 {batch.get('id')}（{batch['date']}）来源齐 {len(required)}/{len(required)}、校验通过 {len(checks)}/{len(checks)}",
             "无",
@@ -60,11 +68,13 @@ def main(path):
     print(f"缺口：{gap}")
     print(f"下一步：{nxt}")
     expected = case.get("expected")
-    if expected:
-        ok = verdict == expected
-        print(f"期望：{expected} → {'一致' if ok else '不一致'}")
-        return 0 if ok else 1
-    return 0
+    if not expected:
+        # 没有 expected 就是没有判据；「没人挑得出错」不等于「对了」。
+        print("期望：（无）→ 缺 expected 字段：该用例没有判据，不能算通过")
+        return 1
+    ok = verdict == expected
+    print(f"期望：{expected} → {'一致' if ok else '不一致'}")
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

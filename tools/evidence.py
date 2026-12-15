@@ -286,17 +286,20 @@ def evaluate_message(rc, out):
     if err:
         return False, f"人名清单不可用：{err}"
     hits = []
+    n_joins = 0
     for ln in text.splitlines():
         if ln.strip():
+            n_joins += len(privacy_scan.concat_joins(ln))
             hits.extend(f"{cat}:{tok}" for cat, tok in privacy_scan.line_hits(ln, rx))
     if hits:
         return False, (f"提交信息命中 {len(hits)} 条隐私规则"
                        f"（{', '.join(sorted(set(hits))[:3])}）")
     n_lines = len(text.splitlines())
+    tail = (f"（已跑拆串还原 {n_joins} 组；运行时拼接不在本项覆盖范围）")
     if rx is None:
-        return True, (f"{n_lines} 行提交信息：通用维度（路径/主机/IP/凭据）0 命中；"
+        return True, (f"{n_lines} 行提交信息：通用维度（路径/主机/IP/凭据）0 命中{tail}；"
                       f"人名维度 unverified（公开版不内置姓名，需私有 terms）")
-    return True, (f"{n_lines} 行提交信息：通用维度 0 命中；"
+    return True, (f"{n_lines} 行提交信息：通用维度 0 命中{tail}；"
                   f"人名维度外部清单 {n_terms} 条 0 命中")
 
 
@@ -325,6 +328,18 @@ def check_git():
            f"植入前={'绿' if clean_ok else '红(对照无效)'} 植入后={'红(对)' if id_red else '绿(纸门!)'}")
     record("git-meta-degenerate-message", clean_ok and msg_red,
            f"植入前={'绿' if clean_ok else '红(对照无效)'} 植入后={'红(对)' if msg_red else '绿(纸门!)'}")
+
+    # 拆串形态：提交信息把本机路径拆成两段字面量相加（家目录段 + 用户段）。
+    # 逐行正则判不中，必须靠「拆串还原」；这条红不了就说明还原逻辑被绕开了。
+    dst2 = temp_tree(with_git=True)
+    half = len(privacy_scan.PROBE_PATH) // 2
+    concat_msg = '"%s" + "%s"' % (privacy_scan.PROBE_PATH[:half], privacy_scan.PROBE_PATH[half:])
+    run(["git", "-c", "user.name=outsider", "-c", "user.email=outsider@example.com",
+         "commit", "--allow-empty", "-qm", f"fixture {concat_msg}"], dst2)
+    rc_c, out_c = git_log(dst2, "%B")
+    concat_red = not evaluate_message(rc_c, out_c)[0]
+    record("git-meta-degenerate-concat", concat_red,
+           f"拆串提交信息={'红(对)' if concat_red else '绿(纸门!还原失效)'}")
 
 
 # ---------------------------------------------------------------- ⑤ 基线

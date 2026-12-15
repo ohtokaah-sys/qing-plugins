@@ -269,8 +269,9 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 
 - **现象**：脱敏只作用于**工作树**。早期提交的 blob 仍挂在对象库里，`git log --all --objects` 能直接取到，任何克隆者都能用
   `git log -p` / `git cat-file` 翻出来。本轮**不动历史**（重写历史是不可逆操作，见下）。
-- **实测（2026-12-15，命令见文末）**：
-  - `git rev-list --all --objects | wc -l` ⇒ `1990`（当前可达对象数；历史只增不减）
+- **实测（2026-12-15；数字随提交增长，本文只钉一个可永久复跑的基准）**：
+  - `git rev-list --all --objects | wc -l` ⇒ `2019`（本机**全部引用**可达对象；本仓每新增一次提交约 +3~4，验收时现读，别沿用本行）
+  - `git rev-list --objects 6a23fb0 | wc -l` ⇒ `2009`（**钉在基线提交上，可永久复跑**——`--all` 会把 `iter6/*` 等旁支一起算进来，所以两个数字差 10）
   - `git grep -l "/home/" af11852` ⇒ 13 个文件仍含真家目录段（`af11852` = 2026-12-12 引入本文件那一版；路径脱敏到 `ce6b48d` 才补上）
   - `git rev-parse af11852:KNOWN_LIMITS.md` ⇒ `2bc8114…`，对该 blob 跑 `grep -c "/home/"` ⇒ `1`——历史里确有可回读的私有路径
   - `git log --all --oneline -S "<某生产主机名>" | wc -l` ⇒ `10`（该串在历史里出现过、又被后续提交删掉；删掉不等于旧 blob 里没有）
@@ -278,4 +279,8 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
   隐私扫描都不命中（`grep -rn "/home/"` 在 HEAD 只剩 `/home/user`、`/home/<user>` 这类占位）。
 - **处置**：留档披露，不改历史。是否重写历史（改写全部 commit）后强推、并通知已有克隆，由维护者单独决定——重写会改掉所有 commit sha，
   与已发布的 tag/引用冲突，且对已克隆方不可逆，必须单独授权后执行。历史里的作者身份已是化名（`ohtokaah-sys`），只有邮箱 local-part 含用户名。
+- **别名披露（历史提交信息，不随仓改写）**：历史 commit message 里含内部别名「小D」4 处、「DSH」4 处（共 8 处，分布在 8 个提交；
+  工作树已中性化，提交信息**不**改写——改写提交信息等于重写历史，代价同上）。命令现读：
+  `git log --all --format=%B | grep -c 小D` ⇒ `4`，`git log --all --format=%B | grep -c DSH` ⇒ `4`。
+  披露口径：这两个词是内部协作链的代号，不含人名/公司/IP；能查到的地方只有 `git log`，工作树与发布包里都不出现。
 - **复跑**：上面四条命令逐条跑即可；主机名的具体串不写进本文件（写出来等于二次泄露），由维护者从本机台账取。

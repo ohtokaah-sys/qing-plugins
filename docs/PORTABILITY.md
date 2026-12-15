@@ -1,52 +1,90 @@
 # 可移植性自证（clone 下来就能跑）
 
-> 目的：让**另一个 agent 或另一台机器**在拿到这些仓之后，能用一条命令判断「它是不是只在我这台机器上能跑」。
-> 本文所有数字都来自 2026-12-15 00:14 的实测（命令见文末），不是估算。
+> 目的：让**另一个 agent 或另一台机器**拿到这些仓之后，能用一条命令判断「它是不是只在我这台机器上能跑」。
+>
+> 本版起，文内所有数字都由 `scripts/portability_check.sh` **现读打印**——你粘命令得到的回显，就是下面表格的来源。表与实测漂移时，`--verify-doc` 会直接红（见 §3），不靠人记。
 
-## 1. 结论（五仓）
+## 0. 上一版为什么是假绿（先看这个）
 
-| 仓 | 可执行物里有本机路径/主机名 | 干净环境 `make ci` |
-|---|---:|---|
-| `qing-plugins` | 0 处 | **RC=0** |
-| `hermes-progressive-disclosure`（pd） | 0 处 | **RC=0** |
-| `hermes-capability-forest` | 0 处 | **RC=0** |
-| `hermes-qing` | 0 处 | **RC=0** |
-| `ohtokaah-sys`（profile） | 0 处 | 不适用（README 仓，无 `Makefile:ci`） |
+上一版第 23 行那条命令，照抄跑出来是这样：
 
-- 「本机路径/主机名」口径：`grep -rn '/home/<user>\|主机名 模式' --include=*.py --include=*.sh --include=Makefile --include=*.yml`，排除 `.git/`。
-- 「干净环境」口径：`cp -a` 到 `/tmp`，再 `env HOME=/tmp/emptyhome PATH=/usr/bin:/bin make ci`。
-
-## 2. 自己复跑（复制即用）
-
-```bash
-# ① 静态：可执行物里不许有本机绝对路径 / 用户名 / 主机名
-grep -rn '/home/[a-z]\+/\|主机名正则' --include=*.py --include=*.sh --include=Makefile --include=*.yml . \
-  | grep -v '\.git/' ; echo "RC=$?（RC=1 表示 0 命中，是期望结果）"
-
-# ② 动态：换一个空 HOME 再跑一遍本仓的 ci
-rm -rf /tmp/portcheck && cp -a . /tmp/portcheck && cd /tmp/portcheck
-env HOME=/tmp/emptyhome PATH=/usr/bin:/bin make ci ; echo "RC=$?"
+```
+$ grep -rn '/home/[a-z]\+/\|主机名正则' --include=*.py --include=*.sh --include=Makefile --include=*.yml . | grep -v '\.git/'
+（共 23 行命中）
 ```
 
-② 的判据是 **RC=0**；若你的机器缺 `git`/`make`/`python3`，会先红在依赖检查上——那也是对的信号（本仓不静默降级）。
+命中全是 `/home/user/` 这类**占位**路径，以及 `tools/privacy_scan.py` 里那条规则自己的字面量「主机名正则」。而上一版表里写的是「0 处 / RC=0」。
 
-## 3. 已知的「非本机依赖」与处理方式
+根因两条：
+
+1. 命令是手写的正则，与仓内真正的口径（`tools/privacy_scan.py`：认占位白名单、认 vendor/密钥/主机名/IP 分类）不是一回事 —— **口径不一致，照抄即假绿**。
+2. `grep ... | grep -v ...` 的 `RC` 取的是管道最后一个 `grep` 的退出码，恒为 0，`echo RC=$?` 什么也没证明。
+
+修法：命令不再由人写。静态口径**直接复用** `tools/privacy_scan.py`（不另写正则），动态口径固定为「`cp -a` 到临时目录 + 空 `HOME` + 最小 `PATH` 跑 `make ci`」，两者收进一个脚本，表格由脚本打印。
+
+## 1. 怎么跑（一条命令）
+
+```bash
+bash scripts/portability_check.sh
+```
+
+脚本现读输出（本机 2026-12-15 实测，下面这段是原样粘贴，未手改）：
+
+```
+<!-- portability:matrix -->
+| 仓 | 路径/主机名/IP/密钥命中 | 干净环境 ci_rc | 结论 |
+|---|---:|---|---|
+| `qing-plugins` | 0 | 0 | PASS |
+| `hermes-progressive-disclosure` | 0 | 0 | PASS |
+| `hermes-capability-forest` | 0 | 0 | PASS |
+| `ohtokaah-sys` | 0 | n.a. | PASS |
+| `hermes-qing` | 未测量 | 未测量 | 未测量 |
+<!-- /portability:matrix -->
+SUMMARY portability rows=5 pass=4 fail=0 skip=1 口径=privacy_scan 规则 + 空 HOME make ci
+```
+
+表格的读法：
+
+- 「路径/主机名/IP/密钥命中」= `PATH`、`HOST`、`IP`、`KEY` 四类命中之和，必须为 **0**。
+- 「干净环境 ci_rc」= 空 `HOME`、`PATH=/usr/bin:/bin` 下 `make ci` 的退出码，必须为 **0**；仓里没有 `Makefile:ci` 目标的记 `n.a.`（不是绿也不是红，靠 §4 的依赖表兜住）。
+- 「未测量」 ≠ PASS：同级目录没有那个仓的 clone 时，脚本不替它背书，也不沿用旧数字。
+
+同级仓的行是可选的：`bash scripts/portability_check.sh ../some-clone` 会把参数里的仓也测一遍（按 `git remote` 认仓名，不看目录叫什么）。只测本仓时表里就只有一行。
+
+## 2. 两条口径在脚本里长什么样
+
+| 口径 | 实现 | 判据 |
+|---|---|---|
+| ① 静态 | `python3 tools/privacy_scan.py --root <仓>`，只做分类聚合，不另写正则 | `PATH`/`HOST`/`IP`/`KEY` 命中数 = 0 |
+| ② 动态 | `cp -a <仓>/. <临时目录>`，再 `env HOME=<临时目录>/emptyhome PATH=/usr/bin:/bin make ci` | `RC=0`（无 `ci` 目标 → `n.a.`） |
+
+② 的红是有意义的红：换掉 `HOME` 与 `PATH`，本机私有环境（venv、用户级配置、`~/.local/bin`）就进不去；缺 `git`/`make`/`python3` 会先红在依赖检查上——那也是对的信号，本仓不静默降级。
+
+## 3. 防手抄漂移：`--verify-doc`
+
+```bash
+bash scripts/portability_check.sh --verify-doc
+```
+
+它把本文 `portability:matrix` 标记块里的表逐行与实测比一遍：按仓名在同级目录找 clone（`PORTABILITY_CLONES="仓名=/路径,..."` 可显式指定），任何一行数字不符 → `RC=1`；找不到 clone 的行打印 `SKIP`，**不计绿**。
+
+## 4. 已知的「非本机依赖」与处理方式
 
 | 依赖 | 谁需要 | 缺了会怎样 | 怎么补 |
 |---|---|---|---|
 | `git` | 基线/元数据检查 | 显式报缺并 `RC!=0` | 装 git |
 | `make` | 所有 `ci` 目标 | 直接不可用 | 装 make |
 | `python3 ≥3.10` | 全部 | 语法/标准库差异 | 升级 python |
-| 质量自检工具（vendor 进各仓 tools/ 目录） | `pd` / `forest` / `hq`（本仓不持有） | **已改为仓内 vendored**，不依赖外部路径 | 无需动作；各仓副本旁另有来源声明 |
+| 质量自检工具（vendor 进各仓 `tools/` 目录） | `pd` / `forest` / `hq`（本仓不持有） | **已改为仓内 vendored**，不依赖外部路径 | 无需动作；各仓副本旁另有来源声明 |
 | 跨仓锚点（`anchors`） | `forest` / `hq` | 单独 clone 时显式 `SKIP`（**不计 PASS**） | 想核就同级 clone `qing-plugins` |
 
-## 4. 两个坑（我们踩过，别人会再踩）
+## 5. 两个坑（我们踩过，别人会再踩）
 
 1. **`SKIP` 不是 `PASS`**：早期版本把跳过的检查也计入通过数（`pass=3` 与 `pass=4` 之争就是这么来的）。现在每个检查项只产生 `PASS / FAIL / SKIP` 之一，`SKIP` 不进 `pass=`。
 2. **生成器的时间戳会让 `git diff` 非空**：跑质量基线生成器后，只有 `recorded_at` 一行会变，其余数字必须稳定；若你看到别的数字变了，说明基线与实测脱钩了。
 
-## 5. 复跑记录（可审计）
+## 6. 口径边界（不越界打分）
 
-- 时间：2026-12-15 00:14 CST
-- 执行者：DSH 主控会话（非产出方自述）
-- 原始输出：`/tmp/xq/port_matrix.out`（每仓一行 `ci_rc=<n>`）、`/tmp/xq/pm_<仓>.log`
+- **vendor 名（供应商/模型名）属发布口径，不是可移植性**。脚本把它单列在明细里、不计入命中数：所以 `hermes-capability-forest` 的明细会看到 `vendor=2`（它的能力文档正常提厂商名），而可移植性命中仍是 0。发布口径由各仓自己的 `privacy_scan` 门禁负责，本脚本不改判。
+- **同级仓的行只是本机样本**，不构成对他仓的验收；他仓的可移植性由他仓自己的 `make ci` 说。
+- 本脚本不跑 `git history` 维度（历史 blob 里的旧路径见 `KNOWN_LIMITS.md` KL-15），只看**当前工作树**。

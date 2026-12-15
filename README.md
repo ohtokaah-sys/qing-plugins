@@ -49,6 +49,9 @@
 
 ## 包索引
 
+> **制品的形态**：仓里的是 facade + 子模块形态，线上跑的是历史单文件形态，两者**不是同一个制品**，等价性未证。
+> 行数/md5/sha256 与可复核清单见 [docs/PLUGIN_ARTIFACT_SHAPES.md](docs/PLUGIN_ARTIFACT_SHAPES.md)。
+
 | 包 | hook | 类型 | 检查什么 | 出处 |
 |:--|:--|:--|:--|:--|
 | `l0-safety-guard` | pre_llm / pre_tool / post_tool | 拦截 | 唯一生产主机约束、禁止写外挂盘、文件名安全、备份目录只读、MEDIA 发送前校验 | 事故复盘 + 4 条 Iron Law |
@@ -107,6 +110,14 @@ cp qing-plugins/config.env.example ~/.hermes/.env.plugins   # 填自己的端点
 ```
 
 **注意**：脱敏版不能开箱跑通。插件需要你自己的模型端点；未配置时，涉及模型的检查会退化（部分插件会明确告警，部分直接跳过该维度）。
+
+**先看这套门禁是不是真的（约 5 分钟）**：[quickstart/](quickstart/) 有 5 个最小用例（`STALE` / `BLOCK` / `PASS` / `UNKNOWN` / 有批次号但没有任何证据），一条命令跑完：
+
+```bash
+bash quickstart/check.sh      # 或 make adopt：拷进空目录跑一遍，再故意退化一次（退化必须红）
+```
+
+判绿要三份独立对齐：用例的 `expected` 字段、[quickstart/golden.tsv](quickstart/golden.tsv) 里的基线结论、`run.py` 打印的 `结论：X`。任何一份对不上、或某个用例根本没有 `expected`，都直接非 0——「挑不出错」不等于「对了」。另外还会跑一次负向对照：把某个用例的 `expected` 故意改错，`run.py` 必须拒绝；这一步红了说明 `run.py` 自己的期望比对已经被架空。
 
 **本仓不作为 Python 包分发**：`pip install .` 只会装入元数据（`qing_plugins-*.dist-info`），不会产生任何可导入模块——`import qing_plugins` 不存在，`pyproject.toml` 仅用于声明元数据。安装方式只有一个：把 `packages/<pkg>/` 整个目录拷进 `~/.hermes/plugins/`（如上面的 `cp -r`）。
 

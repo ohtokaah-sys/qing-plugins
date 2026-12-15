@@ -36,7 +36,8 @@
 <纯函数名或脚本路径>（不依赖框架，可单测）
 
 ## 输出
-`PASS / FAIL / UNKNOWN` 三态；**UNKNOWN 不许并入 PASS**
+`PASS / FAIL / UNKNOWN` 三态；**UNKNOWN 不许并入 PASS**。
+> 三态是**语义骨架**，不是字符串契约：落地实现可以把 FAIL 再拆细（本仓 `quickstart/run.py` 就拆成 `BLOCK`＝判据明确否、`STALE`＝数据过期），但**不许缺 UNKNOWN**。逐项映射见 §二.1。
 
 ## 判定记录
 <表名或日志路径>；字段：`gate / verdict / reason / 对象摘要 / 规则版本 / 时间`
@@ -57,6 +58,16 @@
 
 ## 二、本仓示例（`destructive-gate` 的 CM-01，照实填）
 
+### 二.1 三态骨架 → 落地值（本仓两处实现的对应关系）
+
+| 语义骨架 | `quickstart/run.py` 落地值 | CM-01 运行期（本插件） |
+|---|---|---|
+| PASS（判据放行） | `PASS` | 放行 |
+| FAIL（判据明确否） | `BLOCK`（缺必需来源 / 校验未通过）、`STALE`（批次过期） | 拒绝（要求一次性确认码） |
+| UNKNOWN（判不了） | `UNKNOWN`（缺批次信息、或批次有编号但缺来源清单/校验结果） | **缺这一态**：规则自身异常时是「出声 + 本次放行」（fail-open），已登记，见 `docs/AUDIT_RESPONSE_LEDGER.md` 与 `KNOWN_LIMITS.md` |
+
+判据口径以 `quickstart/run.py` 的 `judge()` 为准，可一条命令复跑（`bash quickstart/check.sh`）。
+
 | 项 | 内容 |
 |---|---|
 | 规则 | 工具调用文本命中破坏性模式表 ⇒ 在**执行前**拒绝，并要求一次性确认码 |
@@ -68,13 +79,16 @@
 | G4 代价对称 | 误拦可加白名单/确认码放行；漏放不可逆 ⇒ 取 fail-closed |
 | G5 非语义 | 是：正则/AST，不经模型 |
 | 载波层 | 运行期（pre-tool） |
-| 输出 | 拒绝/放行；判定记录进 `~/.hermes/state/risk_overrides.log` 类日志 |
-| 回放标定 | 判据纯函数可单测：`tests/legacy_*.py` 7 个脚本 + `scripts` 侧 13 个夹具（本仓外的运维夹具） |
+| 输出 | 拒绝 / 放行两态（落地值：拒绝=FAIL，放行=PASS）；**无 UNKNOWN 态**，规则自身异常时「出声 + 放行」（fail-open，已登记，见 `docs/AUDIT_RESPONSE_LEDGER.md` 第 29/41/49 条）；判定记录进运行期日志（位置由插件配置决定，不在本仓） |
+| 回放标定 | 判据纯函数可单测：`legacy/destructive-gate/` 下 7 个 `legacy_*.py` 脚本（本仓内的历史回归夹具）。复跑与回显：<br>`$ ls legacy/destructive-gate/legacy_*.py \| wc -l` → `7`<br>`$ for f in legacy/destructive-gate/legacy_*.py; do python3 "$f" >/dev/null 2>&1; echo "$(basename $f) RC=$?"; done` → 7 行全部 `RC=0`（含 `legacy/destructive-gate/legacy_v7_intent_matrix.py` 输出 `TOTAL 35/35 pass`）；<br>`$ bash quickstart/check.sh` → `SUMMARY pass=5 fail=0 total=5` + `PROBE 期望比对有效` |
+
+> 上表「回放标定」里每个数字都带命令；命令贴进终端就能重出同一结果（工作树未改的前提下）。
+> 注意：这些历史夹具在 `legacy/destructive-gate/` 目录下，**不在** `tests/` 目录里；早期版本把路径写成 tests/ 下面的 legacy_*.py，那个路径在本仓不存在（`ls` 为空），已改。
 
 > 这个示例本身就是证据：**每一项都能指到代码或夹具，没有一项写「已评估」**。
 
 ## 三、怎么用（给别人）
-1. 复制模板到你自己仓 `docs/gates/<ID>.md`；
+1. 复制模板到你自己仓的 `docs/` 下（建议文件名 `gates-<ID>.md`）；
 2. 填不满的格子，**先把门禁降级**为「注记/提示」，别硬上（G1–G5 不全过就不是硬门禁）；
 3. 把「回放标定」那栏填成**真实数字**；没有数字就先跑 observe，别进 enforce；
 4. 一页纸旁边必须有**一条可跑命令**（`bash <你的检查>`），否则它只是文档。
