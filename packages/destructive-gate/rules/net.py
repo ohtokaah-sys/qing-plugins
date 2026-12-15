@@ -79,7 +79,6 @@ import secrets
 import json
 import subprocess
 import contextlib
-import fcntl
 from pathlib import Path
 from datetime import datetime
 from typing import Any, Optional

@@ -1,6 +1,5 @@
 """随机码 override（发码/验码/落盘/内存镜像；自 __init__.py 按符号名无损搬移）。"""
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
@@ -9,6 +8,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from .._platform_lock import try_lock_fd, unlock_fd
 from ..rules.patterns import (
     OVERRIDE_CODE_LEN,
     OVERRIDE_LOG,
@@ -90,12 +90,11 @@ def _override_store_lock():
     got = False
     try:
         while time.time() < deadline:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # 抢锁走薄模块（Linux=flock / Windows=msvcrt）；抢不到是「别人占着」的正常信号，重试到 deadline。
+            if try_lock_fd(fd):
                 got = True
                 break
-            except OSError:
-                time.sleep(0.05)
+            time.sleep(0.05)
         if not got:
             logger.warning("destructive-gate: 确认码库锁 %.0fs 未取到 ⇒ 无锁继续",
                            _OVERRIDE_LOCK_TIMEOUT)
@@ -103,7 +102,7 @@ def _override_store_lock():
     finally:
         if got:
             with contextlib.suppress(OSError):
-                fcntl.flock(fd, fcntl.LOCK_UN)
+                unlock_fd(fd)
         os.close(fd)
 
 

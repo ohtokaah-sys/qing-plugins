@@ -7,13 +7,13 @@
 """
 
 import atexit
-import fcntl
 import json
 import os
 import re
 import time
 import time as _time
 
+from .._platform_lock import lock_fd, unlock_fd
 from ..paths.rules import _norm_path, _path_within, logger
 
 
@@ -147,10 +147,11 @@ def _record_memory_access(color: str, reason: str, session_id: str, extra: dict 
         if extra:
             rec.update(extra)
         with open(MEMORY_LOG, "a") as f:
-            fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+            # 加锁走薄模块（Linux=flock / Windows=msvcrt），平台差异只在 _platform_lock.py 里。
+            lock_fd(f.fileno())
             json.dump(rec, f, ensure_ascii=False)
             f.write("\n")
-            fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+            unlock_fd(f.fileno())
     except Exception as _e:
     # reason: flock 解锁失败时 fd 随 with 关闭自动释放：显式解锁失败不等于锁泄漏（改为写降级留痕，不再静默）
         try:

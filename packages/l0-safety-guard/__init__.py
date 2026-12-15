@@ -25,7 +25,6 @@ import sys
 import time
 import ast
 import datetime
-import fcntl
 import atexit
 import subprocess as _sp
 import threading

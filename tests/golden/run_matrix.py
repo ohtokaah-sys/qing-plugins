@@ -55,6 +55,43 @@ def _load_loader():
 # ④HERMES_*/DG_*/DESTRUCTIVE_GATE_* 部署指针清零后按夹具需要重设，根域指针指到沙箱空目录。
 
 
+def _link_hermes_into_home(home, sandbox_home):
+    """把 <沙箱>/home/.hermes 指到 <沙箱>/hermes_home，让 HOME 展开与 HERMES_HOME 指向同一处。
+
+    Linux/macOS：符号链接，零拷贝且与真机目录结构一致（行为不变）。
+    Windows：普通用户默认没有 SeCreateSymbolicLinkPrivilege，os.symlink 直接抛
+    OSError(1314, 客户端没有所需的特权)（刘勇 2026-12-15 Win11 + py3.13 实跑），
+    所以退两档——① junction（cmd /c mklink /J，不需要提升权限，仍是同一处目录，S* 用例
+    依赖「~/.hermes 与 HERMES_HOME 同一处」的语义得以保留）；② junction 也建不起来才用
+    目录副本（copytree）并把语义降级**出声**：副本模式下两处不再共享文件，谁靠这条不变量的
+    用例会在跑批里自己红，而不是静默变成另一套判据。
+    """
+    link = os.path.join(sandbox_home, ".hermes")
+    try:
+        os.symlink(home, link)
+        return "symlink"
+    except (OSError, NotImplementedError):
+        pass  # reason: 无符号链接权限（Windows 1314）；下面按平台退 junction / 副本，都是显式分支
+    if os.name == "nt":
+        import subprocess
+
+        try:
+            r = subprocess.run(["cmd", "/c", "mklink", "/J", link, home],
+                               capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            r = None  # reason: 拿不到 cmd 或超时；继续走副本兜底，不在这里中断跑批
+        if r is not None and r.returncode == 0 and os.path.isdir(link):
+            return "junction"
+        print("WARN Windows junction 建不起来，退目录副本（~/.hermes 与 HERMES_HOME 不再共享文件）："
+              f"{(r.stderr or r.stdout or '').strip()[:200] if r else 'no cmd'}", file=sys.stderr)
+    import shutil
+
+    shutil.copytree(home, link)
+    print(f"WARN 沙箱 .hermes 用目录副本而非链接（平台={os.name}）：两处不再共享同一份文件，"
+          "依赖该不变量的用例会自己红", file=sys.stderr)
+    return "copy"
+
+
 def _sandbox_base():
     """沙箱父目录：优先 /var/tmp（Linux/macOS 均有、不随 TMPDIR 漂），显式排除 /tmp。
 
@@ -98,7 +135,7 @@ def prepare_sandbox():
     os.makedirs(sandbox_home, exist_ok=True)
     os.makedirs(sandbox_tmp, exist_ok=True)
     os.environ["HOME"] = sandbox_home
-    os.symlink(home, os.path.join(sandbox_home, ".hermes"))  # ~/.hermes 与 HERMES_HOME 同一处，两条路径族都落在沙箱
+    _link_hermes_into_home(home, sandbox_home)  # ~/.hermes 与 HERMES_HOME 同一处，两条路径族都落在沙箱
     # ③固定 TMPDIR：插件内部 tempfile 落沙箱，不落 runner 的 /tmp
     for key in ("TMPDIR", "TMP", "TEMP"):
         os.environ[key] = sandbox_tmp
