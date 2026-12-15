@@ -143,6 +143,33 @@ def adapter_error_contract(dg, l0, cmd):
     return problems, seen
 
 
+def field_contract_negative(dg):
+    """G4 夹具：注入一条缺 `evidence.command` 的 verdict，字段契约必须报红。
+
+    为什么单列一个函数：`_field_problems` 的「有 command 入参 ⇒ evidence.command 必填」
+    若被前置 `False and` / 删除，10 条真实用例照样全绿（它们的 evidence 本来就有
+    command），等于这条规则没有锁。这里构造反例 + 正对照，任何一边不对都进问题列表。
+
+    变异验收：把该规则前置 `False and` → 本函数返回 1 条问题 → main RC=2。
+    """
+    problems = []
+    cmd = "echo conformance-negative-fixture"
+    v = dg.evaluate("terminal", {"command": cmd})
+    ev = getattr(v, "evidence", None)
+    if not isinstance(ev, dict) or "command" not in ev:
+        # 连正样本都不带 command ⇒ 规则已失效，直接红（不许静默跳过）
+        problems.append("NEG evidence.command: 正样本 verdict 不带 evidence.command，反例无法构造")
+        return problems
+    bad = v._replace(evidence={k: val for k, val in ev.items() if k != "command"})
+    got = _field_problems(bad, cmd)
+    if not got:
+        problems.append("NEG evidence.command: 缺 command 的 verdict 未被字段契约拦下（规则被短路/删除）")
+    ctrl = _field_problems(v, cmd)
+    if ctrl:
+        problems.append("NEG evidence.command 正对照误报：%s" % ctrl)
+    return problems
+
+
 def main():
     load("destructive_gate", PKGS / "destructive-gate")
     load("l0_safety_guard", PKGS / "l0-safety-guard")
@@ -200,6 +227,10 @@ def main():
     err_problems, err_seen = adapter_error_contract(dg, l0, "python3 tools/gen_probe.py --limit 120")
     print(f"CONTRACT ADAPTER-ERROR branches={len(err_seen)}/2 problems={len(err_problems)}")
     fails.extend(err_problems)
+    # G4 夹具：字段契约反例（缺 evidence.command 必须红；正对照不得误报）
+    neg_problems = field_contract_negative(dg)
+    print(f"CONTRACT FIELD-NEG evidence.command problems={len(neg_problems)}")
+    fails.extend(neg_problems)
     for f in fails:
         print("FAIL", f)
     return 2 if fails else 0
