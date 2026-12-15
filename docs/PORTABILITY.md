@@ -80,7 +80,7 @@ bash scripts/portability_check.sh --verify-doc
 ## 5. 两个坑（我们踩过，别人会再踩）
 
 1. **`SKIP` 不是 `PASS`**：早期版本把跳过的检查也计入通过数（`pass=3` 与 `pass=4` 之争就是这么来的）。现在每个检查项只产生 `PASS / FAIL / SKIP` 之一，`SKIP` 不进 `pass=`。
-2. **生成器写进被提交文件的东西，按生成器分开说**：本仓 `tools/gen_baseline.py` 重跑后，只允许 `生成时间` 与 `生成时 HEAD` 两行变化（`docs/TEST_BASELINE.md` 表头已去掉耗时列——本机速度不是仓库事实，`--check` 会点名拒绝加回）；别仓的 `gen_quality_baseline.py` 只允许 `recorded_at` 一行变化。看到别的数字变了，说明基线与实测脱钩了，不是「重跑的正常噪声」。
+2. **生成器写进被提交文件的东西，按生成器分开说**：本仓 `tools/gen_baseline.py` 重跑后，只允许 `生成时间` 与 `生成时 HEAD` 两行变化（`docs/TEST_BASELINE.md` 表头已去掉耗时列——本机速度不是仓库事实，`--check` 会点名拒绝加回）；别仓的质量基线生成器（不在本仓，名字即各仓自己的 gen_quality_baseline，故此处不写成路径）只允许 recorded_at 一行变化。看到别的数字变了，说明基线与实测脱钩了，不是「重跑的正常噪声」。
 
 ## 6. 口径边界（不越界判定）
 
