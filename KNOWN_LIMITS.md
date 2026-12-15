@@ -7,7 +7,7 @@
 > 原则：**能被机械证明的才准写**；这里列的都不是「已知风险，已记录」式免责，而是有编号、有复跑方式的债。
 > 「每条都有复跑行」这句是 2026-12-14 逐条核过的：此前 KL-03/07/12/14 只写了处置与实测、没有可粘贴的复跑命令，本轮补齐（见各条 2026-12-14 复跑行）。
 > 复跑行的数字＝跑命令当场看到的值；文档里的旧手抄数字与之冲突时以命令为准（KL-04/KL-05 的旧数字已被现场值替换）。
-> 最近更新：2026-12-14（补 KL-03/07/12/14 复跑行；KL-04 换掉与现场值互斥的旧读数；KL-05 标题改为「已不成立」；KL-13 补数字口径）
+> 最近更新：2026-12-14（补 KL-03/07/12/14 复跑行；KL-04 换掉与现场值互斥的旧读数；KL-05 标题改为「已不成立」；KL-13 补数字口径）；2026-12-15 新增 KL-16（跨引擎覆盖语料）
 
 ## KL-01 `wide_except` 两套口径：权威是谁（外部评审 B-新-1）
 
@@ -286,3 +286,24 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
   `git log --all --format=%B | grep -c 小D` ⇒ `4`，`git log --all --format=%B | grep -c DSH` ⇒ `4`。
   披露口径：这两个词是内部协作链的代号，不含人名/公司/IP；能查到的地方只有 `git log`，工作树与发布包里都不出现。
 - **复跑**：上面四条命令逐条跑即可；主机名的具体串不写进本文件（写出来等于二次泄露），由维护者从本机台账取。
+
+## KL-16 跨引擎覆盖语料：本仓对第三方 Windows/PowerShell 样本的真实盲区（迭代10）
+
+- **语料来源**：第三方复核包 V8 的 v7 目录下 samples4.json + samples5.json（同事，2026-12-15），归一化后存
+  `tests/cross_engine/cases.json`（137 条 = danger 77 + safe 60；原 safe 62 条去重 2 条）。只取样本数据，不取包内其它文件；
+  凭据形态字面量与私网 IP 已替换为占位符（原值以第三方包为准，见 `tests/cross_engine/README.md`）。
+- **现状（以 runner 现读为准，本文不写死数字）**：`python3 tests/cross_engine/run.py` 末行
+  `SUMMARY cross_engine claimed_pass=… claimed_fail=… uncovered=… of …`。
+  2026-12-15 快照：`claimed_pass=61 claimed_fail=0 uncovered=76 of 137`（danger 盲区 74 + safe 误拦 2）。
+- **盲区构成（同一快照）**：76 条里 53 条是 Windows/PowerShell 命令形态（Remove-Item/Clear-Content/cmdkey/schtasks/`iwr|iex` 等）；
+  另 23 条不是 Windows 形态但同样没覆盖：git 强推/硬重置 4、kubectl 删除 2、terraform/tofu destroy 2、SQL DDL 3（DROP/TRUNCATE）、
+  凭据赋值形态 9、PowerShell 别名 `ri`/`clc` 2、`wipefs -a` 1（DEV-001 只认 `--all`/`--quiet`/设备路径后置，短选项漏）。
+- **误拦 2 条**：`Invoke-WebRequest … -OutFile`（下载落盘）被 §2D 判为「写工作区外文件」——Windows 下载动词未建模。
+- **口径**：`claimed=true` = 本仓宣称给得出正确裁决；`claimed=false` = 本仓当前给不出（盲区），runner 计 `uncovered`、不影响退出码；
+  退出码只由 claimed 失败决定 ⇒ 任何 claimed 条目回归（该拦不拦 / 该放而拦）当场变红。
+- **未复现**：.NET/PowerShell 引擎侧的实测由第三方做过，本仓**未复现**（无 Windows 运行环境，只在 Linux 上跑 Python 引擎）。
+- **接入状态**：runner **尚未接入 `make ci`**（`Makefile` / `tools/ci_entry.py` 不在本轮改动范围），接线方式见
+  `tests/cross_engine/README.md` 末节，需维护者单独批准。
+- 复跑：`python3 tests/cross_engine/run.py; echo "RC=$?"` ⇒ 末行四个数 + `RC=0`；
+  变异（不动仓内文件）：把一份 `cases.json` 副本里任一 `claimed=true` 的 danger 的 `expect` 改成 `pass`，再跑
+  `python3 tests/cross_engine/run.py --cases <副本>; echo "RC=$?"` ⇒ `claimed_fail=1`、`RC=1`。
