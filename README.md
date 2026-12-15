@@ -13,25 +13,15 @@
 
 ## 测试分层
 
-- `make ci` 是本仓**唯一权威门禁**＝`tools/ci_checks.py` 的全部检查项 + 独立隐私扫描 + `tools/gen_baseline.py --check` 基线复算 +
-  退化夹具 + adopt 冒烟。真身是纯 Python 单入口 `tools/ci_entry.py`：`make ci` 只是糖，没装 make 的机器直接跑它
-  （`--json` / `--only` 见 `docs/PORTABILITY.md` §7）。
-  契约（三仓统一）：`--json` 的 `status` 只有小写 `pass|fail|skip`，集合外的值（含大写 `PASS`）⇒ stderr 报「非法 status」
-  且进程非 0；`--only` 未选的步骤记 `skip`、JSON 带 `"partial": true`、`rc` 只由 `fail` 决定（全 skip 也是 0）。
-  入口本身纯标准库；链上**唯一需要 bash** 的是第 5 步 `scripts/adopt_smoke.py`（它调 `quickstart/check.sh`），
-  缺 bash 时该步记 fail 并明说，不静默跳过 —— Windows 走 Git-Bash / WSL。
-  检查项**条数以运行末行 `SUMMARY pass=… fail=… skip=… of N checks` 为准**，不在文档里手抄；`MIN_CHECKS` 只是下限：
-  语法 / 结构 / hook / 隐私扫描 + 扫描器活性 / 声明完整性 / 仓内卫生 / 宽 except 纪律 / 声明一致性 /
-  `golden` / `conformance` / 降级留痕 / 异常策略 / KL-01 反证（逐项名单看运行输出）；绿＝全部绿
-  （外部 `quality_selfcheck` 的 `wide_except` 是更严的外部视角，口径差异见 `KNOWN_LIMITS.md` KL-01）。
-  `ci_checks.py` 本身零第三方依赖（只用标准库）；`make test` 走规则文件路径的用例需要 **PyYAML**（`packages/l0-safety-guard` 解析 YAML 规则），
-  缺它时这些用例显式 SKIP 并计入 `SUMMARY cases … skip=`（条数以回显为准，见 `KNOWN_LIMITS.md` KL-13），CI 的 `full` job 显式安装。
-  **CI 是四个 job**（`.github/workflows/ci.yml`；job 名单以 `grep -nE '^  [a-z]+:' .github/workflows/ci.yml` 的回显为准）：
-  `portable`（py3.10/3.11/3.12 跑 `tools/ci_checks.py` + `make quality` 规模/复杂度基线）、`full`（py3.11 装 PyYAML 跑 `make ci`，
-  其中含退化态夹具）、`evidence`（py3.12 装 PyYAML + `fetch-depth: 0` 全历史，跑 `make evidence` 证据链）、`secrets`（gitleaks 密钥扫描）。任一 job 红都算 CI 红。
-- `make test`（三条命令：`tools/run_tests.py` + `tests/pkg/test_package_contracts.py` + `tools/run_pkg_tests.py`）：`legacy/` 回归脚本 + 逐包契约 + 包冒烟（包数与分母以各段末行 `of N` 为准）。具体数字不写在这里，
-  跑下方「复跑命令」看 SUMMARY 末行——文档里的 pass 数总会过期，以命令输出为准。
-- 声明一致性（`tools/check_declaration_consistency.py`）：**只有 FAIL 判红，WARN 不阻断**；口径、当前条数来源与退化输入实测见 `KNOWN_LIMITS.md` 的 KL-14。
+- `make ci` 是**唯一权威门禁**：`tools/ci_entry.py` 串成五步链（`ci_checks` 检查项 → 隐私扫描 → 基线复算 →
+  退化夹具 → adopt 冒烟）。`make ci` 只是糖，没装 make 的机器直接跑 `python3 tools/ci_entry.py`
+  （`--json` / `--only` 契约见 [`docs/PORTABILITY.md`](docs/PORTABILITY.md) §7）。
+- `make test` 是回归层**四段**（legacy 回归 / 9 包契约 / 包冒烟 / 隐私规则自检），段间不短路。
+- 声明一致性（`tools/check_declaration_consistency.py`）：**只有 FAIL 判红，WARN 不阻断**，口径见 `KNOWN_LIMITS.md` KL-14。
+- **计数口径 / SKIP 语义 / 退出码 / 四套测试为什么不能相加 —— 全部集中在 [`docs/METRICS.md`](docs/METRICS.md)**。
+  一句话版本：条数以运行末行 `SUMMARY … of N` 为准，SKIP 不计 PASS，只认 RC=0。
+- CI 是四个 job（`portable` / `full` / `evidence` / `secrets`），job 名单以
+  `grep -nE '^  [a-z]+:' .github/workflows/ci.yml` 的回显为准；缺 PyYAML 时相关用例按用例级 SKIP 计入 `SUMMARY cases`（KL-13）。
 
 ## 一句话
 
@@ -98,16 +88,10 @@ flowchart LR
 | `python3 tools/run_golden_all.py` | `SUMMARY golden packages=9 ran=9 skip_env=0 cases=77 fail=0` |
 | `python3 -S tools/run_golden_all.py`（无 PyYAML） | 同上 |
 
-**两处「用例数」不是同一个数**：上面的 `cases=77` 是 9 包 golden 矩阵（`tools/run_golden_all.py`，每包逐条）；
-`docs/TEST_BASELINE.md` 里的 `cases pass=31 fail=0 skip=3 of 34` 是 legacy 脚本回归（`tools/run_tests.py`）的用例级计数
-（该文件表格正下方那句 `68` 是同一条清单在本机 HOME 与空白 HOME 各跑一次的合计，34×2），
-三处清单不同，不互相折算，也不要求相等。
-
-**14/14 这个数只属于第一步**：`make ci` 是五步（`tools/ci_checks.py` → `tools/privacy_scan.py` → `tools/gen_baseline.py --check` →
-`tests/ci/test_ci_checks_degenerate.py` → `scripts/adopt_smoke.py`，由 `tools/ci_entry.py` 串成一条命令），
-中间四步各有自己的结论行（隐私扫描 1 条 pass、基线两口径逐列比对、退化态必须红、外部最短路径冒烟），不并进 14 这个数；
-两口径的完整数字表见 `docs/TEST_BASELINE.md`，
-无 PyYAML 时的 SKIP 与影响见 `KNOWN_LIMITS.md` KL-13。装入方式见下。
+**这三处不是同一个数**：`of 14 checks` 是 `ci_checks` 的检查项，`of 18 checks` 是五步链合并后的条数（观测值，非算式），
+`cases=77` 是 9 包 golden 矩阵。四套计数（legacy 34 例 / 包契约 9 / 包冒烟 35 函数 / golden 77 例）**覆盖同一批 9 包，禁止相加**；
+粒度与分母、逐条复跑命令、为什么不能相加，全部见 [`docs/METRICS.md`](docs/METRICS.md) §4。
+无 PyYAML 时的 SKIP 与影响见 `KNOWN_LIMITS.md` KL-13。
 
 ## 快速开始
 
@@ -144,22 +128,19 @@ bash quickstart/check.sh      # 或 make adopt：拷进空目录跑一遍，再�
 ## 测试
 
 ```bash
-make ci            # 权威门禁：ci_checks 全部检查项（条数看末行 `of N checks`）+ 隐私扫描 + 基线两口径 + 退化夹具 + adopt 冒烟
+make ci            # 权威门禁：ci_checks 全部检查项 + 隐私扫描 + 基线两口径 + 退化夹具 + adopt 冒烟（条数看末行 `of N checks`）
 python3 tools/ci_entry.py   # 同一条链的纯 Python 入口（没装 make 时用它；--json / --only / --list 见 docs/PORTABILITY.md §7）
-make test          # 回归层：三个入口（tools/run_tests.py legacy 回归 + tests/pkg 包契约 + tools/run_pkg_tests.py 包冒烟），任一非零即失败；一个脚本都没找到也算失败
+make test          # 回归层四段：legacy 回归 + 9 包契约 + 包冒烟 + 隐私规则自检，任一非零即失败
 ```
 
-`make test` 的真实行为（此前文档写成「逐个跑 `packages/*/tests/*.py`」，与代码不符，已更正）：
-`Makefile` 的 `test` 目标依次跑三条：`tools/run_tests.py` 递归执行 `legacy/*/*.py` 回归脚本，`tests/pkg/test_package_contracts.py` 跑逐包契约（分母看末行 `of N`），`tools/run_pkg_tests.py` 跑包冒烟（同理）；
-**三段各自独立执行**——第一段红不会让后两段静默跳过（此前走 make 的逐行 fail-fast），末尾打一行 `SUMMARY make-test segments=3 rc1_legacy=… rc2_contracts=… rc3_pkg_tests=…` 说明三段各跑了什么，并按汇总 RC 退出；
+`make test` 的真实行为：`Makefile` 的 `test` 目标转发 `tools/ci_test_segments.py`，**四段各自独立执行**
+（第一段红不阻断其余段），末尾一行 `SUMMARY make-test segments=4 rc1_legacy=… rc4_privacy=…` 说明各段跑了什么，并按汇总 RC 退出。
 测试形态是脚本 + fixture + 期望输出，不需要 mock 框架；涉及模型的用例在未配置环境变量时跳过。
 
-测试基线的数字**不手写**：由 `make baseline`（`tools/gen_baseline.py`）在本机 HOME 与空白 HOME 两个口径下
-各跑一次 `make test`，把 pass/fail/skip、包级契约、包冒烟、`make test` RC、当时 HEAD sha 和失败原文行
-一起写进 [docs/TEST_BASELINE.md](docs/TEST_BASELINE.md)。README 只链接该文件；`make ci` 会跑
-`tools/gen_baseline.py --check` 重算并逐列比对**两行各自的 pass/fail/skip、包级契约与包冒烟的 `of`、用例级 cases、`make test` RC**，
-不符就红（禁手改）；**任何一列缺失（旧格式/手删列/SUMMARY 行没抓到）一律按漂移处理**——曾经只比 pass/fail，
-留下过「把失败改 SKIP 保绿」的通道（skip=0→skip=99 照样绿），现已堵死。耗时只写进文件作信息，不参与比对。
+测试基线的数字**不手写**：`make baseline`（`tools/gen_baseline.py`）在本机 HOME 与空白 HOME 两个口径下各跑一次
+`tools/ci_entry.py --only test`，写入 [docs/TEST_BASELINE.md](docs/TEST_BASELINE.md)；`make ci` 用 `gen_baseline.py --check`
+重算并逐列比对，不符就红（禁手改）。比对哪些列、缺列为何按漂移处理、耗时为何不参与比对 —— 见
+[`docs/METRICS.md`](docs/METRICS.md) §0。
 
 ## 一条命令看全部证据：`make evidence`
 
@@ -200,7 +181,8 @@ python3 tools/evidence.py --json   # 末行是机器可读 JSON（items + summar
   `HOME="…/sp ace_xxx"` 时该脚本 rc=1、多数用例失败（通过数看 `FAIL-DETAIL` 与 `SUMMARY cases`，不在文档里手抄）；`mktemp -d` 不产空格，故常规隔离口径全部通过。
 - **KL-11（已定位并关闭）**：`legacy_xcopy_backup_20261122.py` 的 `N5 同目录 .bak.s2d-<ts>→放行` 与
   `N5b 同目录 .bak(mtime)→放行` 的「放行」依赖宿主机 `[内部] $HERMES_HOME/scripts/s2d_gate.py` 的归因判据（不在本仓）；
-  该脚本不在时门禁 fail-closed，外部环境只能 block。现在判据脚本缺失时这两条**显式 SKIP**（`SKIP-DETAIL` + `SUMMARY cases skip=N`），
+  该脚本不在时门禁 fail-closed，外部环境只能 block。现在这两条**显式 SKIP**（`SKIP-DETAIL` + `SUMMARY cases skip=N`，
+  判定语义见 [`docs/METRICS.md`](docs/METRICS.md) §2），
   判据本身不变（没有把 block 改成 pass）。细节见 `KNOWN_LIMITS.md` KL-11。
 - 外挂盘夹具根：原来写死 `/dev/shm`，容器/精简环境没有该 tmpfs 时 `makedirs` 抛异常（早期外部复核报的
   `xcopy rc=1 0.2s` 是这一形态，而旧 runner 只留末行、把 `CLEANUP …` 当成了失败原因）。现为
@@ -209,9 +191,9 @@ python3 tools/evidence.py --json   # 末行是机器可读 JSON（items + summar
 - **复现不一致的处理**：以最差口径对外声明；你那侧跑出 `fail=1` 时，把 `FAIL-DETAIL` 首行连同
   `echo $HOME; echo $TMPDIR; env | grep -E 'HERMES|DG_'` 一起贴出来即可定位。
 
-sha 与历史口径：基线文件里由命令写入「生成时 HEAD sha + 工作树是否干净」，README 不再手抄 sha 或数字。
-历史上出现过两次假基线（一次写的是分支提交的 sha、一次写「两口径均 RC=0」），根因都是手写数字；
-现在由 `make baseline` 生成、`make ci` 里的 `gen_baseline.py --check` 复算比对，改数字必须重新生成。
+sha 与历史口径：基线文件里的 sha / 工作树状态**由命令写入**，README 与其它文档一律不手抄 sha 或数字；
+两次假基线（一次写的是分支提交的 sha、一次写「两口径均 RC=0」）根因都是手写数字，现由 `make baseline` 生成、
+`make ci` 里的 `gen_baseline.py --check` 复算比对，改数字必须重新生成（原则见 [`docs/METRICS.md`](docs/METRICS.md) §0）。
 
 ## 隐私扫描
 
