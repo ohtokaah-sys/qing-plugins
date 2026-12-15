@@ -341,6 +341,24 @@ def _host_tail_checks():
     return [(name, bool(HOST_RX.search(text)) == want) for name, text, want in HOST_TAIL_CASES]
 
 
+
+def _selftest_bytecode(chk):
+    """入库的 .pyc 必须被抓（走 git 清单）；无 git 时退回工作树扫描。"""
+    bctree = tempfile.mkdtemp(prefix="privacy_pyc_")
+    with open(os.path.join(bctree, "stale.pyc"), "wb") as fh:
+        fh.write(b"\x00" * 8)
+    _write(os.path.join(bctree, "notes.md"), "ok\n")
+    subprocess.run(["git", "init", "-q"], cwd=bctree, capture_output=True)
+    added = subprocess.run(["git", "add", "-f", "stale.pyc"], cwd=bctree, capture_output=True)
+    if added.returncode == 0:
+        _, _, tracked3, bc3 = run_scan(bctree)
+        chk("bytecode-tracked", bool(bc3) and tracked3 is not None,
+            "tracked=%s bytecode=%d" % (tracked3 is not None, len(bc3)))
+    else:                                        # 没有 git 可用：验工作树兜底
+        _, _, _, bc3 = run_scan(bctree)
+        chk("bytecode-worktree", bool(bc3), "无 git 兜底 bytecode=%d" % len(bc3))
+
+
 def selftest():
     ok = True
 
@@ -407,20 +425,8 @@ def selftest():
     rc5, _ = _stdout(["--root", clean, "--terms", terms])
     chk("report-terms-error", rc5 == 2, "空清单 ⇒ rc=%d" % rc5)
 
-    # 5) 字节码维度：入库的 .pyc 必须被抓（走 git 清单）；无 git 时退回工作树扫描
-    bctree = tempfile.mkdtemp(prefix="privacy_pyc_")
-    with open(os.path.join(bctree, "stale.pyc"), "wb") as fh:
-        fh.write(b"\x00" * 8)
-    _write(os.path.join(bctree, "notes.md"), "ok\n")
-    subprocess.run(["git", "init", "-q"], cwd=bctree, capture_output=True)
-    added = subprocess.run(["git", "add", "-f", "stale.pyc"], cwd=bctree, capture_output=True)
-    if added.returncode == 0:
-        _, _, tracked3, bc3 = run_scan(bctree)
-        chk("bytecode-tracked", bool(bc3) and tracked3 is not None,
-            "tracked=%s bytecode=%d" % (tracked3 is not None, len(bc3)))
-    else:                                        # 没有 git 可用：验工作树兜底
-        _, _, _, bc3 = run_scan(bctree)
-        chk("bytecode-worktree", bool(bc3), "无 git 兜底 bytecode=%d" % len(bc3))
+    # 5) 字节码维度（抽成函数：selftest 已接近 80 行/CCN 15 的阈值）
+    _selftest_bytecode(chk)
 
     print("SELFTEST %s" % ("PASS" if ok else "FAIL"))
     return 0 if ok else 1
