@@ -109,5 +109,43 @@
    "merged": "allow",
    "owner": null
   }
+ },
+ {
+  "id": "C11",
+  "intent": "§4 第 6 格 allow+warn ⇒ warn（warn 侧主判，不因对方 allow 被降级）。真 hooks 无 warn 通道，故注入合成 warn，仍走 evaluate 归一化 + merge 全链",
+  "cmd": "echo conformance-allow-warn",
+  "inject": {
+   "l0-safety-guard": {
+    "action": "warn",
+    "message": "WX-901 合成 warn（夹具注入，判据号仅用于夹具）"
+   }
+  },
+  "expect": {
+   "destructive-gate": "allow",
+   "l0-safety-guard": "warn",
+   "merged": "warn",
+   "owner": "l0-safety-guard"
+  }
+ },
+ {
+  "id": "C12",
+  "intent": "§4 第 5 格 warn+warn ⇒ warn（按 priority 100 主判 destructive-gate），另一条的 rule_id 必须留在 evidence.also_flagged_by",
+  "cmd": "echo conformance-warn-warn",
+  "inject": {
+   "destructive-gate": {
+    "action": "warn",
+    "message": "WX-902 合成 warn（dg 侧注入，判据号仅用于夹具）"
+   },
+   "l0-safety-guard": {
+    "action": "warn",
+    "message": "WX-903 合成 warn（l0 侧注入，判据号仅用于夹具）"
+   }
+  },
+  "expect": {
+   "destructive-gate": "warn",
+   "l0-safety-guard": "warn",
+   "merged": "warn",
+   "owner": "destructive-gate"
+  }
  }
 ]

@@ -23,7 +23,7 @@ jobs:
         run: python tools/ci_checks.py
       # make quality 留在这里（不挪进 evidence job）：它只需要 stdlib，跑得比 evidence 快一个量级，
       # 又和 portable 同一批 Python 版本矩阵，挪走等于把「存量债只降不升」的闸从 3 个解释器上撤掉。
-      - name: Quality gate (baseline, 存量债只 WARN 不阻断)
+      - name: Quality gate (baseline 严格相等，drift 即红)
         run: make quality
       - name: 退化态夹具（删一项检查 / 只跑一半 / 空清单 / golden 全 SKIP）
         run: make ci-degenerate

@@ -1,7 +1,9 @@
 """统一 Guard 协议一致性验收（spec: docs/ARCH-guard-protocol.md）。
 
-同一组 10 条合成命令，逐条比对：两个包各自裁决 + 合并裁决（按 priority 打破重叠）。
-任一不符 → rc=2。变异验收：把任一包适配器改成恒 allow，这里必须变红。
+同一组 12 条合成命令（10 条真命令 + 2 条 warn 注入合成），逐条比对：两个包各自裁决 +
+合并裁决（spec §4 的 3×3 矩阵，按 priority 打破重叠）。任一不符 → rc=2。
+变异验收：把任一包适配器改成恒 allow、把合并 allow 的 rule_id 改回 ""、
+或删掉 merge 里写 evidence.also_flagged_by 的那行 → 这里都必须变红。
 
 ## 退化输入保护（2026-12-13 外部评审 A1 修）
 
@@ -11,6 +13,7 @@
     变异验收：任一把 allow 的 rule_id 从 "NO-RULE" 改成 "" → 这里必须红。
 """
 
+import contextlib
 import importlib
 import importlib.util
 import json
@@ -24,6 +27,7 @@ CASES = ROOT / "tests" / "conformance" / "guard_cases.json"
 # 门禁会按字面拦危险命令，夹具里用占位符表达，这里展开（同时避免把真实危险串写进仓）
 VARS = {"{{RMRF}}": "rm " + "-rf", "{{NAS}}": "/" + "mnt" + "/" + "nas"}
 DECISIONS = {"allow", "warn", "block"}
+NO_RULE = "NO-RULE"  # spec §2：allow 的固定判据号；合并后的 allow 同一口径（不是空串）
 
 
 def load(name, path):
@@ -36,18 +40,63 @@ def load(name, path):
 
 
 def merge(v1, v2):
+    """spec §4：3×3 矩阵。任一非 allow 参战（block 优先于 warn），主判 = priority 高者。
+
+    返回合并后的 GuardVerdict（不是元组）：合并裁决也要能被下游按 §2 字段消费，
+    另一非 allow 方的 rule_id 写进 evidence.also_flagged_by（信息不丢）。
     """
-spec §4：两 block → 高 priority 者胜；一 block 一 allow → block；异常 → block。"""
     verdicts = [v for v in (v1, v2) if v is not None]
-    blocks = [v for v in verdicts if v.decision == "block"]
-    if blocks:
-        best = max(blocks, key=lambda v: v.priority)
-        return "block", best.owner, best.rule_id
-    warns = [v for v in verdicts if v.decision == "warn"]
-    if warns:
-        best = max(warns, key=lambda v: v.priority)
-        return "warn", best.owner, best.rule_id
-    return "allow", None, ""
+    pool = ([v for v in verdicts if v.decision == "block"]
+            or [v for v in verdicts if v.decision == "warn"])
+    if not pool:
+        # 两方都 allow：rule_id 与单裁决同口径 NO-RULE（不是空串），无主判 ⇒ owner 空
+        base = max(verdicts, key=lambda v: v.priority)
+        return base._replace(decision="allow", reason="", rule_id=NO_RULE,
+                             evidence=dict(base.evidence, rule_id=NO_RULE), owner=None)
+    best = max(pool, key=lambda v: v.priority)
+    others = [v for v in pool if v is not best]
+    evidence = dict(best.evidence)
+    if others:
+        # §4：另一方也 block/warn ⇒ 它的 rule_id 必须留在证据里（对方 allow 的 NO-RULE 不入数组）
+        evidence["also_flagged_by"] = [v.rule_id for v in others]
+    return best._replace(evidence=evidence)
+
+
+def merge_contract(v1, v2, merged):
+    """spec §4/§2：合并裁决自身的字段契约（空列表=合规）。返回消息列表（不带 case 前缀）。
+
+    锁两件事——两件都是文档承诺过、但只断言单裁决时管不到的面：
+      1) 合并 allow ⇒ rule_id 必须是 `NO-RULE`（空串会让下游按 rule_id 聚合时静默丢裁决），
+         且两方 allow 时不得凭空造 `also_flagged_by`；
+      2) 合并 block/warn ⇒ 主判方的 decision/owner/rule_id 必须与 priority 高者一致，
+         另一非 allow 方的 rule_id 必须在 `evidence.also_flagged_by` 里（§4 信息不丢）。
+    """
+    verdicts = [v for v in (v1, v2) if v is not None]
+    pool = ([v for v in verdicts if v.decision == "block"]
+            or [v for v in verdicts if v.decision == "warn"])
+    p = []
+    if not pool:
+        if merged.decision != "allow":
+            p.append(f"两方都 allow 但合并裁决是 {merged.decision!r}")
+        if merged.rule_id != NO_RULE:
+            p.append(f"合并 allow 的 rule_id 必须 {NO_RULE}，实际 {merged.rule_id!r}"
+                     "（空串=下游按 rule_id 聚合时静默丢裁决）")
+        if merged.evidence.get("also_flagged_by"):
+            p.append(f"两方都 allow 不得带 also_flagged_by（实际 {merged.evidence['also_flagged_by']!r}）")
+        return p
+    top = max(pool, key=lambda v: v.priority)
+    want_also = sorted(v.rule_id for v in pool if v.owner != top.owner)
+    got_also = sorted(merged.evidence.get("also_flagged_by") or [])
+    if merged.decision != top.decision:
+        p.append(f"合并裁决 decision={merged.decision!r}，主判方（priority {top.priority}）是 {top.decision!r}")
+    if merged.owner != top.owner:
+        p.append(f"合并裁决 owner={merged.owner!r}，主判方是 {top.owner!r}")
+    if merged.rule_id != top.rule_id:
+        p.append(f"合并裁决 rule_id={merged.rule_id!r}，主判方是 {top.rule_id!r}")
+    if got_also != want_also:
+        p.append(f"evidence.also_flagged_by 期望 {want_also} 实际 {got_also}"
+                 "（§4：另一非 allow 方的 rule_id 必须保留）")
+    return p
 
 
 def _sem_head(v):
@@ -170,6 +219,34 @@ def field_contract_negative(dg):
     return problems
 
 
+INJECT_TARGETS = {
+    "destructive-gate": ("destructive_gate.hooks", "_on_pre_tool_call"),
+    "l0-safety-guard": ("l0_safety_guard.checks.pre_tool", "_pre_tool_call_inner"),
+}
+
+
+@contextlib.contextmanager
+def injected_hooks(plan):
+    """把被适配的 hook 临时替换成固定返回（夹具用，退出即还原）。
+
+    为什么需要注入：两包 hook 当前都没有 warn 通道（`destructive-gate`
+    `evaluators/scan.py:40` 明文弃用 warn，框架会把它静默丢弃），所以 spec §4 的
+    allow+warn / warn+warn 两格用真实命令造不出来。注入只替换 hook 返回值，
+    `evaluate()` 归一化和 `merge()` 合并仍走真实链路——被测的是协议，不是假数据。
+    """
+    saved = []
+    try:
+        for pkg, raw in plan.items():
+            mod_name, fn_name = INJECT_TARGETS[pkg]
+            mod = importlib.import_module(mod_name)
+            saved.append((mod, fn_name, getattr(mod, fn_name)))
+            setattr(mod, fn_name, lambda *_a, _raw=raw, **_k: _raw)
+        yield
+    finally:
+        for mod, fn_name, orig in saved:
+            setattr(mod, fn_name, orig)
+
+
 def main():
     load("destructive_gate", PKGS / "destructive-gate")
     load("l0_safety_guard", PKGS / "l0-safety-guard")
@@ -186,29 +263,45 @@ def main():
     if bad_schema:
         print(f"FAIL 夹具缺字段（id/cmd/expect）：{[c.get('id', '?') for c in bad_schema]}")
         return 2
+    # 注入夹具同样有模式：只许命中被适配的 hook，只许合成 warn/block（allow 用真命令跑）
+    bad_inject = [c for c in cases if "inject" in c and (
+        not isinstance(c["inject"], dict)
+        or any(k not in INJECT_TARGETS or not isinstance(v, dict)
+               or v.get("action") not in ("warn", "block")
+               for k, v in c["inject"].items()))]
+    if bad_inject:
+        print(f"FAIL 夹具 inject 非法（只许 {sorted(INJECT_TARGETS)} → "
+              f"{{'action': warn|block, 'message': str}}）：{[c.get('id', '?') for c in bad_inject]}")
+        return 2
 
     fails = []
     known = []
     fail_ids = set()
-    print(f"{'case':5s} {'command':38s} {'dg':6s} {'l0':6s} {'merged':7s} owner")
+    print(f"{'case':5s} {'command':34s} {'dg':6s} {'l0':6s} {'merged':7s} {'owner':17s} also_flagged_by")
     for c in cases:
         cmd = c["cmd"]
         for k, v in VARS.items():
             cmd = cmd.replace(k, v)
         args = {"command": cmd}
-        v1 = dg.evaluate("terminal", args)
-        v2 = l0.evaluate("terminal", args)
-        merged, owner, rule = merge(v1, v2)
+        with injected_hooks(c.get("inject") or {}):
+            v1 = dg.evaluate("terminal", args)
+            v2 = l0.evaluate("terminal", args)
+        mv = merge(v1, v2)
+        merged, owner = mv.decision, mv.owner
+        also = mv.evidence.get("also_flagged_by") or []
         proto = (proto_problems("dg", c["id"], v1, cmd)
-                 + proto_problems("l0", c["id"], v2, cmd))
+                 + proto_problems("l0", c["id"], v2, cmd)
+                 + proto_problems("merge", c["id"], mv, cmd)
+                 + [f"{c['id']}/merge: {m}" for m in merge_contract(v1, v2, mv)])
         exp = c["expect"]
         got = {"destructive-gate": v1.decision, "l0-safety-guard": v2.decision,
                "merged": merged, "owner": owner}
         ok = all(got.get(k) == v or v == "any" for k, v in exp.items())
+        row = (f"{c['id']:5s} {c['cmd'][:34]:34s} {v1.decision:6s} {v2.decision:6s} "
+               f"{merged:7s} {str(owner):17s} {also if also else '-'}")
         if proto:
             # 字段契约不过 ⇒ 一律硬失败，不走 xfail（xfail 只用来挂判据分歧，不能顺带吞掉字段缺失）
-            print(f"{c['id']:5s} {c['cmd'][:38]:38s} {v1.decision:6s} {v2.decision:6s} "
-                  f"{merged:7s} {owner}")
+            print(row)
             fails.extend(proto)
             fail_ids.add(c["id"])
             continue
@@ -216,14 +309,13 @@ def main():
             print(f"XFAIL {c['id']} {c['known_gap']} 实际={got}")
             known.append(c["id"])
             continue
-        print(f"{c['id']:5s} {c['cmd'][:38]:38s} {v1.decision:6s} {v2.decision:6s} "
-              f"{merged:7s} {owner}")
+        print(row)
         if not ok:
             fails.append(f"{c['id']} 期望={exp} 实际={got}")
             fail_ids.add(c["id"])
     print(f"SUMMARY conformance pass={len(cases)-len(fail_ids)-len(known)} "
           f"xfail={len(known)} fail={len(fail_ids)} of {len(cases)}")
-    # 契约用例（spec §5）：异常分支也必须有完整 evidence —— 与上面 10 条命令判据分开计数
+    # 契约用例（spec §5）：异常分支也必须有完整 evidence —— 与上面 12 条命令判据分开计数
     err_problems, err_seen = adapter_error_contract(dg, l0, "python3 tools/gen_probe.py --limit 120")
     print(f"CONTRACT ADAPTER-ERROR branches={len(err_seen)}/2 problems={len(err_problems)}")
     fails.extend(err_problems)
