@@ -13,8 +13,10 @@
 
 ## 测试分层
 
-- `make ci` 是本仓**唯一权威门禁**＝`tools/ci_checks.py` 的全部检查项 + `tools/gen_baseline.py --check` 基线复算
-  （检查项**条数以运行末行 `SUMMARY pass=… of N checks` 为准**，不在文档里手抄；`MIN_CHECKS` 只是下限）：
+- `make ci` 是本仓**唯一权威门禁**＝`tools/ci_checks.py` 的全部检查项 + 独立隐私扫描 + `tools/gen_baseline.py --check` 基线复算 +
+  退化夹具 + adopt 冒烟。真身是纯 Python 单入口 `tools/ci_entry.py`：`make ci` 只是糖，没装 make 的机器直接跑它
+  （`--json` / `--only` 见 `docs/PORTABILITY.md` §7）。
+  检查项**条数以运行末行 `SUMMARY pass=… fail=… skip=… of N checks` 为准**，不在文档里手抄；`MIN_CHECKS` 只是下限：
   语法 / 结构 / hook / 隐私扫描 + 扫描器活性 / 声明完整性 / 仓内卫生 / 宽 except 纪律 / 声明一致性 /
   `golden` / `conformance` / 降级留痕 / 异常策略 / KL-01 反证（逐项名单看运行输出）；绿＝全部绿
   （外部 `quality_selfcheck` 的 `wide_except` 是更严的外部视角，口径差异见 `KNOWN_LIMITS.md` KL-01）。
@@ -97,8 +99,10 @@ flowchart LR
 （该文件表格正下方那句 `68` 是同一条清单在本机 HOME 与空白 HOME 各跑一次的合计，34×2），
 三处清单不同，不互相折算，也不要求相等。
 
-**14/14 这个数只属于第一步**：`make ci` 是三步（`tools/ci_checks.py` → `tools/gen_baseline.py --check` → `tests/ci/test_ci_checks_degenerate.py`），
-后两步是「基线两口径逐列比对」和「退化态必须红」，本身不产出 pass= 计数；两口径的完整数字表见 `docs/TEST_BASELINE.md`，
+**14/14 这个数只属于第一步**：`make ci` 是五步（`tools/ci_checks.py` → `tools/privacy_scan.py` → `tools/gen_baseline.py --check` →
+`tests/ci/test_ci_checks_degenerate.py` → `scripts/adopt_smoke.py`，由 `tools/ci_entry.py` 串成一条命令），
+中间四步各有自己的结论行（隐私扫描 1 条 pass、基线两口径逐列比对、退化态必须红、外部最短路径冒烟），不并进 14 这个数；
+两口径的完整数字表见 `docs/TEST_BASELINE.md`，
 无 PyYAML 时的 SKIP 与影响见 `KNOWN_LIMITS.md` KL-13。装入方式见下。
 
 ## 快速开始
@@ -134,7 +138,8 @@ bash quickstart/check.sh      # 或 make adopt：拷进空目录跑一遍，再�
 ## 测试
 
 ```bash
-make ci            # 权威门禁：ci_checks 全部检查项（条数看末行 `of N checks`）+ 基线两口径复算；逐项名单看运行输出
+make ci            # 权威门禁：ci_checks 全部检查项（条数看末行 `of N checks`）+ 隐私扫描 + 基线两口径 + 退化夹具 + adopt 冒烟
+python3 tools/ci_entry.py   # 同一条链的纯 Python 入口（没装 make 时用它；--json / --only / --list 见 docs/PORTABILITY.md §7）
 make test          # 回归层：三个入口（tools/run_tests.py legacy 回归 + tests/pkg 包契约 + tools/run_pkg_tests.py 包冒烟），任一非零即失败；一个脚本都没找到也算失败
 ```
 
