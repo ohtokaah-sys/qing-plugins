@@ -71,7 +71,7 @@ bash scripts/portability_check.sh --verify-doc
 | 依赖 | 谁需要 | 缺了会怎样 | 怎么补 |
 |---|---|---|---|
 | `git` | 基线/元数据检查 | 显式报缺并 `RC!=0` | 装 git |
-| `make` | 所有 `ci` 目标 | 直接不可用 | 装 make |
+| `make` | 仅 `make xxx` 这层糖 | 用等价 Python 入口即可（见 §7），**不是**不可用 | 想用 make 就装；Windows 不必 |
 | `python3 ≥3.10` | 全部 | 语法/标准库差异 | 升级 python |
 | 质量自检工具（vendor 进各仓 `tools/` 目录） | `pd` / `forest` / `hq`（本仓不持有） | **已改为仓内 vendored**，不依赖外部路径 | 无需动作；各仓副本旁另有来源声明 |
 | 跨仓锚点（`anchors`） | `forest` / `hq` | 单独 clone 时显式 `SKIP`（**不计 PASS**） | 想核就同级 clone `qing-plugins` |
@@ -86,3 +86,27 @@ bash scripts/portability_check.sh --verify-doc
 - **vendor 名（供应商/模型名）属发布口径，不是可移植性**。脚本把它单列在明细里、不计入命中数：所以 `hermes-capability-forest` 的明细会看到 `vendor=2`（它的能力文档正常提厂商名），而可移植性命中仍是 0。发布口径由各仓自己的 `privacy_scan` 门禁负责，本脚本不改判。
 - **同级仓的行只是本机样本**，不构成对他仓的验收；他仓的可移植性由他仓自己的 `make ci` 说。
 - 本脚本不跑 `git history` 维度（历史 blob 里的旧路径见 `KNOWN_LIMITS.md` KL-15），只看**当前工作树**。
+
+## 7. 没有 make、或者在 Windows 上跑什么
+
+`make ci` 现在只是糖：真身是纯标准库单入口 `tools/ci_entry.py`（步骤、顺序、退出码语义与旧 `make ci` 一致：0=全绿，非 0=有失败）。
+
+| 场景 | 命令 | 验证状态 |
+|---|---|---|
+| 有 make | `make ci` | 本机实测 `RC=0` |
+| 有 python、没 make（Linux/macOS） | `python3 tools/ci_entry.py` | 本机实测 `RC=0`，末行 `SUMMARY pass=18 fail=0 skip=0 of 18 checks` |
+| Windows PowerShell | `python tools\ci_entry.py` | **未实测**（本机无 pwsh）。入口只用标准库；`python tools/ci_entry.py --list` 这半截在本机实测 `RC=0`，与 Windows 的差别只在路径分隔符 |
+
+机器读用 `--json`：stdout **整份**是 `{"checks":[…],"summary":{…},"rc":N}`，可直接 `json.load`；只跑一段用 `--only <步骤名>`：
+
+```bash
+python3 tools/ci_entry.py --list
+python3 tools/ci_entry.py --only privacy_scan --json
+```
+
+> JSON 模式**不**打末行 `SUMMARY`：`cmd > f 2>&1` 会把那行尾巴混进同一份文件，`json.load` 当场 `Extra data`。
+> 计数不因此漂移——两种模式从同一份记录渲染（文本模式的末行 `SUMMARY pass=… fail=… skip=… of N checks` 只是渲染结果）。
+
+跨平台细节：`quickstart/check.sh` 与 `scripts/adopt_smoke.py` 里取临时目录已改成 `tempfile.mkdtemp`（不再用 `mktemp` / 固定 `/tmp`）；
+`scripts/adopt_smoke.py` 用 `pathlib` 拼路径。`quickstart/check.sh` 本身仍是 bash（它是「拿到仓的人」的 30 秒入口），
+Windows 侧需要 Git-Bash 或 WSL 才能跑 —— 缺 bash 时 `adopt_smoke` 直接 `RC=2` 报缺，不静默跳过。

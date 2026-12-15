@@ -8,9 +8,15 @@
 3. 隐私：仓库自身扫描 0 命中；扫描器能命中植入的假密钥（防止规则被写坏成恒不命中）
 4. 声明：README 含中英脱敏声明；config.env.example 无真实密钥形态
 
-本地要跑全量回归（需要真实环境）用 `make test`。
+本地要跑全量回归（需要真实环境）用 `make test`；统一入口是 `python3 tools/ci_entry.py`。
+
+用法：
+  python3 tools/ci_checks.py            # 人读：PASS/FAIL 逐条 + 末行 SUMMARY
+  python3 tools/ci_checks.py --json     # 机读：stdout 只有一行 JSON（checks/summary/rc），
+                                        # 退出码语义不变（0 全过 / 1 有 FAIL / 2 注册表守卫触发）
 """
 import importlib.util
+import json
 import os
 import py_compile
 import re
@@ -30,6 +36,9 @@ HOOKS = ("pre_llm_call", "pre_tool_call", "post_tool_call",
 
 fails = []
 runs = []
+# 结构化结果：文本输出与 --json 输出都由这一份记录渲染，两种模式的计数不会漂移。
+RECORDS = []
+JSON_MODE = "--json" in sys.argv[1:]
 # 只跑一半的保护：检查表下限（只增不减）。删掉注册表里的任一 entry、或循环半途中断
 # 导致后面的检查没跑，都会让下面的两道守卫报红 ——「剩 3 项都 PASS 所以绿」是纸门。
 # 原判据为什么错（2026-12-14）：下限写的是 13 而注册表实际 14 项，第 14 项
@@ -41,10 +50,14 @@ def check(name, fn):
     runs.append(name)
     try:
         detail = fn()
-        print(f"PASS {name}" + (f" | {detail}" if detail else ""))
+        RECORDS.append({"name": name, "status": "pass", "detail": str(detail or "")})
+        if not JSON_MODE:
+            print(f"PASS {name}" + (f" | {detail}" if detail else ""))
     except AssertionError as e:
         fails.append(name)
-        print(f"FAIL {name} | {e}")
+        RECORDS.append({"name": name, "status": "fail", "detail": str(e)})
+        if not JSON_MODE:
+            print(f"FAIL {name} | {e}")
 
 
 def syntax():
@@ -212,6 +225,30 @@ CHECKS = [
 ]
 
 
+def _emit(rc):
+    """JSON 模式把结构化结果打到 stdout（一行）；文本模式不加任何东西。
+
+    两条路都从同一份 RECORDS 渲染 ⇒ 计数不可能一处说 14、一处说 13。
+    """
+    if not JSON_MODE:
+        return rc
+    summary = {"pass": sum(1 for r in RECORDS if r["status"] == "pass"),
+               "fail": sum(1 for r in RECORDS if r["status"] == "fail"),
+               "skip": sum(1 for r in RECORDS if r["status"] == "skip"),
+               "total": len(RECORDS)}
+    print(json.dumps({"checks": RECORDS, "summary": summary, "rc": rc}, ensure_ascii=False))
+    return rc
+
+
+def _registry_fail(detail):
+    """注册表守卫的失败也走同一条出口：文本打 FAIL 行，JSON 进 checks 列表。"""
+    detail = str(detail)
+    RECORDS.append({"name": "check-registry", "status": "fail", "detail": detail})
+    if not JSON_MODE:
+        print(f"FAIL check-registry | {detail}")
+    return _emit(2)
+
+
 def main():
     """先守注册表再跑检查：删项/重名/半跑都在这里变成 rc!=0。
 
@@ -220,20 +257,22 @@ def main():
     ③ 看实际跑了几项，专防「循环被 break / 异常被吞」这类运行时截断。
     """
     if len(CHECKS) < MIN_CHECKS:
-        print(f"FAIL check-registry | 注册表只剩 {len(CHECKS)} 项 < 下限 {MIN_CHECKS}：有检查项被删了")
-        return 2
+        return _registry_fail(f"注册表只剩 {len(CHECKS)} 项 < 下限 {MIN_CHECKS}：有检查项被删了")
     names = [n for n, _ in CHECKS]
     dup = sorted({n for n in names if names.count(n) > 1})
     if dup:
-        print(f"FAIL check-registry | 注册表重名 {dup} —— 删一项+复制一项可让条数不变")
-        return 2
+        return _registry_fail(f"注册表重名 {dup} —— 删一项+复制一项可让条数不变")
     for name, fn in CHECKS:
         check(name, fn)
-    print(f"SUMMARY pass={len(runs) - len(fails)} fail={len(fails)} of {len(runs)} checks")
+    if not JSON_MODE:
+        print(f"SUMMARY pass={len(runs) - len(fails)} fail={len(fails)} of {len(runs)} checks")
     if len(runs) != len(CHECKS):
-        print(f"FAIL check-runs | 只跑了 {len(runs)}/{len(CHECKS)} 项 —— 检查表在运行中被截断")
-        return 2
-    return 1 if fails else 0
+        truncated = f"只跑了 {len(runs)}/{len(CHECKS)} 项 —— 检查表在运行中被截断"
+        RECORDS.append({"name": "check-runs", "status": "fail", "detail": truncated})
+        if not JSON_MODE:
+            print(f"FAIL check-runs | {truncated}")
+        return _emit(2)
+    return _emit(1 if fails else 0)
 
 
 if __name__ == "__main__":

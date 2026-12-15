@@ -24,6 +24,8 @@
   python3 tools/privacy_scan.py --terms names.txt        # 外置人名清单（一行一名，# 注释）
   PRIVACY_PERSON_RX='<姓名1>|<姓名2>' python3 tools/privacy_scan.py   # 旧入口：姓名正则
   python3 tools/privacy_scan.py --selftest               # 每类 1 正 1 负 + 干净树/字节码维度
+  python3 tools/privacy_scan.py --json                   # 机读：stdout 只有一行 JSON
+                                                         # （checks/summary/rc），人读行全体让位
 
 退出码：0 干净｜1 有命中｜2 参数或正则非法（fail closed）｜4 要 terms 却没给
 """
@@ -31,6 +33,7 @@
 import argparse
 import contextlib
 import io
+import json
 import os
 import re
 import subprocess
@@ -279,6 +282,22 @@ def resolve_person(terms_path=None):
     return None, 0, None, "off"
 
 
+def _emit(args, rc, detail):
+    """--json：stdout 只留一行 JSON。
+
+    文本模式的 SCANNED/TOTAL 行在这里全让位 —— 混着打会让 json.load 直接吃不下，
+    而消费方（tools/ci_entry.py）要的正是「一条命令一个可解析对象」。
+    """
+    if not args.json:
+        return rc
+    status = "pass" if rc == 0 else "fail"
+    print(json.dumps({"checks": [{"name": "privacy_scan", "status": status, "detail": detail}],
+                      "summary": {"pass": 1 if rc == 0 else 0, "fail": 0 if rc == 0 else 1,
+                                  "skip": 0, "total": 1},
+                      "rc": rc}, ensure_ascii=False))
+    return rc
+
+
 def main(argv):
     ap = argparse.ArgumentParser(add_help=True, description="仓内隐私扫描（通用规则 + 外置 terms）")
     ap.add_argument("--root", default=ROOT, help="要扫的树（默认仓库根）")
@@ -286,6 +305,7 @@ def main(argv):
     ap.add_argument("--require-terms", action="store_true",
                     help="没有外置人名清单就 rc=4 硬失败（发布/私有部署用）")
     ap.add_argument("--selftest", action="store_true", help="跑规则正负矩阵")
+    ap.add_argument("--json", action="store_true", help="机读输出：stdout 只有一行 JSON")
     args = ap.parse_args(argv)
     if args.selftest:
         return selftest()
@@ -293,14 +313,16 @@ def main(argv):
     root = os.path.abspath(args.root)
     person, n_terms, err, source = resolve_person(args.terms)
     if err:
-        print("ERROR\t%s" % err, file=sys.stderr)
-        return 2
+        if not args.json:
+            print("ERROR\t%s" % err, file=sys.stderr)
+        return _emit(args, 2, "ERROR %s" % err)
 
     hits, scanned, tracked, bc = run_scan(root, person)
-    for cat, rel, ln, tok in hits:
-        print("%s\t%s:%d\t%s" % (cat, rel, ln, tok))
-    for p in bc:
-        print("BYTECODE\t%s\t字节码文件禁止入库/发布" % os.path.relpath(p, root))
+    if not args.json:
+        for cat, rel, ln, tok in hits:
+            print("%s\t%s:%d\t%s" % (cat, rel, ln, tok))
+        for p in bc:
+            print("BYTECODE\t%s\t字节码文件禁止入库/发布" % os.path.relpath(p, root))
 
     if source == "terms":
         human = "terms:%d" % n_terms
@@ -312,22 +334,32 @@ def main(argv):
     # SCANNED 必须在 TOTAL 前：TOTAL 0 只有在真扫过文件时才算干净，
     # 否则扫 0 个文件也会打 TOTAL 0（消费方 ci_checks.repo_clean 校验本行 > 0）。
     # person_rule / human_names 恒打在行上：默认不查人名这件事必须出声，不能装成干净。
-    print("SCANNED %d person_rule=%s tracked=%s human_names=%s"
-          % (scanned, "on" if person is not None else "off",
-             "n.a." if tracked is None else len(tracked), human))
-    if person is None:
-        print("PRIVACY-HUMAN-NAMES: unverified"
-              "\t未提供 --terms/PRIVACY_PERSON_RX：公开版不内置任何姓名，此维度未验证")
-    elif source == "terms":
-        print("PRIVACY-HUMAN-NAMES: checked\t外部清单 %d 条" % n_terms)
-    else:
-        print("PRIVACY-HUMAN-NAMES: checked\t环境变量正则（无外置清单）")
-    print("TOTAL %d" % (len(hits) + len(bc)))
+    if not args.json:
+        print("SCANNED %d person_rule=%s tracked=%s human_names=%s"
+              % (scanned, "on" if person is not None else "off",
+                 "n.a." if tracked is None else len(tracked), human))
+        if person is None:
+            print("PRIVACY-HUMAN-NAMES: unverified"
+                  "\t未提供 --terms/PRIVACY_PERSON_RX：公开版不内置任何姓名，此维度未验证")
+        elif source == "terms":
+            print("PRIVACY-HUMAN-NAMES: checked\t外部清单 %d 条" % n_terms)
+        else:
+            print("PRIVACY-HUMAN-NAMES: checked\t环境变量正则（无外置清单）")
+        print("TOTAL %d" % (len(hits) + len(bc)))
+
+    # --json 的 detail 复用同一批数字：两种模式不可能一处说 0 一处说 3。
+    detail = ("TOTAL %d | SCANNED %d person_rule=%s tracked=%s human_names=%s"
+              % (len(hits) + len(bc), scanned, "on" if person is not None else "off",
+                 "n.a." if tracked is None else len(tracked), human))
+    if hits:
+        detail += " | 命中 " + ", ".join("%s:%s:%d" % (c, r, l) for c, r, l, _ in hits[:3])
 
     if args.require_terms and person is None:
-        print("ERROR\t--require-terms 但没有人名清单：人名维度未验证，按失败处理", file=sys.stderr)
-        return 4
-    return 1 if (hits or bc) else 0
+        msg = "--require-terms 但没有人名清单：人名维度未验证，按失败处理"
+        if not args.json:
+            print("ERROR\t%s" % msg, file=sys.stderr)
+        return _emit(args, 4, detail + " | " + msg)
+    return _emit(args, 1 if (hits or bc) else 0, detail)
 
 
 # ---------------------------------------------------------------- 自检

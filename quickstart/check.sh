@@ -40,7 +40,8 @@ echo "SUMMARY pass=$pass fail=$fail total=$((pass+fail))"
 # `ok = verdict == expected` 改成 `ok = True`，四份证据全都一致，仍然绿——因为所有
 # 用例本来就匹配。所以再跑一次探针：把某个用例的 expected 故意改错，
 # run.py 必须拒绝（RC≠0 且打印「不一致」）。探针不红 ⇒ run.py 的期望比对已失效。
-probe_dir=$(mktemp -d "${TMPDIR:-/tmp}/qsprobe.XXXXXX") || exit 2
+# 探针目录用 Python 的 tempfile（跨平台、尊重 TMPDIR）；mktemp 在 Windows 侧不存在。
+probe_dir=$(python3 -c 'import tempfile;print(tempfile.mkdtemp(prefix="qsprobe-"))') || exit 2
 python3 - "$probe_dir" <<'PY'
 import json, pathlib, sys
 src = pathlib.Path("cases/03_same_values_new_batch.json")

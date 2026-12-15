@@ -30,6 +30,9 @@ cd quickstart && bash check.sh ; echo "RC=$?"
 5. **接进 CI**：`bash check.sh` 非 0 就阻断；把 `SUMMARY pass=/fail=` 打进日志。
 6. **定期加反例**：每出现一次线上误判，就加一个用例——**用例是复利的，文档不是**。
 
+> 想连「agent 约定」一起搬：`starter-kit/` 里有最小骨架（`constraints.txt` + `guard.py` + 自测），
+> 三处改完 30 分钟能用，见 `starter-kit/MIGRATION.md`。
+
 ## 反例提问句式（拿去用在评审里）
 
 > 请沿「页面入口 → 服务端判定 → 最终副作用」三处追踪这个需求，

@@ -52,13 +52,10 @@ scan:
 #      → 退化态夹具（必须红）→ adopt（别人拿到仓的最短路径，正常绿 + 退化红）。
 # pass= 数字只在各步回显与 docs/TEST_BASELINE.md 里，本文件不手抄；README 的 14/14 只对应第一步。
 ci:
-	python3 tools/ci_checks.py
-	python3 tools/gen_baseline.py --check   # 基线数字必须等于实测；漂移就红，禁止手改
-	python3 tests/ci/test_ci_checks_degenerate.py   # 退化态夹具：删一项/半跑/空清单/全SKIP/少一个清单 必须红
-	bash scripts/adopt_smoke.sh
+	python3 tools/ci_entry.py               # 单入口：五步链（结构 / 隐私 / 基线 / 退化夹具 / adopt），Windows 无 make 时直接跑这条
 
 adopt:  ## 别人拿到仓的最短路径：最小子集在空目录跑通 + 退化必须红（也挂在 ci 里）
-	bash scripts/adopt_smoke.sh
+	python3 scripts/adopt_smoke.py
 
 ci-degenerate:  ## 只跑退化态夹具（删一项检查 / 只跑一半 / 空清单 / 全 SKIP）
 	python3 tests/ci/test_ci_checks_degenerate.py
