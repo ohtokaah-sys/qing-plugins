@@ -5,7 +5,8 @@
 外部评审说「未核实」的常见原因不是没测，而是**没有一条可复现的命令**。这个入口就是那条命令：
 跑完所有门禁，并把「门禁本身会不会变成纸门」一起验掉。
 
-判定项（18 条，少一条就判 FAIL，防止「只跑一半」也算绿）：
+判定项（19 条，清单见 `ITEM_TABLE`；MIN_ITEMS 由项表长度派生，少一条/多一条没登记都判 FAIL，
+防止「只跑一半」也算绿）：
 
   ① 目标 RC —— `make ci` / `make test` / `make golden` / `make conformance`
      要求 RC=0 **且** 输出里有对应的 `SUMMARY` 行（跑空、跑半、命令被改名都在这里露馅）。
@@ -61,7 +62,30 @@ IDENT_MAIL = IDENT.split("<")[1].rstrip(">")
 # privacy_scan 的通用规则，具体名走外置 terms 清单（PRIVACY_TERMS，不进仓）。
 TERMS_ENV = privacy_scan.TERMS_ENV
 
-MIN_ITEMS = 18
+# 判定项清单（地板从这里派生）：加/删一项就改这张表，MIN_ITEMS 自动跟着走 ——
+# 不会再出现「实测 19 项 / 地板写 18」这种纸面数字（2026-12 实测就是 19 项，旧常量写了 18）。
+ITEM_TABLE = (
+    "makefile-targets",
+    "make-ci",
+    "make-test",
+    "make-golden",
+    "make-conformance",
+    "degenerate-golden-allskip",
+    "degenerate-golden-empty",
+    "degenerate-golden-orphan",
+    "privacy-worktree",
+    "privacy-degenerate-empty",
+    "git-meta-identity",
+    "git-meta-message",
+    "git-meta-degenerate-author",
+    "git-meta-degenerate-message",
+    "git-meta-degenerate-concat",
+    "baseline-check",
+    "baseline-degenerate-control",
+    "baseline-degenerate-skip",
+    "baseline-degenerate-cases",
+)
+MIN_ITEMS = len(ITEM_TABLE)
 TARGETS = (
     ("make-ci", ["make", "ci"], "SUMMARY pass="),
     ("make-test", ["make", "test"], "SUMMARY cases"),
@@ -547,11 +571,18 @@ def main():
 
     npass = sum(1 for r in RESULTS if r["ok"])
     nfail = len(RESULTS) - npass
-    short = len(RESULTS) < MIN_ITEMS
+    got = {r["name"] for r in RESULTS}
+    missing = [n for n in ITEM_TABLE if n not in got]
+    extra = sorted(n for n in got if n not in ITEM_TABLE)
+    short = len(RESULTS) < MIN_ITEMS or bool(missing) or bool(extra)
     print(f"SUMMARY evidence pass={npass} fail={nfail} items={len(RESULTS)}/{MIN_ITEMS} "
           f"{time.time() - t0:.1f}s")
     if short:
         print(f"FAIL item-count | 只跑了 {len(RESULTS)} 项 < {MIN_ITEMS} —— 按「只跑一半」判红")
+    if missing:
+        print(f"FAIL item-coverage | 项表里有但没跑：{missing}（项表=ITEM_TABLE，改名/漏跑都在这里露馅）")
+    if extra:
+        print(f"FAIL item-coverage | 跑了项表里没登记的：{extra}（新项必须同时登记进 ITEM_TABLE）")
 
     if args.json:
         print(json.dumps({"summary": {"pass": npass, "fail": nfail, "items": len(RESULTS),

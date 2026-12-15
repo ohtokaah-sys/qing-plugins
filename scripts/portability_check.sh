@@ -13,23 +13,29 @@
 #   bash scripts/portability_check.sh ../some-clone ...      # 顺带测同级 clone（按 git remote 认仓名）
 #   bash scripts/portability_check.sh --verify-doc           # 把 docs/PORTABILITY.md 里
 #        # portability:matrix 标记块的表逐行与实测比对（按仓名在同级目录找 clone），数字漂移即红
+#        # 找不到 clone 无法核对 ⇒ **也判红**（SKIP 不许当通过：核不了就是没证）
+#   bash scripts/portability_check.sh --selftest             # 自查这道文档闸本身会红不会白
+#        # （假造一行「不存在的仓」跑 --verify-doc，必须非 0；把 skip 改回 0 的变异当场失败）
 #   PORTABILITY_CLONES="仓名=/路径,..." 可显式指定 clone 位置（同级目录里找不到时用）
+#   PORTABILITY_DOC=<path> 可指定要比对的文档（默认 docs/PORTABILITY.md；selftest 用）
 #
-# 退出码：0 全部 PASS｜1 有 FAIL 或文档漂移｜2 用法/环境错误
+# 退出码：0 全部 PASS 且有文档行被实测｜1 有 FAIL / 文档漂移 / 文档行无法核对｜2 用法/环境错误
 set -u
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCAN="$ROOT/tools/privacy_scan.py"
-DOC="$ROOT/docs/PORTABILITY.md"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/portcheck.XXXXXX")"
+DOC="${PORTABILITY_DOC:-$ROOT/docs/PORTABILITY.md}"
+WORK="$(python3 -c 'import tempfile; print(tempfile.mkdtemp(prefix="portcheck-"))')"
 trap 'rm -rf "$WORK"' EXIT
 
 VERIFY=0
+SELFTEST=0
 TARGETS=()
 for a in "$@"; do
   case "$a" in
     --verify-doc) VERIFY=1 ;;
-    -h|--help) sed -n '2,22p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --selftest) SELFTEST=1 ;;
+    -h|--help) sed -n '2,/^set -u$/p' "${BASH_SOURCE[0]}" | sed '$d'; exit 0 ;;
     *) TARGETS+=("$a") ;;
   esac
 done
@@ -159,7 +165,33 @@ verify_doc() {
     fi
   done <<< "$rows"
   echo "SUMMARY doc-check rows=$n mismatch=$bad skipped=$skip"
+  if [ "$skip" -gt 0 ]; then
+    echo "FAIL doc-check：$skip 行无法核对（同级目录找不到该仓 clone）——SKIP 不许当通过；"
+    echo "     用 PORTABILITY_CLONES=\"仓名=/路径\" 指定 clone 后重跑"
+    return 1
+  fi
   [ "$bad" -eq 0 ] || return 1
+  [ "$n" -gt 0 ] || { echo "FAIL doc-check：文档里一行可核的都没有"; return 1; }
+}
+
+# 自查：假造一行「不存在的仓」，--verify-doc 必须非 0（把 skip 改回「当通过」的变异在这里当场失败）
+selftest() {
+  local tmp doc rc
+  tmp="$(python3 -c 'import tempfile; print(tempfile.mkdtemp(prefix="portselftest-"))')"
+  doc="$tmp/PORTABILITY.md"
+  {
+    echo '<!-- portability:matrix -->'
+    echo '| 仓 | 路径/主机名/IP/密钥命中 | 干净环境 ci_rc | 结论 |'
+    echo '|---|---:|---|---|'
+    echo '| `no-such-repo-xyz` | 0 | 0 | PASS |'
+    echo '<!-- /portability:matrix -->'
+  } > "$doc"
+  DOC="$doc" verify_doc > "$tmp/out" 2>&1; rc=$?
+  cat "$tmp/out"
+  rm -rf "$tmp"
+  [ "$rc" -ne 0 ] || { echo "SELFTEST FAIL：缺 clone 的 SKIP 被当成通过（rc=0）"; return 1; }
+  echo "SELFTEST portability-docgate OK：缺 clone ⇒ rc=$rc（非 0）"
+  return 0
 }
 
 # ------------------------------------------------ 主流程
@@ -171,6 +203,10 @@ for a in "${TARGETS[@]}"; do
   PATHS+=("$a")
 done
 case " ${PATHS[*]} " in *" $ROOT "*) ;; *) PATHS=("$ROOT" "${PATHS[@]}") ;; esac
+
+if [ "$SELFTEST" -eq 1 ]; then
+  selftest; exit $?
+fi
 
 echo "<!-- portability:matrix -->"
 echo "| 仓 | 路径/主机名/IP/密钥命中 | 干净环境 ci_rc | 结论 |"

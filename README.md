@@ -16,6 +16,10 @@
 - `make ci` 是本仓**唯一权威门禁**＝`tools/ci_checks.py` 的全部检查项 + 独立隐私扫描 + `tools/gen_baseline.py --check` 基线复算 +
   退化夹具 + adopt 冒烟。真身是纯 Python 单入口 `tools/ci_entry.py`：`make ci` 只是糖，没装 make 的机器直接跑它
   （`--json` / `--only` 见 `docs/PORTABILITY.md` §7）。
+  契约（三仓统一）：`--json` 的 `status` 只有小写 `pass|fail|skip`，集合外的值（含大写 `PASS`）⇒ stderr 报「非法 status」
+  且进程非 0；`--only` 未选的步骤记 `skip`、JSON 带 `"partial": true`、`rc` 只由 `fail` 决定（全 skip 也是 0）。
+  入口本身纯标准库；链上**唯一需要 bash** 的是第 5 步 `scripts/adopt_smoke.py`（它调 `quickstart/check.sh`），
+  缺 bash 时该步记 fail 并明说，不静默跳过 —— Windows 走 Git-Bash / WSL。
   检查项**条数以运行末行 `SUMMARY pass=… fail=… skip=… of N checks` 为准**，不在文档里手抄；`MIN_CHECKS` 只是下限：
   语法 / 结构 / hook / 隐私扫描 + 扫描器活性 / 声明完整性 / 仓内卫生 / 宽 except 纪律 / 声明一致性 /
   `golden` / `conformance` / 降级留痕 / 异常策略 / KL-01 反证（逐项名单看运行输出）；绿＝全部绿
@@ -115,7 +119,7 @@ cp qing-plugins/config.env.example ~/.hermes/.env.plugins   # 填自己的端点
 
 **注意**：脱敏版不能开箱跑通。插件需要你自己的模型端点；未配置时，涉及模型的检查会退化（部分插件会明确告警，部分直接跳过该维度）。
 
-**先看这套门禁是不是真的（约 5 分钟）**：[quickstart/](quickstart/) 有 5 个最小用例（`STALE` / `BLOCK` / `PASS` / `UNKNOWN` / 有批次号但没有任何证据），一条命令跑完：
+**先看这套门禁是不是真的（约 5 分钟）**：[quickstart/](quickstart/) 有 6 个最小用例（`STALE` / `BLOCK` / `PASS` / `UNKNOWN` + 「有批次号但没有任何证据」+「来源齐但校验没过」），一条命令跑完：
 
 ```bash
 bash quickstart/check.sh      # 或 make adopt：拷进空目录跑一遍，再故意退化一次（退化必须红）

@@ -7,6 +7,7 @@
 
 每条都在临时副本里改坏再跑，绝不改当前工作树。
 """
+import json
 import os
 import pathlib
 import shutil
@@ -36,11 +37,12 @@ def mutate(path, old, new):
     path.write_text(src.replace(old, new, 1), encoding="utf-8")
 
 
-def run(script, cwd, env_extra=None):
+def run(script, cwd, env_extra=None, args=(), interp=None):
     env = dict(os.environ)
     env.pop("GOLDEN_FORCE_SKIP", None)
     env.update(env_extra or {})
-    p = subprocess.run([sys.executable, script], cwd=str(cwd),
+    argv = list(interp or [sys.executable]) + [str(script)] + list(args)
+    p = subprocess.run(argv, cwd=str(cwd),
                        capture_output=True, text=True, env=env)
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
@@ -128,12 +130,58 @@ def _first(out, key=None):
     return (out or "").strip().splitlines()[-1][:160] if out.strip() else ""
 
 
+# ⑦ ci_entry：子检查器吐大写 "PASS" ⇒ 必须非 0 + 明报「非法 status」
+#    （迭代9 契约：status 只有小写三态；集合外的值不许原样进 JSON，否则下游按 status 计数会静默吞掉）
+def ci_entry_illegal_status():
+    dst = fresh_copy()
+    (dst / "tools" / "ci_checks.py").write_text(
+        "import json\n"
+        "print(json.dumps({'checks': [{'name': 'fake', 'status': 'PASS'}], 'rc': 0}))\n"
+        "raise SystemExit(0)\n", encoding="utf-8")
+    rc, out = run("tools/ci_entry.py", dst, args=["--json", "--only", "ci_checks"])
+    assert rc != 0, "大写 PASS 被当绿灯放过去了（rc=0）—— 集合外 status 必须让进程非 0"
+    assert "非法 status" in out, f"rc={rc} 但没明报「非法 status」：{out[-200:]}"
+    return f"rc={rc} 且 stderr 含「非法 status」"
+
+
+# ⑧ ci_entry --only：未选步骤记 skip、JSON 带 partial=true、rc 仍为 0
+#    变异（把 skip 记成 pass / 丢掉 partial）在这一条当场红
+def ci_entry_partial_skip():
+    dst = fresh_copy()
+    rc, out = run("tools/ci_entry.py", dst, args=["--json", "--only", "privacy_scan"])
+    try:
+        data = json.loads(out)
+    except ValueError:
+        raise AssertionError(f"stdout 不是单个 JSON 对象：{out[:200]!r}")
+    assert data.get("partial") is True, "部分执行没带 partial=true"
+    statuses = {c.get("status") for c in data["checks"]}
+    assert statuses <= {"pass", "fail", "skip"}, f"出现集合外 status：{sorted(statuses - {'pass','fail','skip'})}"
+    n_skip = sum(1 for c in data["checks"] if c["status"] == "skip")
+    assert n_skip == len(data["checks"]) - 1, f"未选步骤没全记 skip：skip={n_skip} total={len(data['checks'])}"
+    assert rc == 0, f"只有 skip 不该非 0；rc={rc}"
+    return f"partial=true skip={n_skip} rc={rc}（{data['summary']}）"
+
+
+# ⑨ quickstart 的「校验未通过」分支必须有锁：副本里把 if bad: 改成 if False:，check.sh 必须非 0
+#    （06 用例专钉这条：来源齐、批次新，但 checks 两项没过 ⇒ BLOCK；删掉分支就会误判 PASS）
+def quickstart_branch_locked():
+    dst = fresh_copy()
+    mutate(dst / "quickstart" / "run.py", "    if bad:", "    if False:")
+    rc, out = run(dst / "quickstart" / "check.sh", dst / "quickstart", interp=["bash"])
+    assert rc != 0, "关掉 if bad: 分支后 check.sh 仍 rc=0 —— 校验失败分支没有用例锁"
+    assert "校验未通过" in out or "expected=BLOCK" in out, f"rc={rc} 但红的原因不是 06 用例：{out[-200:]}"
+    return f"rc={rc}（{_first(out, 'SUMMARY pass=')}）"
+
+
 case("删一项检查", delete_one_check)
 case("只跑一半", run_half)
 case("ci_checks 空清单", empty_registry)
 case("golden 全 SKIP", golden_all_skip)
 case("golden 空清单", golden_empty_manifests)
 case("golden 少一个清单", golden_one_manifest_missing)
+case("ci_entry 非法 status", ci_entry_illegal_status)
+case("ci_entry --only skip/partial", ci_entry_partial_skip)
+case("quickstart 校验分支有锁", quickstart_branch_locked)
 
 print(f"SUMMARY degenerate pass={len(passed)} fail={len(failed)} of {len(passed) + len(failed)} cases")
 sys.exit(1 if failed else 0)

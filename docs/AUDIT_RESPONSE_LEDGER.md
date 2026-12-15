@@ -93,4 +93,13 @@
 ## 口径与复跑
 
 明细与复跑命令在本机（明细目录不随仓发布）；复跑时按同一「四份结果 + 三份清单」输入重跑，末行必须打印
-`LEDGER total=52 misjudge=24 bydesign=10 pending=18`，与本表任何一格不一致即本表过时，重生成而不是手改。
+`LEDGER total=52 misjudge=21 bydesign=9 pending=18 failopen=4`，与本表任何一格不一致即本表过时，重生成而不是手改。
+
+**三处一致由机械闸钉住**（明细 52 行 ⟷ 上面汇总表 ⟷ 这行口径）：
+
+```bash
+python3 tools/check_ledger.py    # 或 make ledger
+```
+期望末行：`LEDGER-CHECK OK | total=52 misjudge=21 bydesign=9 pending=18 failopen=4`，RC=0；
+任一处数字不对（含口径行还是旧的四键格式、缺 failopen）⇒ `LEDGER-CHECK FAIL | <哪一格>` + RC=1。
+这张表以前就漏过一次：逐条早是 21/9/18/4，口径行还写着 `misjudge=24 bydesign=10` —— 手工对齐不可信，交给脚本。

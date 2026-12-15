@@ -1,6 +1,7 @@
 # 可移植性自证（clone 下来就能跑）
 
-> 目的：让**另一个 agent 或另一台机器**拿到这些仓之后，能用一条命令判断「它是不是只在我这台机器上能跑」。
+> 目的：让**另一个 agent 或另一台机器**拿到**本仓（`qing-plugins`）**之后，能用一条命令判断「它是不是只在我这台机器上能跑」。
+> 这份声明**只给本仓背书**：同级仓（`progressive-disclosure` / `capability-forest` / `hq` 等）的状态由它们自己的副本各自出证，本文件不替它们打分。
 >
 > 本版起，文内所有数字都由 `scripts/portability_check.sh` **现读打印**——你粘命令得到的回显，就是下面表格的来源。表与实测漂移时，`--verify-doc` 会直接红（见 §3），不靠人记。
 
@@ -74,7 +75,7 @@ bash scripts/portability_check.sh --verify-doc
 | `make` | 仅 `make xxx` 这层糖 | 用等价 Python 入口即可（见 §7），**不是**不可用 | 想用 make 就装；Windows 不必 |
 | `python3 ≥3.10` | 全部 | 语法/标准库差异 | 升级 python |
 | 质量自检工具（vendor 进各仓 `tools/` 目录） | `pd` / `forest` / `hq`（本仓不持有） | **已改为仓内 vendored**，不依赖外部路径 | 无需动作；各仓副本旁另有来源声明 |
-| 跨仓锚点（`anchors`） | `forest` / `hq` | 单独 clone 时显式 `SKIP`（**不计 PASS**） | 想核就同级 clone `qing-plugins` |
+| 跨仓锚点（`anchors`） | `forest` / `hq` | **不一样，分开记**：`forest` 单独 clone 时显式 `SKIP`（**不计 PASS**）；`hq` 单独 clone 是**快照 PASS**——hq 仓自带跨仓索引快照（hq 仓内的 tools/cross_repo_index.json），含 `qing-plugins`@`6a23fb0` 的 9 个包，hq 仓的 check_claims.py（不在本仓）直接对着快照核，实测回显 `PASS cross-repo-anchors 6 条锚点均在 qing-plugins@6a23fb0e 快照（9 个包）里`、`OK 全部核对通过（无 FAIL、无 SKIP）` | 想逐条现算：同级 clone `qing-plugins`（`hq` 只有显式 `--skip-anchors` 才会转成 SKIP） |
 
 ## 5. 两个坑（我们踩过，别人会再踩）
 
@@ -97,15 +98,25 @@ bash scripts/portability_check.sh --verify-doc
 | 有 python、没 make（Linux/macOS） | `python3 tools/ci_entry.py` | 本机实测 `RC=0`，末行 `SUMMARY pass=18 fail=0 skip=0 of 18 checks` |
 | Windows PowerShell | `python tools\ci_entry.py` | **未实测**（本机无 pwsh）。入口只用标准库；`python tools/ci_entry.py --list` 这半截在本机实测 `RC=0`，与 Windows 的差别只在路径分隔符 |
 
-机器读用 `--json`：stdout **整份**是 `{"checks":[…],"summary":{…},"rc":N}`，可直接 `json.load`；只跑一段用 `--only <步骤名>`：
+机器读用 `--json`：stdout **整份**是 `{"checks":[…],"summary":{…},"rc":N,"partial":bool}`，可直接 `json.load`。
+
+**`status` 只有小写三态 `pass` / `fail` / `skip`**（三仓统一口径）。子检查器若吐出集合外的值（含大写 `"PASS"`），
+入口会往 stderr 报「非法 status」并让进程非 0 —— 不认识的状态不许原样进 JSON，否则下游按 status 计数会把它静默吞掉。
+
+**`--only <步骤名>`（逗号分隔可多选）的语义**：未选的步骤各记一条 `skip`，`rc` **只由 `fail` 决定**
+（全是 skip 的部分执行也是 `rc=0`），JSON 带 `"partial": true`。这三点在 `--help` 里同样写着。
 
 ```bash
 python3 tools/ci_entry.py --list
-python3 tools/ci_entry.py --only privacy_scan --json
+python3 tools/ci_entry.py --only privacy_scan --json     # → partial:true, 其余步骤 skip, rc=0
 ```
 
 > JSON 模式**不**打末行 `SUMMARY`：`cmd > f 2>&1` 会把那行尾巴混进同一份文件，`json.load` 当场 `Extra data`。
 > 计数不因此漂移——两种模式从同一份记录渲染（文本模式的末行 `SUMMARY pass=… fail=… skip=… of N checks` 只是渲染结果）。
+
+文档闸本身也有红法：`--verify-doc` 遇到「表里的仓在本地找不到 clone」时**判红**（`SKIP` 不许当通过——
+核不了就是没证），并把缺的仓名列出来、提示用 `PORTABILITY_CLONES="仓名=/路径"` 指定。改这道闸后先跑
+`bash scripts/portability_check.sh --selftest`：它假造一行「不存在的仓」，必须非 0，否则说明闸被改成了纸糊。
 
 跨平台细节：`quickstart/check.sh` 与 `scripts/adopt_smoke.py` 里取临时目录已改成 `tempfile.mkdtemp`（不再用 `mktemp` / 固定 `/tmp`）；
 `scripts/adopt_smoke.py` 用 `pathlib` 拼路径。`quickstart/check.sh` 本身仍是 bash（它是「拿到仓的人」的 30 秒入口），

@@ -27,8 +27,10 @@
 ```bash
 python3 guard.py AGENTS.template.md      # 期望 OK 命中全部 4 条，RC=0
 bash selftest.sh                         # 期望 SUMMARY selftest pass=4 fail=0，RC=0
-grep -v "只收紧不放宽" constraints.txt > /tmp/min.txt \
-  && python3 guard.py AGENTS.template.md /tmp/min.txt; echo "RC=$?"
+T="$(mktemp -d)"
+grep -v "只收紧不放宽" constraints.txt > "$T/min.txt" \
+  && python3 guard.py AGENTS.template.md "$T/min.txt"; rc=$?
+rm -rf "$T"; echo "RC=$rc"
 ```
 第三条期望 **RC≠0**（清单少一条必须红）；它和 `selftest.sh` 的第 4 步同一条道理。
 

@@ -2,7 +2,10 @@
 #   make ≥3.81、python3 ≥3.10、git（基线/元数据检查读 git）、
 #   PyYAML（l0-safety-guard 读 rules.yaml；缺它 golden 会走内置兜底规则，
 #   表现为「用例静默不命中」，所以 deps-check 把它当硬依赖）
-.PHONY: test syntax scan ci quality all baseline baseline-check conformance pkgtest golden evidence deps-check ci-degenerate adopt
+.PHONY: test syntax scan ci quality all baseline baseline-check conformance pkgtest golden evidence deps-check ci-degenerate adopt ledger
+
+ledger:  ## 台账三处一致校验（明细 52 行 / 汇总表 / 口径行），不一致即 RC!=0
+	python3 tools/check_ledger.py
 
 deps-check:  ## 显式声明并校验运行时依赖（裸环境必须红在这里，而不是跑到 15/18）
 	@missing=""; \

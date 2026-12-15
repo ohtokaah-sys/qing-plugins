@@ -2,8 +2,8 @@
 # -*- coding: utf-8 -*-
 """模拟「别人刚拿到这个仓」的最短路径（纯标准库：tempfile/pathlib）。
 
-老版是 bash + `mktemp -d /tmp/adopt_smoke.XXXXXX` + 手工拼路径：Windows 侧没有 mktemp，
-固定 /tmp 也不再是「随便哪台机器都有的目录」。这里改成 tempfile.mkdtemp（尊重 TMPDIR）
+老版是 bash + `mktemp -d`（把临时目录钉在系统临时目录上）+ 手工拼路径：Windows 侧没有 mktemp，
+固定路径也不再是「随便哪台机器都有的」。这里改成 tempfile.mkdtemp（尊重 TMPDIR）
 + pathlib 拼路径，逻辑一个字没放宽：
 
   正常路径：把 quickstart/ 最小子集拷进空目录，跑它的入口脚本必须 RC=0

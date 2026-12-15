@@ -7,6 +7,26 @@
 cd "$(dirname "$0")" || exit 2
 GOLDEN=golden.tsv
 [ -f "$GOLDEN" ] || { echo "FAIL 缺 $GOLDEN —— 没有独立基线，绿无意义"; exit 2; }
+
+# ------------------------------------------------- 文档↔用例计数闸（ADOPT_EXPECTED_CASES）
+# 文档说 4 个用例、仓里却有 5/6 个，就是「诚实分」上的假信号。这条闸把三处钉在一起：
+#   ADOPT_EXPECTED_CASES（这里的常量）/ ADOPT.md 里写的 pass=N / cases/*.json 的实际个数。
+# 任一处对不上 ⇒ 非 0。改用例就三处一起改，忘改一处当场红。
+ADOPT_EXPECTED_CASES=6
+ADOPT_MD=../ADOPT.md
+n_cases=$(ls cases/*.json 2>/dev/null | wc -l | tr -d ' ')
+if [ ! -f "$ADOPT_MD" ]; then
+  echo "FAIL 文档↔用例计数闸：找不到 $ADOPT_MD —— 无法核对，按红处理（不许当通过）"; exit 2
+fi
+doc_cases=$(sed -n 's/.*SUMMARY pass=\([0-9][0-9]*\) fail=0 total=\([0-9][0-9]*\)`.*/\1/p' "$ADOPT_MD" | head -1)
+if [ "$n_cases" -ne "$ADOPT_EXPECTED_CASES" ]; then
+  echo "FAIL 文档↔用例计数闸：ADOPT_EXPECTED_CASES=$ADOPT_EXPECTED_CASES，实际 cases=$n_cases"; exit 2
+fi
+if [ "$doc_cases" != "$ADOPT_EXPECTED_CASES" ]; then
+  echo "FAIL 文档↔用例计数闸：ADOPT.md 写 pass=${doc_cases:-（没找到）} ≠ 实现 $ADOPT_EXPECTED_CASES"; exit 2
+fi
+echo "GATE ADOPT 用例计数对齐：ADOPT.md pass=$doc_cases / cases=$n_cases / 常量=$ADOPT_EXPECTED_CASES"
+
 pass=0; fail=0
 for f in cases/*.json; do
   name=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('name','?'))" "$f")

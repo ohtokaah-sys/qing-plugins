@@ -3,3 +3,4 @@
 03_same_values_new_batch.json	PASS
 04_screenshot_only.json	UNKNOWN
 05_batch_without_evidence.json	UNKNOWN
+06_checks_failed.json	BLOCK

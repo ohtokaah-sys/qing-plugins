@@ -80,7 +80,7 @@
 | G5 非语义 | 是：正则/AST，不经模型 |
 | 载波层 | 运行期（pre-tool） |
 | 输出 | 拒绝 / 放行两态（落地值：拒绝=FAIL，放行=PASS）；**无 UNKNOWN 态**，规则自身异常时「出声 + 放行」（fail-open，已登记，见 `docs/AUDIT_RESPONSE_LEDGER.md` 第 29/41/49 条）；判定记录进运行期日志（位置由插件配置决定，不在本仓） |
-| 回放标定 | 判据纯函数可单测：`legacy/destructive-gate/` 下 7 个 `legacy_*.py` 脚本（本仓内的历史回归夹具）。复跑与回显：<br>`$ ls legacy/destructive-gate/legacy_*.py \| wc -l` → `7`<br>`$ for f in legacy/destructive-gate/legacy_*.py; do python3 "$f" >/dev/null 2>&1; echo "$(basename $f) RC=$?"; done` → 7 行全部 `RC=0`（含 `legacy/destructive-gate/legacy_v7_intent_matrix.py` 输出 `TOTAL 35/35 pass`）；<br>`$ bash quickstart/check.sh` → `SUMMARY pass=5 fail=0 total=5` + `PROBE 期望比对有效` |
+| 回放标定 | 判据纯函数可单测：`legacy/destructive-gate/` 下 7 个 `legacy_*.py` 脚本（本仓内的历史回归夹具）。复跑与回显：<br>`$ ls legacy/destructive-gate/legacy_*.py \| wc -l` → `7`<br>`$ for f in legacy/destructive-gate/legacy_*.py; do python3 "$f" >/dev/null 2>&1; echo "$(basename $f) RC=$?"; done` → 7 行全部 `RC=0`（含 `legacy/destructive-gate/legacy_v7_intent_matrix.py` 输出 `TOTAL 35/35 pass`）；<br>`$ bash quickstart/check.sh` → 首行 `GATE ADOPT 用例计数对齐：ADOPT.md pass=6 / cases=6 / 常量=6`、`SUMMARY pass=6 fail=0 total=6` + `PROBE 期望比对有效` |
 
 > 上表「回放标定」里每个数字都带命令；命令贴进终端就能重出同一结果（工作树未改的前提下）。
 > 注意：这些历史夹具在 `legacy/destructive-gate/` 目录下，**不在** `tests/` 目录里；早期版本把路径写成 tests/ 下面的 legacy_*.py，那个路径在本仓不存在（`ls` 为空），已改。

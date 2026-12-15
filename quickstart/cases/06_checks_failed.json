@@ -1,0 +1,7 @@
+{"name":"来源齐、批次新，但校验有两项没过",
+ "required_sources":["sales.js","stock.js","price.js"],
+ "latest_published_batch":"2026-12-14",
+ "batch":{"id":"B-20261215-01","date":"2026-12-15"},
+ "sources":[{"name":"sales.js","ok":true},{"name":"stock.js","ok":true},{"name":"price.js","ok":true}],
+ "checks":{"rowcount":false,"schema":"bad","checksum":"ok"},
+ "expected":"BLOCK"}

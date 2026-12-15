@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""CI 单入口：一条命令 = 老 `make ci` 的同一套检查（纯标准库，Windows/PowerShell 侧也能跑）。
+"""CI 单入口：一条命令 = 老 `make ci` 的同一套检查（入口本身纯标准库，Windows/PowerShell 侧也能跑；
+第 5 步 scripts/adopt_smoke.py 要调 bash，属唯一例外，见文末「提示」）。
 
 为什么有它：`make ci` 只能在装了 make 的机器上用。把整条链收进一个 Python 入口后，
-「跑全套检查」这件事就不再依赖 make / bash，退出码语义与 `make ci` 保持一致（0=全绿，非 0=有失败）。
+「跑全套检查」这件事就不再依赖 make（bash 只剩第 5 步一处，缺了会红不会静默跳过），
+退出码语义与 `make ci` 保持一致（0=全绿，非 0=有失败）。
 
 链上五步（顺序 = 老 make ci 的顺序，privacy_scan 单列是为了拿到它自己的机读结果）：
   1. ci_checks.py                            结构与规则层（含仓级隐私两条）
@@ -15,15 +17,23 @@
 用法：
   python3 tools/ci_entry.py                      # 等价 make ci：人读，末行 SUMMARY
   python3 tools/ci_entry.py --json               # 机读：stdout 整份是 JSON（rc 在 JSON 里）
-  python3 tools/ci_entry.py --only privacy_scan  # 只跑指定步骤（逗号分隔可多选）
+  python3 tools/ci_entry.py --only privacy_scan  # 只跑指定步骤（逗号分隔可多选）：未选的记 skip，
+                                                # 不让 rc 非 0（rc 只由 fail 决定），JSON 带 partial=true
   python3 tools/ci_entry.py --list               # 列步骤名
 
 --json 结构（固定）：
-  {"checks":[{"name","status","detail"}], "summary":{"pass","fail","skip","total"}, "rc":N}
+  {"checks":[{"name","status","detail"}], "summary":{"pass","fail","skip","total"},
+   "rc":N, "partial":true|false}
+  status 取值只有小写三态 pass|fail|skip；出现集合外的值（含大写 "PASS"）⇒ stderr 报「非法 status」
+  且进程非 0（不认识的状态不许静默传进 JSON —— 下游按 status 计数时会被吞掉，正是假绿的来源）。
+  partial=true 表示这次是部分执行（--only）：未选步骤各记一条 skip，skip 不导致非 0。
   末行 SUMMARY 只在文本模式打：JSON 模式下 stdout 必须整份可解析（下游 `json.load` 直接吃），
   一行人读尾巴会让它当场 ValueError。两者数字同源（同一份 records），不会一处说 12 一处说 13。
 
-退出码：0=全部 pass｜1=有 fail｜2=参数错误/步骤起不来
+退出码（只由 fail 决定）：0=没有 fail（含只有 skip 的部分执行）｜1=有 fail
+                       ｜2=参数错误（--only 未知步骤）/ 子检查器给出非法 status
+提示：本入口本身是纯标准库，但链上第 5 步 scripts/adopt_smoke.py 需要 bash（调 quickstart/check.sh），
+      缺 bash 时该步记 fail（RC≠0），不静默跳过；Windows 走 Git-Bash / WSL。
 """
 import argparse
 import json
@@ -43,6 +53,7 @@ STEPS = (
     ("adopt_smoke", ["scripts/adopt_smoke.py"], False),
 )
 TAG = {"pass": "PASS", "fail": "FAIL", "skip": "SKIP"}
+LEGAL_STATUS = ("pass", "fail", "skip")
 
 
 def _run(argv):
@@ -55,7 +66,11 @@ def _tail(text):
 
 
 def _jsonable(name, argv):
-    """跑支持 --json 的检查器，把它的 checks 抬进来；它吐不出合法 JSON 就是红，不许当通过。"""
+    """跑支持 --json 的检查器，把它的 checks 抬进来；它吐不出合法 JSON 就是红，不许当通过。
+
+    status 只认小写 pass|fail|skip：集合外的值（含大写 "PASS"）记一条 fail 并让整步 rc=2，
+    同时往 stderr 报「非法 status」——不认识的状态原样抬进 JSON，下游按 status 计数时会静默吞掉。
+    """
     p = _run(argv + ["--json"])
     try:
         data = json.loads(_tail(p.stdout))
@@ -64,15 +79,28 @@ def _jsonable(name, argv):
         return ([{"name": name, "status": "fail",
                   "detail": "子检查器没吐可解析 JSON（rc=%d）：%s" % (p.returncode, why[:200])}],
                 p.returncode or 1)
-    records = [{"name": str(c.get("name") or name),
-                "status": str(c.get("status") or "fail"),
-                "detail": str(c.get("detail") or "")} for c in data.get("checks") or []]
+    records, illegal = [], []
+    for c in data.get("checks") or []:
+        item = str(c.get("name") or name)
+        raw = str(c.get("status") or "")
+        if raw not in LEGAL_STATUS:
+            illegal.append("%s=%r" % (item, raw))
+            records.append({"name": item, "status": "fail",
+                            "detail": "非法 status %r（只允许 pass|fail|skip）：%s"
+                                      % (raw, str(c.get("detail") or "")[:150])})
+            continue
+        records.append({"name": item, "status": raw,
+                        "detail": str(c.get("detail") or "")})
     if not records:
         records = [{"name": name, "status": "fail",
                     "detail": "子检查器给了空 checks：0 项检查不算通过"}]
     if data.get("rc") != p.returncode:
         records.append({"name": name + ".rc-mismatch", "status": "fail",
                         "detail": "JSON rc=%s 与进程 rc=%d 不一致" % (data.get("rc"), p.returncode)})
+    if illegal:
+        print("ERROR 非法 status：%s（只允许小写 pass|fail|skip，大小写敏感）"
+              % ", ".join(illegal), file=sys.stderr)
+        return records, 2
     return records, p.returncode
 
 
@@ -88,10 +116,11 @@ def _plain(name, argv, echo):
 
 
 def main(argv):
-    ap = argparse.ArgumentParser(description="CI 单入口（等价 make ci，纯 Python）")
-    ap.add_argument("--json", action="store_true", help="机读输出：stdout 整份是 JSON")
+    ap = argparse.ArgumentParser(description="CI 单入口（等价 make ci；入口纯 Python，第 5 步需 bash）")
+    ap.add_argument("--json", action="store_true", help="机读输出：stdout 整份是 JSON，带 rc/partial，不含任何人读尾巴")
     ap.add_argument("--only", action="append", default=[], metavar="NAME",
-                    help="只跑指定步骤（逗号分隔可多选）：%s" % ", ".join(s[0] for s in STEPS))
+                    help="只跑指定步骤（逗号分隔可多选）：未选的记 skip 且不让 rc 非 0（rc 只由 fail 决定），"
+                         "JSON 带 partial=true。可选：%s" % ", ".join(s[0] for s in STEPS))
     ap.add_argument("--list", action="store_true", help="列步骤名后退出")
     args = ap.parse_args(argv)
 
@@ -120,6 +149,9 @@ def main(argv):
             got, step_rc = _jsonable(name, step_argv) if jsonable else _plain(name, step_argv, text)
         except OSError as exc:
             got, step_rc = [{"name": name, "status": "fail", "detail": "起不来：%s" % exc}], 2
+        if step_rc != 0 and not any(c["status"] == "fail" for c in got):
+            got.append({"name": name + ".step-rc", "status": "fail",
+                        "detail": "步骤 rc=%d 却没有任何 fail 记录（rc 只由 fail 决定）" % step_rc})
         if text and jsonable:
             for c in got:
                 print(TAG.get(c["status"], "FAIL") + " " + c["name"]
@@ -130,9 +162,14 @@ def main(argv):
 
     summary = {k: sum(1 for r in records if r["status"] == k) for k in ("pass", "fail", "skip")}
     summary["total"] = len(records)
+    partial = set(selected) != set(names)
+    rc = 0 if summary["fail"] == 0 else (rc or 1)   # rc 只由 fail 决定：只有 skip 的部分执行必须是 0
     if args.json:
-        print(json.dumps({"checks": records, "summary": summary, "rc": rc}, ensure_ascii=False))
+        print(json.dumps({"checks": records, "summary": summary, "rc": rc,
+                          "partial": partial}, ensure_ascii=False))
     else:
+        if partial:
+            print("NOTE 部分执行（--only）：未选步骤记 skip，skip 不导致非 0；JSON 模式下带 partial=true")
         print("SUMMARY pass=%d fail=%d skip=%d of %d checks"
               % (summary["pass"], summary["fail"], summary["skip"], summary["total"]))
     return rc
