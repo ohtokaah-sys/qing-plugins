@@ -20,22 +20,8 @@ deps-check:  ## 显式声明并校验运行时依赖（裸环境必须红在这�
 	fi; \
 	echo "DEPS ok | $$(python3 -V 2>&1) | make $$(make -v | sed -n 1p | awk '{print $$3}') | $$(git --version) | PyYAML $$(python3 -c 'import yaml;print(yaml.__version__)')"
 
-test:  ## 回归层：三段（legacy 脚本 / 9 包合成夹具契约 / 包级冒烟）各自独立执行——任一段红都不阻断后两段，最后按汇总 RC 退出
-	@rc1=0; rc2=0; rc3=0; rc4=0; \
-	echo "== [1/4] legacy 脚本回归：python3 tools/run_tests.py =="; \
-	python3 tools/run_tests.py || rc1=$$?; \
-	echo "== [2/4] 9 包合成夹具契约：python3 tests/pkg/test_package_contracts.py =="; \
-	python3 tests/pkg/test_package_contracts.py || rc2=$$?; \
-	echo "== [3/4] 包级冒烟：python3 tools/run_pkg_tests.py =="; \
-	python3 tools/run_pkg_tests.py || rc3=$$?; \
-	echo "== [4/4] 隐私规则正负矩阵：python3 tools/privacy_scan.py --selftest =="; \
-	python3 tools/privacy_scan.py --selftest || rc4=$$?; \
-	echo "== 跑过什么：[1]legacy 回归 [2]9 包契约 [3]包级冒烟 [4]隐私规则自检（四段均已执行，未被前一段短路）"; \
-	echo "SUMMARY make-test segments=4 rc1_legacy=$$rc1 rc2_contracts=$$rc2 rc3_pkg_tests=$$rc3 rc4_privacy=$$rc4"; \
-	if [ "$$rc1" -ne 0 ] || [ "$$rc2" -ne 0 ] || [ "$$rc3" -ne 0 ] || [ "$$rc4" -ne 0 ]; then \
-		echo "SUMMARY make-test FAIL（按汇总 RC 退出；未通过的段看上面 rc）"; exit 1; \
-	fi; \
-	echo "SUMMARY make-test PASS（四段全部 rc=0）"
+test:  ## 回归层：四段（legacy 脚本 / 9 包合成夹具契约 / 包级冒烟 / 隐私规则自检）各自独立执行——任一段红都不阻断其余段，最后按汇总 RC 退出。四段的实现只在 tools/ci_test_segments.py（本目标只是转发：Windows 无 make 时跑同一个脚本，判据不分叉）
+	python3 tools/ci_test_segments.py
 
 baseline:  ## 重录 docs/TEST_BASELINE.md（本机 HOME 与空白 HOME 各跑一次 make test）→ 紧接一次 --check
 	@echo "注：GNU make 会把 --check 当未知选项静默丢弃（不进 MAKECMDGOALS）。本目标 = 重录 + 紧接一次校验；只想校验、不写文件请用 make baseline-check。"

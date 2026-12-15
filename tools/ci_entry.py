@@ -52,6 +52,16 @@ STEPS = (
     ("degenerate", ["tests/ci/test_ci_checks_degenerate.py"], False),
     ("adopt_smoke", ["scripts/adopt_smoke.py"], False),
 )
+
+# 可点名的扩展步骤（不在默认链里）：`test` = 老 `make test` 的那四段，实现只在
+# tools/ci_test_segments.py（Makefile 的 test 目标也转发到它，判据只有一份）。
+# 为什么不进默认链：链上第 3 步 gen_baseline --check 自己就要跑两遍这四段（两口径），
+# test 若也在默认链，一次 make ci 就会把四段回归跑三遍 —— 检查链会从「结构检查」变成全量回归。
+# 要用就点名：python3 tools/ci_entry.py --only test（tools/gen_baseline.py 就是这么调的）。
+EXTRA_STEPS = (
+    ("test", ["tools/ci_test_segments.py"], False),
+)
+ALL_STEPS = STEPS + EXTRA_STEPS
 TAG = {"pass": "PASS", "fail": "FAIL", "skip": "SKIP"}
 LEGAL_STATUS = ("pass", "fail", "skip")
 
@@ -120,31 +130,36 @@ def main(argv):
     ap.add_argument("--json", action="store_true", help="机读输出：stdout 整份是 JSON，带 rc/partial，不含任何人读尾巴")
     ap.add_argument("--only", action="append", default=[], metavar="NAME",
                     help="只跑指定步骤（逗号分隔可多选）：未选的记 skip 且不让 rc 非 0（rc 只由 fail 决定），"
-                         "JSON 带 partial=true。可选：%s" % ", ".join(s[0] for s in STEPS))
-    ap.add_argument("--list", action="store_true", help="列步骤名后退出")
+                         "JSON 带 partial=true。可选：%s" % ", ".join(s[0] for s in ALL_STEPS))
+    ap.add_argument("--list", action="store_true", help="列步骤名后退出（默认链 5 步 + 可点名的 test）")
     args = ap.parse_args(argv)
 
-    names = [s[0] for s in STEPS]
+    names = [s[0] for s in STEPS]              # 默认链（= make ci），顺序即输出顺序
+    all_names = [s[0] for s in ALL_STEPS]      # 含扩展步骤（--only 点名用）
     if args.list:
-        for n in names:
+        for n in all_names:
             print(n)
         return 0
     picked = [x.strip() for chunk in args.only for x in chunk.split(",") if x.strip()]
-    unknown = [x for x in picked if x not in names]
+    unknown = [x for x in picked if x not in all_names]
     if unknown:
-        print("ERROR 未知步骤 %s；可选：%s" % (unknown, ", ".join(names)), file=sys.stderr)
+        print("ERROR 未知步骤 %s；可选：%s" % (unknown, ", ".join(all_names)), file=sys.stderr)
         return 2
     selected = picked or names
     text = not args.json
 
+    chosen = [s[0] for s in ALL_STEPS if s[0] in selected]
     records, rc = [], 0
-    for i, (name, step_argv, jsonable) in enumerate(STEPS, 1):
+    for name, step_argv, jsonable in ALL_STEPS:
         if name not in selected:
             # 没跑就不编造它内部的检查名：整步记一条 skip，看得见「这项没验」。
-            records.append({"name": name, "status": "skip", "detail": "未选中（--only）"})
+            # 扩展步骤（test）没被点名时整条不出现 —— 默认链的检查条数不因它变动。
+            if name in names:
+                records.append({"name": name, "status": "skip", "detail": "未选中（--only）"})
             continue
         if text:
-            print("== [%d/%d] %s: %s ==" % (i, len(STEPS), name, " ".join(["<python>"] + step_argv)))
+            print("== [%d/%d] %s: %s ==" % (chosen.index(name) + 1, len(chosen), name,
+                                            " ".join(["<python>"] + step_argv)))
         try:
             got, step_rc = _jsonable(name, step_argv) if jsonable else _plain(name, step_argv, text)
         except OSError as exc:

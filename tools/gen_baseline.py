@@ -6,8 +6,11 @@
     python3 tools/gen_baseline.py --check    # CI 用：重跑并比对已提交的数字，漂移即失败
 
 为什么存在：README 里的 pass/fail/RC 数字被手写过四次，每次都和实测对不上（9/0、21/21、均 RC=0…）。
-数字一旦是手抄的，就一定会漂。这里把「跑两次 make test → 解析 SUMMARY → 写表」做成唯一来源，
+数字一旦是手抄的，就一定会漂。这里把「跑两次 test 链（本机/空白 HOME 两口径）→ 解析 SUMMARY → 写表」做成唯一来源，
 README 只链接生成结果。
+
+test 链怎么跑：经 `tools/ci_entry.py --only test`（= 老 `make test` 的四段，实现只在
+`tools/ci_test_segments.py`）。不再 shell 调 make —— Windows 上没装 make 时那是 `FileNotFoundError`。
 
 两个口径：
     本机 HOME  = 继承环境里的 $HOME（已部署的 ~/.hermes）
@@ -30,11 +33,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "TEST_BASELINE.md"
 TIMEOUT = 900
+PY = sys.executable or "python3"   # 与 ci_entry.py 同口径：跑子步骤用当前解释器，不靠 PATH 里的 python3
 
 RE_LEGACY = re.compile(r"^SUMMARY pass=(\d+) fail=(\d+) skip=(\d+)\s*$")
 RE_CONTRACTS = re.compile(r"^SUMMARY pkg_contracts pass=(\d+) fail=(\d+) of (\d+)\s*$")
 RE_PKGTESTS = re.compile(r"^SUMMARY pkg_tests pass=(\d+) fail=(\d+) of (\d+) packages\s*$")
 RE_CASES = re.compile(r"^SUMMARY cases pass=(\d+) fail=(\d+) skip=(\d+) of (\d+)\s*$")
+# ci_entry 的收尾汇总（"SUMMARY pass=N fail=0 skip=0 of N checks"）：包装层统计，不是测试段数字
+RE_META_SUMMARY = re.compile(r"^SUMMARY pass=\d+ fail=\d+ skip=\d+ of \d+ checks$")
 
 # 空白口径必须连「部署指针」一起清掉：只要 HERMES_HOME 还在，夹具就会绕过 $HOME 去读
 # 作者本机的 ~/.hermes（C01 实测：只换 HOME 不换 HERMES_HOME 时 s2d_gate.py 仍被找到，
@@ -53,8 +59,13 @@ def _git(*args: str) -> str:
     return r.stdout.strip()
 
 
-def run_make_test(blank_home: bool) -> dict:
-    """跑一次 make test。blank_home=True 时用全新 mktemp 目录当 HOME。"""
+def run_test_chain(blank_home: bool) -> dict:
+    """跑一次 test 链（= 老 make test 的四段）。blank_home=True 时用全新 mktemp 目录当 HOME。
+
+    经 tools/ci_entry.py 的 test 步骤跑，而不是 shell 调 make：Windows 无 make 时
+    subprocess 直接 FileNotFoundError；判据（哪四段/顺序/汇总 rc）在 ci_entry 的 test 步骤
+    = tools/ci_test_segments.py 里只有一份，make 与否不分叉。
+    """
     env = dict(os.environ)
     tmp_home = None
     if blank_home:
@@ -65,9 +76,11 @@ def run_make_test(blank_home: bool) -> dict:
         home_desc = tmp_home + (f"；已清 {','.join(dropped)}" if dropped else "；无部署指针")
     else:
         mode, home_desc = "本机 HOME（继承 $HOME）", os.environ.get("HOME", "?")
+    cmd = [PY, "tools/ci_entry.py", "--only", "test"]
+    print(f"[baseline] {mode}：跑 {' '.join(cmd)}（cwd={ROOT}）", flush=True)
     t0 = time.time()
     try:
-        r = subprocess.run(["make", "test"], cwd=ROOT, env=env,
+        r = subprocess.run(cmd, cwd=ROOT, env=env,
                            capture_output=True, text=True, timeout=TIMEOUT)
     finally:
         if tmp_home:
@@ -208,7 +221,11 @@ def _render_raw_summary_lines(runs: list[dict]) -> list[str]:
              "> `--check` 也只比对那两个数字；`act=` 不参与判红。", ""]
     for r in runs:
         sums = [l for l in r["raw"].splitlines()
-                if l.startswith(("SUMMARY", "CASES", "SKIP-DETAIL", "TOTAL"))]
+                if l.startswith(("SUMMARY", "CASES", "SKIP-DETAIL", "TOTAL"))
+                # ci_entry 自己收尾那行「SUMMARY pass=… of N checks」是包装层统计（选中几步就几件），
+                # 不是测试段的数字；放进来会让基线跟着「这次选了哪些步骤」漂。测试段的
+                # SUMMARY（含 make-test 那两行）不受影响。
+                and not RE_META_SUMMARY.match(l)]
         lines += [f"**{r['mode']}** rc={r['rc']}", "", "```"] + (sums or ["（没有 SUMMARY 行）"]) + ["```", ""]
     return lines
 
@@ -310,7 +327,7 @@ def main() -> int:
     ap.add_argument("--check", action="store_true", help="与已提交基线比对（含 skip/cases），漂移即 exit 1")
     args = ap.parse_args()
 
-    runs = [run_make_test(blank_home=False), run_make_test(blank_home=True)]
+    runs = [run_test_chain(blank_home=False), run_test_chain(blank_home=True)]
     md = render(runs)
 
     if args.check:
