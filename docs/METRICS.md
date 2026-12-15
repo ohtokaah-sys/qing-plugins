@@ -34,7 +34,7 @@
 |:--|:--|:--|:--|
 | 环境不可判定 | 宿主机判据脚本缺失（`[内部] …/s2d_gate.py`）、示例外挂盘不存在的用例 | `SKIP-DETAIL` 正文 + `SUMMARY cases … skip=N` | 不影响 RC（fail 才影响） |
 | 主动不跑 | `tools/ci_entry.py --only <step>` 未选的步骤 | JSON `status=skip` + `"partial": true`，末行 `skip=N` | 不影响 RC；**全 skip 也是 0** |
-| 跨仓锚点 | 隔壁仓独立克隆时的锚点用例（forest 独立克隆 ⇒ 显式 SKIP；hq 单独 clone ⇒ 按 hq 仓自带的跨仓索引快照判 PASS——那份快照不在本仓；要实时核得同级 clone，hq 没有 `--skip-anchors` 这种开关） | 各自末行 `skip=` | 不影响 RC |
+| 跨仓锚点 | 隔壁仓独立克隆时的锚点用例（forest 独立克隆 ⇒ 显式 SKIP；hq 单独 clone ⇒ 按 hq 仓自带的跨仓索引快照判 PASS——那份快照不在本仓；要实时核得同级 clone，hq 侧没有跳过锚点的那种开关） | 各自末行 `skip=` | 不影响 RC |
 
 - **复跑**：`python3 tools/run_tests.py`（看 `SUMMARY cases`）、`python3 tools/ci_entry.py --only test`（看 partial）
 - **末行**（2026-12-15）：`SUMMARY cases pass=31 fail=0 skip=3 of 34`；`--only` 形态 `{'pass': 1, 'fail': 0, 'skip': 4, 'total': 5}` 且 `rc=0`

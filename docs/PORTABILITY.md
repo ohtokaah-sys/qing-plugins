@@ -75,7 +75,7 @@ bash scripts/portability_check.sh --verify-doc
 | `make` | 仅 `make xxx` 这层糖 | 用等价 Python 入口即可（见 §7），**不是**不可用 | 想用 make 就装；Windows 不必 |
 | `python3 ≥3.10` | 全部 | 语法/标准库差异 | 升级 python |
 | 质量自检工具（vendor 进各仓 `tools/` 目录） | `pd` / `forest` / `hq`（本仓不持有） | **已改为仓内 vendored**，不依赖外部路径 | 无需动作；各仓副本旁另有来源声明 |
-| 跨仓锚点（`anchors`） | `forest` / `hq` | **不一样，分开记**：`forest` 单独 clone 时显式 `SKIP`（**不计 PASS**）；`hq` 单独 clone 是**快照 PASS**——hq 仓自带跨仓索引快照（hq 仓内的 tools/cross_repo_index.json），含 `qing-plugins`@`6a23fb0` 的 9 个包，hq 仓的 check_claims.py（不在本仓）直接对着快照核，实测回显 `PASS cross-repo-anchors 6 条锚点均在 qing-plugins@6a23fb0e 快照（9 个包）里`、`OK 全部核对通过（无 FAIL、无 SKIP）` | 想逐条现算：同级 clone `qing-plugins` —— hq 侧没有 `--skip-anchors` 这类开关，单独 clone 就只走快照 PASS；要实时核必须有同级 clone |
+| 跨仓锚点（`anchors`） | `forest` / `hq` | **不一样，分开记**：`forest` 单独 clone 时显式 `SKIP`（**不计 PASS**）；`hq` 单独 clone 是**快照 PASS**——hq 仓自带跨仓索引快照（hq 仓内的 tools/cross_repo_index.json），含 `qing-plugins`@`6a23fb0` 的 9 个包，hq 仓的 check_claims.py（不在本仓）直接对着快照核，实测回显 `PASS cross-repo-anchors 6 条锚点均在 qing-plugins@6a23fb0e 快照（9 个包）里`、`OK 全部核对通过（无 FAIL、无 SKIP）` | 想逐条现算：同级 clone `qing-plugins` —— hq 侧没有跳过锚点的开关，单独 clone 就只走快照 PASS；要实时核必须有同级 clone |
 
 ## 5. 两个坑（我们踩过，别人会再踩）
 
