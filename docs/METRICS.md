@@ -18,11 +18,11 @@
 
 - **是什么**：两个不同的 N 都长这个样子，别混。
   - `tools/ci_checks.py` 的 N = 该文件 `CHECKS` 列表的长度（一项一条 PASS/FAIL 明细），当前 14。
-  - `tools/ci_entry.py` 的 N = 五步链合并后的条数（14 个检查项 + 隐私扫描 1 + 基线比对 1 + 退化夹具 1 + adopt 冒烟 1），当前 18。
-    这个 18 是**观测值**，不是 14+4 的恒等式；以末行为准。
+  - `tools/ci_entry.py` 的 N = 八步链合并后的条数（14 个检查项 + 隐私扫描 1 + 基线比对 1 + 退化/入口契约夹具 1 + adopt 冒烟 1 + git_meta 1 + cross_engine 1 + demo 1），当前 21。
+    这个 21 是**观测值**，不是 14+7 的恒等式；以末行为准。
 - **怎么算**：`N = len(CHECKS)`；`MIN_CHECKS = 14`（`tools/ci_checks.py:46`）只是**下限**，用来拦「检查项被删」。
 - **复跑**：`python3 tools/ci_checks.py`、`python3 tools/ci_entry.py`
-- **末行**（2026-12-15）：`SUMMARY pass=14 fail=0 of 14 checks` / `SUMMARY pass=18 fail=0 skip=0 of 18 checks`
+- **末行**（2026-12-15）：`SUMMARY pass=14 fail=0 of 14 checks` / `SUMMARY pass=21 fail=0 skip=0 of 21 checks`
 - **已知边界**：KL-01 反证项落在下限之外——`tools/ci_checks.py:45` 的注释写明「删掉它 runs=13 >= MIN_CHECKS 仍然全绿」。
   所以「条数没掉」不等于「检查项没少」，要判少了什么看运行输出里的逐项名单，不看 N。
 
@@ -34,7 +34,7 @@
 |:--|:--|:--|:--|
 | 环境不可判定 | 宿主机判据脚本缺失（`[内部] …/s2d_gate.py`）、示例外挂盘不存在的用例 | `SKIP-DETAIL` 正文 + `SUMMARY cases … skip=N` | 不影响 RC（fail 才影响） |
 | 主动不跑 | `tools/ci_entry.py --only <step>` 未选的步骤 | JSON `status=skip` + `"partial": true`，末行 `skip=N` | 不影响 RC；**全 skip 也是 0** |
-| 跨仓锚点 | 隔壁仓独立克隆时的锚点用例（forest 独立克隆 ⇒ 显式 SKIP；hq 独立克隆 ⇒ 快照 PASS；hq `--skip-anchors` ⇒ SKIP） | 各自末行 `skip=` | 不影响 RC |
+| 跨仓锚点 | 隔壁仓独立克隆时的锚点用例（forest 独立克隆 ⇒ 显式 SKIP；hq 单独 clone ⇒ 按 `tools/cross_repo_index.json` 快照判 PASS；要实时核得同级 clone，hq 没有 `--skip-anchors` 这种开关） | 各自末行 `skip=` | 不影响 RC |
 
 - **复跑**：`python3 tools/run_tests.py`（看 `SUMMARY cases`）、`python3 tools/ci_entry.py --only test`（看 partial）
 - **末行**（2026-12-15）：`SUMMARY cases pass=31 fail=0 skip=3 of 34`；`--only` 形态 `{'pass': 1, 'fail': 0, 'skip': 4, 'total': 5}` 且 `rc=0`
@@ -77,9 +77,9 @@
 | 数字 | 产出命令 | 看哪一行 |
 |:--|:--|:--|
 | 检查项 14 | `python3 tools/ci_checks.py` | 末行 `SUMMARY pass=… of 14 checks` |
-| 五步链 18 | `python3 tools/ci_entry.py` | 末行 `SUMMARY pass=… skip=… of 18 checks` |
+| 八步链 21 | `python3 tools/ci_entry.py` | 末行 `SUMMARY pass=… skip=… of 21 checks` |
 | 四段汇总 | `make test` | 末行 `SUMMARY make-test segments=4 rc1_… rc4_…` |
-| 基线四类数字 | `make baseline` / `make baseline-check` | `docs/TEST_BASELINE.md` 表格 + `[baseline] OK … 一致` 两行 |
+| 基线五组数字 | `make baseline` / `make baseline-check` | `docs/TEST_BASELINE.md` 表格 + `[baseline] OK … 一致` 两行；**重跑只允许 `生成时间` 与 `生成时 HEAD` 两行变化**，五组数字必须逐字稳定；表头不得含耗时列（`--check` 会点名拒绝） |
 | golden 9 包 77 例 | `make golden` | 末行 `SUMMARY golden packages=9 …` |
 | 隐私扫描 | `python3 tools/privacy_scan.py` | `SCANNED <n> …`、`TOTAL 0`；RC=0 才算干净 |
 | 证据链 | `make evidence` | 末行 `SUMMARY evidence pass=N fail=M` |
@@ -91,7 +91,7 @@
 ## 6. 最小复跑链
 
 ```bash
-make ci            # 权威门禁：五步链，末行 SUMMARY pass=… of 18 checks
+make ci            # 权威门禁：八步链，末行 SUMMARY pass=… of 21 checks
 make test          # 回归层四段，末行 SUMMARY make-test segments=4 …
 make golden        # golden 矩阵，末行 SUMMARY golden packages=9 …
 make evidence      # 证据链，末行 SUMMARY evidence pass=…

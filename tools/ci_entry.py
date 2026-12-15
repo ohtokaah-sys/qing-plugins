@@ -7,12 +7,20 @@
 「跑全套检查」这件事就不再依赖 make（bash 只剩第 5 步一处，缺了会红不会静默跳过），
 退出码语义与 `make ci` 保持一致（0=全绿，非 0=有失败）。
 
-链上五步（顺序 = 老 make ci 的顺序，privacy_scan 单列是为了拿到它自己的机读结果）：
+链上八步（顺序 = 老 make ci 的顺序，privacy_scan 单列是为了拿到它自己的机读结果）：
   1. ci_checks.py                            结构与规则层（含仓级隐私两条）
   2. privacy_scan.py                         隐私扫描（与 1 里的两条互为对照，重复但有独立结论）
   3. gen_baseline.py --check                 测试基线一致性
   4. tests/ci/test_ci_checks_degenerate.py   退化夹具（守卫真的会红吗）
+     tests/ci/test_ci_entry_contract.py      入口契约（--list 裸名 / --help 带步→命令 / --json 的 stderr 为空）
   5. scripts/adopt_smoke.py                  外部最短路径冒烟 + 退化
+  6. tests/git_meta/test_descriptive_reference.py  描述性引用的元数据（文案里的数 vs git 事实）
+  7. tests/cross_engine/run.py               claims 覆盖（认领的条数 vs 实测能覆盖的条数）
+  8. demo/demo.py + demo/_mutant.py          demo 必须全绿，变异体必须被抓到（后者期望 rc=1）
+
+第 6-8 步对应原先「目录在仓里、但没有任何闸跑它」的那三处（`tests/git_meta/`、`tests/cross_engine/`、
+`demo/`）：移走它们，`make ci` 原先照样 18/18 全绿 —— 三个目录的守卫等于纸做的。现在各占一条记录，
+移走即红（子进程起不来 ⇒ 该步记 fail）。
 
 用法：
   python3 tools/ci_entry.py                      # 等价 make ci：人读，末行 SUMMARY
@@ -44,13 +52,22 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PY = sys.executable or "python3"
 
-# (步骤名, 参数(相对仓根), 该步骤支持 --json 吗)
+# (步骤名, 命令表, 该步骤支持 --json 吗)
+# 命令表两种写法：list[str] = 单条命令（期望 rc=0）；list[(argv, 期望rc)] = 多条按序跑，
+# 任何一条的实际 rc ≠ 它的期望 rc ⇒ 整步 fail（demo 用第二种，见下）。
 STEPS = (
     ("ci_checks", ["tools/ci_checks.py"], True),
     ("privacy_scan", ["tools/privacy_scan.py"], True),
     ("baseline_check", ["tools/gen_baseline.py", "--check"], False),
-    ("degenerate", ["tests/ci/test_ci_checks_degenerate.py"], False),
+    # ci 自身的两条夹具：①退化态必须红 ②入口契约（--list/--help/--json stderr）
+    ("degenerate", [(["tests/ci/test_ci_checks_degenerate.py"], 0),
+                    (["tests/ci/test_ci_entry_contract.py"], 0)], False),
     ("adopt_smoke", ["scripts/adopt_smoke.py"], False),
+    ("git_meta", ["tests/git_meta/test_descriptive_reference.py"], False),
+    ("cross_engine", ["tests/cross_engine/run.py"], False),
+    # demo.py 演「拦/放/边界」三条，必须全绿；_mutant.py 把判据改坏后必须被抓到 ——
+    # 期望 rc=1。变异抓不住（rc=0）要记红，否则「demo 证明门禁会红」这句话没人验。
+    ("demo", [(["demo/demo.py"], 0), (["demo/_mutant.py"], 1)], False),
 )
 
 # 可点名的扩展步骤（不在默认链里）：`test` = 老 `make test` 的那四段，实现只在
@@ -114,24 +131,67 @@ def _jsonable(name, argv):
     return records, p.returncode
 
 
+def _cmds(step_argv):
+    """把命令表规范化成 [(argv, 期望rc), …]：裸 list[str] = 单条命令、期望 rc=0。"""
+    if step_argv and isinstance(step_argv[0], tuple):
+        return [(list(a), w) for a, w in step_argv]
+    return [(list(step_argv), 0)]
+
+
+def _fmt(step_argv):
+    """人读的命令串（--help 与 [i/n] 步骤头共用），多命令用 ' ; ' 连。"""
+    return " ; ".join("<python> " + " ".join(a) + ("" if w == 0 else "（期望 rc=%d）" % w)
+                      for a, w in _cmds(step_argv))
+
+
 def _plain(name, argv, echo):
-    """不吐 JSON 的步骤：文本原样转出，整步算一条，detail 取最后一行。"""
-    p = _run(argv)
-    out = (p.stdout or "") + (p.stderr or "")
-    if echo and out:
-        print(out.rstrip())
-    detail = _tail(out) or "（无输出）"
-    return [{"name": name, "status": "pass" if p.returncode == 0 else "fail",
-             "detail": "rc=%d | %s" % (p.returncode, detail[:200])}], p.returncode
+    """不吐 JSON 的步骤：文本原样转出，整步算一条，detail 取最后一行。
+
+    命令表按 _cmds 规范化后逐条跑：任何一条实际 rc ≠ 期望 rc ⇒ 整步 fail。
+    期望 rc≠0 的命令（demo 的变异体）在实际 rc 符合时补一行「符合」进输出——
+    否则读日志的人只看到「rc=1」会以为步骤挂了。
+    """
+    chunks, bad = [], None
+    for one, want in _cmds(argv):
+        p = _run(one)
+        out = (p.stdout or "") + (p.stderr or "")
+        if out:
+            chunks.append(out.rstrip())
+        if p.returncode != want:
+            if bad is None:
+                bad = ("%s rc=%d（期望 %d）" % (" ".join(one), p.returncode, want),
+                       p.returncode or 1)
+        elif want != 0:
+            chunks.append("（%s 期望 rc=%d，实际 %d：符合预期）"
+                          % (" ".join(one), want, p.returncode))
+    text = "\n".join(chunks)
+    if echo and text:
+        print(text)
+    detail = _tail(text) or "（无输出）"
+    if bad:
+        return [{"name": name, "status": "fail",
+                 "detail": "%s | %s" % (bad[0], detail[:200])}], bad[1]
+    return [{"name": name, "status": "pass", "detail": "rc=0 | %s" % detail[:200]}], 0
 
 
 def main(argv):
-    ap = argparse.ArgumentParser(description="CI 单入口（等价 make ci；入口纯 Python，第 5 步需 bash）")
-    ap.add_argument("--json", action="store_true", help="机读输出：stdout 整份是 JSON，带 rc/partial，不含任何人读尾巴")
-    ap.add_argument("--only", action="append", default=[], metavar="NAME",
-                    help="只跑指定步骤（逗号分隔可多选）：未选的记 skip 且不让 rc 非 0（rc 只由 fail 决定），"
-                         "JSON 带 partial=true。可选：%s" % ", ".join(s[0] for s in ALL_STEPS))
-    ap.add_argument("--list", action="store_true", help="列步骤名后退出（默认链 5 步 + 可点名的 test）")
+    step_help = ["步骤与命令（`--list` 只打步名，一步一行、无装饰；说明都在这里，机读别去解析 --list）：",
+                 "  默认链（= make ci，顺序即执行顺序）："]
+    step_help += ["    %-13s %s" % (s[0], _fmt(s[1])) for s in STEPS]
+    step_help.append("  可点名、不在默认链里（跑全量回归太重，链上第 3 步自己会跑两遍）：")
+    step_help += ["    %-13s %s" % (s[0], _fmt(s[1])) for s in EXTRA_STEPS]
+    step_help.append("  例：python3 tools/ci_entry.py --only $(python3 tools/ci_entry.py --list)"
+                     "   # 每个步名都能喂 --only")
+    ap = argparse.ArgumentParser(
+        description="CI 单入口（等价 make ci；入口纯 Python，第 5 步需 bash）",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="\n".join(step_help))
+    ap.add_argument("--json", action="store_true", help="机读输出：stdout 整份是 JSON，带 rc/partial，不含任何人读尾巴；成功路径 stderr 必须为空")
+    ap.add_argument("--only", action="append", nargs="+", default=[], metavar="NAME",
+                    help="只跑指定步骤（可逗号多选，也可重复给 --only，也能直接接 --list 的多行输出）："
+                         "未选的记 skip 且不让 rc 非 0（rc 只由 fail 决定），JSON 带 partial=true")
+    ap.add_argument("--list", action="store_true",
+                    help="列步骤名后退出：一行一个，无装饰（默认链 + 可点名的 test）；步→命令见本页末尾")
     args = ap.parse_args(argv)
 
     names = [s[0] for s in STEPS]              # 默认链（= make ci），顺序即输出顺序
@@ -140,7 +200,8 @@ def main(argv):
         for n in all_names:
             print(n)
         return 0
-    picked = [x.strip() for chunk in args.only for x in chunk.split(",") if x.strip()]
+    picked = [x.strip() for chunk in args.only for word in chunk
+              for x in word.split(",") if x.strip()]
     unknown = [x for x in picked if x not in all_names]
     if unknown:
         print("ERROR 未知步骤 %s；可选：%s" % (unknown, ", ".join(all_names)), file=sys.stderr)
@@ -159,7 +220,7 @@ def main(argv):
             continue
         if text:
             print("== [%d/%d] %s: %s ==" % (chosen.index(name) + 1, len(chosen), name,
-                                            " ".join(["<python>"] + step_argv)))
+                                            _fmt(step_argv)))
         try:
             got, step_rc = _jsonable(name, step_argv) if jsonable else _plain(name, step_argv, text)
         except OSError as exc:
@@ -174,6 +235,16 @@ def main(argv):
         records.extend(got)
         if step_rc != 0 and rc == 0:
             rc = step_rc
+
+    # 出口统一校验：记录不论来自子进程 --json、原生步骤还是 _plain，一律过 LEGAL_STATUS。
+    # _plain 的 status 是入口自己写的，看着不可能非法——变异测试（把 "pass" 改成 "PASS"）证明
+    # 没有这层校验时非法值照样进 JSON 且 rc=0：假绿正是从这种「自己人不用验」的位置进来的。
+    illegal = ["%s=%r" % (r["name"], r["status"]) for r in records
+               if r["status"] not in LEGAL_STATUS]
+    if illegal:
+        print("ERROR 非法 status：%s（只允许小写 %s，大小写敏感；本仓不做纠正，直接拒绝）"
+              % (", ".join(illegal), "|".join(sorted(LEGAL_STATUS))), file=sys.stderr)
+        return 2
 
     summary = {k: sum(1 for r in records if r["status"] == k) for k in ("pass", "fail", "skip")}
     summary["total"] = len(records)

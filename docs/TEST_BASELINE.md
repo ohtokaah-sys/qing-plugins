@@ -7,20 +7,24 @@
 > `HERMES_*`/`DG_*` 部署指针的干净口径）下跑一次 `make test`，数字直接取自 SUMMARY 行。
 > README 只链接本文件，不再手写 pass/fail/RC。
 
-- 生成时间：2026-12-15 17:08:58 CST
-- 生成时 HEAD：`6404882`（`640488276a07828918edd728282cba7b3e49b440`），工作树：有未提交改动（本文件除外）
+- 生成时间：2026-12-16 00:15:31 CST
+- 生成时 HEAD：`4b80229`（`4b80229053fee5cc89023ba5fdadf2260719cdef`），工作树：有未提交改动（本文件除外）
   （本文件自身提交后 HEAD 会前移一次，故 sha 可能落后一格；数字与代码同源，--check 只比数字）
 - 命令：`make baseline`；单口径超时 900s
 
-| 环境 | legacy 回归 | 包级契约 | 包冒烟 | 用例级（含 SKIP） | `make test` RC | 耗时 |
-|:--|:--|:--|:--|:--|:--|:--|
-| 本机 HOME（继承 $HOME） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=35 fail=0 of 9 packages` | `pass=31 fail=0 skip=3 of 34` | **0** | 34.1s |
-| 空白 HOME（mktemp -d + 清空部署指针） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=35 fail=0 of 9 packages` | `pass=31 fail=0 skip=3 of 34` | **0** | 3.0s |
+> **重跑的合理差异只有两行**：`生成时间` 与 `生成时 HEAD`。五组数字（legacy / 契约 / 冒烟 /
+> 用例级 / RC）必须逐字稳定 —— 它们动了就是代码或夹具变了，不是「重跑一下」。
+> 耗时**不写进本文件**：本机速度不是仓库事实，写进来只会让每次重跑都脏一行。
+
+| 环境 | legacy 回归 | 包级契约 | 包冒烟 | 用例级（含 SKIP） | `make test` RC |
+|:--|:--|:--|:--|:--|:--|
+| 本机 HOME（继承 $HOME） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=35 fail=0 of 9 packages` | `pass=31 fail=0 skip=3 of 34` | **0** |
+| 空白 HOME（mktemp -d + 清空部署指针） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=35 fail=0 of 9 packages` | `pass=31 fail=0 skip=3 of 34` | **0** |
 
 **用例级合计（两口径）**：68 条 case 被枚举（SKIP 单列，不折算成 PASS）。
 
 
-**门禁口径**：`--check` 同时强制 **本机 HOME** 与 **空白 HOME** 两行，逐列比对 **legacy pass/fail/skip**、**包级契约 pass/fail/of**、**包冒烟 pass/fail/of**、**用例级 pass/fail/skip/of**、**RC**。任何一列缺失（旧格式、手删列、SUMMARY 行没抓到）一律按漂移处理 ⇒ 非 0；耗时只写进文件作信息，不参与比对。
+**门禁口径**：`--check` 同时强制 **本机 HOME** 与 **空白 HOME** 两行，逐列比对 **legacy pass/fail/skip**、**包级契约 pass/fail/of**、**包冒烟 pass/fail/of**、**用例级 pass/fail/skip/of**、**RC**。任何一列缺失（旧格式、手删列、SUMMARY 行没抓到）一律按漂移处理 ⇒ 非 0。耗时不再写进文件，也不参与比对（本机速度不是仓库事实）。
 两行都绿才算绿。用例级 SKIP（例如宿主机归因判据脚本 `[内部] $HERMES_HOME/scripts/s2d_gate.py` 不存在——不在本仓库，故这里不写仓内相对路径，只标 `[内部]` 前缀；检查器按「仓外引用」跳过它，不会误判成仓内文件）单列在表格「用例级」列并进 `SUMMARY cases`，不折算成 PASS；但该列数字必须与实测一致。
 
 **GitHub Actions（ubuntu-latest + py3.11）口径**：runner 上没有作者本机的 `[内部] ~/.hermes` 部署，所以「本机 HOME」行在 runner 上等价于「空白 HOME」行，脚本级数字与上表空白行一致（9/0/0、rc=0）。runner 需要 **PyYAML**（`l0-safety-guard` 的规则文件是 YAML）：缺它时 `checks/gate.py` 不报错而是静默回落内置兜底规则，`legacy_nas_gate` 里走规则文件路径的 ①②③ 会因此「不命中」——这不是实现回归，故 `ci.yml` 的 `full` job 显式 `pip install pyyaml`；万一环境还是缺 PyYAML，那 3 条按用例级 SKIP 计（`SKIP-DETAIL` 写明「环境缺 PyYAML」），不伪装成断言失败。

@@ -75,18 +75,31 @@ bash scripts/portability_check.sh --verify-doc
 | `make` | 仅 `make xxx` 这层糖 | 用等价 Python 入口即可（见 §7），**不是**不可用 | 想用 make 就装；Windows 不必 |
 | `python3 ≥3.10` | 全部 | 语法/标准库差异 | 升级 python |
 | 质量自检工具（vendor 进各仓 `tools/` 目录） | `pd` / `forest` / `hq`（本仓不持有） | **已改为仓内 vendored**，不依赖外部路径 | 无需动作；各仓副本旁另有来源声明 |
-| 跨仓锚点（`anchors`） | `forest` / `hq` | **不一样，分开记**：`forest` 单独 clone 时显式 `SKIP`（**不计 PASS**）；`hq` 单独 clone 是**快照 PASS**——hq 仓自带跨仓索引快照（hq 仓内的 tools/cross_repo_index.json），含 `qing-plugins`@`6a23fb0` 的 9 个包，hq 仓的 check_claims.py（不在本仓）直接对着快照核，实测回显 `PASS cross-repo-anchors 6 条锚点均在 qing-plugins@6a23fb0e 快照（9 个包）里`、`OK 全部核对通过（无 FAIL、无 SKIP）` | 想逐条现算：同级 clone `qing-plugins`（`hq` 只有显式 `--skip-anchors` 才会转成 SKIP） |
+| 跨仓锚点（`anchors`） | `forest` / `hq` | **不一样，分开记**：`forest` 单独 clone 时显式 `SKIP`（**不计 PASS**）；`hq` 单独 clone 是**快照 PASS**——hq 仓自带跨仓索引快照（hq 仓内的 tools/cross_repo_index.json），含 `qing-plugins`@`6a23fb0` 的 9 个包，hq 仓的 check_claims.py（不在本仓）直接对着快照核，实测回显 `PASS cross-repo-anchors 6 条锚点均在 qing-plugins@6a23fb0e 快照（9 个包）里`、`OK 全部核对通过（无 FAIL、无 SKIP）` | 想逐条现算：同级 clone `qing-plugins` —— hq 侧没有 `--skip-anchors` 这类开关，单独 clone 就只走快照 PASS；要实时核必须有同级 clone |
 
 ## 5. 两个坑（我们踩过，别人会再踩）
 
 1. **`SKIP` 不是 `PASS`**：早期版本把跳过的检查也计入通过数（`pass=3` 与 `pass=4` 之争就是这么来的）。现在每个检查项只产生 `PASS / FAIL / SKIP` 之一，`SKIP` 不进 `pass=`。
-2. **生成器的时间戳会让 `git diff` 非空**：跑质量基线生成器后，只有 `recorded_at` 一行会变，其余数字必须稳定；若你看到别的数字变了，说明基线与实测脱钩了。
+2. **生成器写进被提交文件的东西，按生成器分开说**：本仓 `tools/gen_baseline.py` 重跑后，只允许 `生成时间` 与 `生成时 HEAD` 两行变化（`docs/TEST_BASELINE.md` 表头已去掉耗时列——本机速度不是仓库事实，`--check` 会点名拒绝加回）；别仓的 `gen_quality_baseline.py` 只允许 `recorded_at` 一行变化。看到别的数字变了，说明基线与实测脱钩了，不是「重跑的正常噪声」。
 
-## 6. 口径边界（不越界打分）
+## 6. 口径边界（不越界判定）
 
 - **vendor 名（供应商/模型名）属发布口径，不是可移植性**。脚本把它单列在明细里、不计入命中数：所以 `hermes-capability-forest` 的明细会看到 `vendor=2`（它的能力文档正常提厂商名），而可移植性命中仍是 0。发布口径由各仓自己的 `privacy_scan` 门禁负责，本脚本不改判。
 - **同级仓的行只是本机样本**，不构成对他仓的验收；他仓的可移植性由他仓自己的 `make ci` 说。
 - 本脚本不跑 `git history` 维度（历史 blob 里的旧路径见 `KNOWN_LIMITS.md` KL-15），只看**当前工作树**。
+
+### 工作树里还有 `/tmp` 字面量（如实口径，2026-12-16 实测）
+
+本仓**不是**「已无 `/tmp` 引用」——工作树仍有写死的临时路径，多为 demo/fixture/示例与沙箱默认值：
+
+```bash
+grep -rn --binary-files=without-match "/tmp" . --exclude-dir=.git --exclude-dir=__pycache__ | wc -l   # 实测 116
+grep -rl --binary-files=without-match "/tmp" . --exclude-dir=.git --exclude-dir=__pycache__ | wc -l   # 实测 40 个文件
+# 按目录：packages 35 / tools 30 / legacy 19 / tests 17 / docs 7 / demo 6 / 根目录 2
+```
+
+**部署依赖只看 `TMPDIR`**（未设回落到 `/tmp`，见 `KNOWN_LIMITS.md` 的实测段），不看这些字面量；
+运行期真正取临时目录的两处（`quickstart/check.sh`、`scripts/adopt_smoke.py`）已改用 `tempfile`。数字变了 = 有人新增了写死路径，先确认它是不是 fixture。
 
 ## 7. 没有 make、或者在 Windows 上跑什么
 
@@ -95,16 +108,19 @@ bash scripts/portability_check.sh --verify-doc
 | 场景 | 命令 | 验证状态 |
 |---|---|---|
 | 有 make | `make ci` | 本机实测 `RC=0` |
-| 有 python、没 make（Linux/macOS） | `python3 tools/ci_entry.py` | 本机实测 `RC=0`，末行 `SUMMARY pass=18 fail=0 skip=0 of 18 checks` |
+| 有 python、没 make（Linux/macOS） | `python3 tools/ci_entry.py` | 本机实测 `RC=0`，末行 `SUMMARY pass=21 fail=0 skip=0 of 21 checks` |
 | Windows PowerShell | `python tools\ci_entry.py` | **未实测**（本机无 pwsh）。入口只用标准库；`python tools/ci_entry.py --list` 这半截在本机实测 `RC=0`，与 Windows 的差别只在路径分隔符 |
 
 机器读用 `--json`：stdout **整份**是 `{"checks":[…],"summary":{…},"rc":N,"partial":bool}`，可直接 `json.load`。
+成功的 `--json` 路径 stderr **必须是 0 字节**（只有错误才走 stderr）：`python3 tools/ci_entry.py --json 2>/tmp/e.out >/dev/null` 之后 `wc -c </tmp/e.out` 应为 0。
 
 **`status` 只有小写三态 `pass` / `fail` / `skip`**（三仓统一口径）。子检查器若吐出集合外的值（含大写 `"PASS"`），
-入口会往 stderr 报「非法 status」并让进程非 0 —— 不认识的状态不许原样进 JSON，否则下游按 status 计数会把它静默吞掉。
+入口会往 stderr 报「非法 status」、点名是哪一步并让进程 `rc=2`、**不输出 JSON** —— 不认识的状态不许原样进 JSON，
+否则下游按 status 计数会把它静默吞掉。（契约用例：`tests/ci/test_ci_entry_contract.py`，含大写 `PASS` 的变异体。）
 
-**`--only <步骤名>`（逗号分隔可多选）的语义**：未选的步骤各记一条 `skip`，`rc` **只由 `fail` 决定**
-（全是 skip 的部分执行也是 `rc=0`），JSON 带 `"partial": true`。这三点在 `--help` 里同样写着。
+**`--list` 只打步名**：一行一个、无装饰、无缩进，可直接喂 `--only`（`--only $(python3 tools/ci_entry.py --list | tr '\n' ',')`）；
+步名到命令的对应说明在 `--help` 的 epilog 里。`--only <步骤名>`（逗号分隔可多选）的语义：未选的步骤各记一条 `skip`，
+`rc` **只由 `fail` 决定**（全是 skip 的部分执行也是 `rc=0`），JSON 带 `"partial": true`。这三点在 `--help` 里同样写着。
 
 ```bash
 python3 tools/ci_entry.py --list

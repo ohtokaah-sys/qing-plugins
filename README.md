@@ -11,23 +11,58 @@
 > `拦截` 返回 block 阻止工具调用；`改写`/`提醒` 只改动注入给模型的内容或往回复末尾追加警告；`建议`/`观测` 只写日志，不阻止任何操作。
 > 判断某个包能不能挡住某类操作，看这一列，不看包名。
 
+## 这是什么
+
+一组**网关层（hook 层）机械门禁插件**，装在一个真实运行的个人 Agent 网关上用了一年多。它们不在提示词里，在 hook 里：
+模型读不到、改不了。每条插件对应一条已经出过事的规则，用代码而不是嘱咐来执法——能拦的直接拦，拦不了的降级成
+改写/提醒/日志，并在包索引「类型」列写明，不留静默放行。主张一句话：**文本存在 ≠ 被遵守，能机械化的规则一律下沉到网关代码里执行。**
+
+## 5 分钟怎么跑
+
+```bash
+git clone https://github.com/ohtokaah-sys/qing-plugins && cd qing-plugins
+bash quickstart/check.sh
+# 期望末行形如：结论：PASS …（6 个最小用例逐条打印 expected 与实跑结论，全部对齐才 0）
+python3 tools/ci_entry.py        # 权威门禁（不需要 make），末行 SUMMARY pass=… skip=… of 21 checks
+```
+
+两处失败都会非 0 退出并点名是哪一条：`quickstart/check.sh` 红了说明门禁本身没按判据工作；
+`ci_entry.py` 红了看它打的 `== [i/n] 步名 ==` 段落，失败那一步的原始输出就在下面。
+
+## 能干什么
+
+- 在工具调用**之前**按 YAML 判据拦截（危险 SQL、覆盖生产文件、写外挂盘、批量脚本缺 checkpoint……），零 token、零幻觉。
+- 拦不了的降级成改写注入内容 / 往回复里加标记 / 只写日志，三种强度在包索引「类型」列如实标注。
+- 每条判据都能被一条命令复跑验证；门禁自身会不会变成纸门，由 `make evidence` 反向验（把判据改坏必须变红）。
+
+## 不能干什么
+
+- **不是即插即用的安全产品**：脱敏公开版不能开箱跑通（缺你的模型端点/路径），见下方「快速开始」与 `KNOWN_LIMITS.md`。
+- 只在该网关的 hook 协议下有效；换框架要重写接入层。
+- `advisory` 类型（提醒/建议/观测）只出声不阻断——判断某个包能不能挡住某类操作，看包索引「类型」列，不看包名。
+- 私有仓/私有工具的缺陷不在本仓承诺范围内（见 `KNOWN_LIMITS.md` 末节）。
+
+## 证据在哪
+
+| 想看什么 | 去哪 | 一条命令 |
+|:--|:--|:--|
+| 各类计数口径 / SKIP 语义 / 退出码 | [`docs/METRICS.md`](docs/METRICS.md)（唯一口径页） | `python3 tools/ci_entry.py` |
+| 测试基线的五组数字 | [`docs/TEST_BASELINE.md`](docs/TEST_BASELINE.md) | `make baseline-check` |
+| 全部证据一次性复跑 | 本文件下文「一条命令看全部证据」 | `make evidence` |
+| 已知边界/未实测项 | [`KNOWN_LIMITS.md`](KNOWN_LIMITS.md) | — |
+
 ## 测试分层
 
-- `make ci` 是**唯一权威门禁**：`tools/ci_entry.py` 串成五步链（`ci_checks` 检查项 → 隐私扫描 → 基线复算 →
-  退化夹具 → adopt 冒烟）。`make ci` 只是糖，没装 make 的机器直接跑 `python3 tools/ci_entry.py`
-  （`--json` / `--only` 契约见 [`docs/PORTABILITY.md`](docs/PORTABILITY.md) §7）。
+- `make ci` 是**唯一权威门禁**：`tools/ci_entry.py` 串成八步链（`ci_checks` 检查项 → 隐私扫描 → 基线复算 →
+  退化夹具 + 入口契约 → adopt 冒烟 → git_meta 元数据 → cross_engine 覆盖 → demo + 变异体）。`make ci` 只是糖，
+  没装 make 的机器直接跑 `python3 tools/ci_entry.py`
+  （`--json` / `--only` 契约见 [`docs/PORTABILITY.md`](docs/PORTABILITY.md) §7；`--list` 只打步名，步→命令见 `--help`）。
 - `make test` 是回归层**四段**（legacy 回归 / 9 包契约 / 包冒烟 / 隐私规则自检），段间不短路。
 - 声明一致性（`tools/check_declaration_consistency.py`）：**只有 FAIL 判红，WARN 不阻断**，口径见 `KNOWN_LIMITS.md` KL-14。
 - **计数口径 / SKIP 语义 / 退出码 / 四套测试为什么不能相加 —— 全部集中在 [`docs/METRICS.md`](docs/METRICS.md)**。
   一句话版本：条数以运行末行 `SUMMARY … of N` 为准，SKIP 不计 PASS，只认 RC=0。
 - CI 是四个 job（`portable` / `full` / `evidence` / `secrets`），job 名单以
   `grep -nE '^  [a-z]+:' .github/workflows/ci.yml` 的回显为准；缺 PyYAML 时相关用例按用例级 SKIP 计入 `SUMMARY cases`（KL-13）。
-
-## 一句话
-
-**文本存在 ≠ 被遵守。能机械化的规则，一律下沉到网关代码里执行。**
-
-这一组插件装在一个真实运行的个人 Agent 网关（Hermes）上。它们不在提示词里，在 hook 里：模型读不到、改不了。每条插件对应一条已经出过事的规则，用代码而不是嘱咐来执法——能拦的直接拦；拦不了的那几条降级成改写/提醒/日志，并在包索引「类型」列写明，不留静默放行。
 
 ## 设计命题
 
@@ -88,7 +123,7 @@ flowchart LR
 | `python3 tools/run_golden_all.py` | `SUMMARY golden packages=9 ran=9 skip_env=0 cases=77 fail=0` |
 | `python3 -S tools/run_golden_all.py`（无 PyYAML） | 同上 |
 
-**这三处不是同一个数**：`of 14 checks` 是 `ci_checks` 的检查项，`of 18 checks` 是五步链合并后的条数（观测值，非算式），
+**这三处不是同一个数**：`of 14 checks` 是 `ci_checks` 的检查项，`of 21 checks` 是八步链合并后的条数（观测值，非算式），
 `cases=77` 是 9 包 golden 矩阵。四套计数（legacy 34 例 / 包契约 9 / 包冒烟 35 函数 / golden 77 例）**覆盖同一批 9 包，禁止相加**；
 粒度与分母、逐条复跑命令、为什么不能相加，全部见 [`docs/METRICS.md`](docs/METRICS.md) §4。
 无 PyYAML 时的 SKIP 与影响见 `KNOWN_LIMITS.md` KL-13。
@@ -111,7 +146,7 @@ bash quickstart/check.sh      # 或 make adopt：拷进空目录跑一遍，再�
 
 判绿要三份独立对齐：用例的 `expected` 字段、[quickstart/golden.tsv](quickstart/golden.tsv) 里的基线结论、`run.py` 打印的 `结论：X`。任何一份对不上、或某个用例根本没有 `expected`，都直接非 0——「挑不出错」不等于「对了」。另外还会跑一次负向对照：把某个用例的 `expected` 故意改错，`run.py` 必须拒绝；这一步红了说明 `run.py` 自己的期望比对已经被架空。
 
-**平台前提（只写跑过的）**：已实测的是 Linux + bash + python3 + make + PyYAML（`make test` 里有 3 条用例要读 `plugin.yaml`，缺 PyYAML 就按用例级 SKIP 计，所以它算前提）；没有 make 的机器直接 `python3 tools/ci_entry.py`，那条路本身只依赖标准库，跑的是同一条五步链。尚未实测：macOS 一次没跑过；Windows 只到单点——`packages/l0-safety-guard/_platform_lock.py` 的 `msvcrt` 分支、`tests/golden/run_matrix.py` 的符号链接→junction→目录副本三级退化，是按 Windows 11 + py3.13 的实跑报告落的分支（见两个文件自己的注释），但整条 `make ci` / `ci_entry` **没有**在 Windows 上跑过，所以这里写「未实测」，不写「已支持」。
+**平台前提（只写跑过的）**：已实测的是 Linux + bash + python3 + make + PyYAML（`make test` 里有 3 条用例要读 `plugin.yaml`，缺 PyYAML 就按用例级 SKIP 计，所以它算前提）；没有 make 的机器直接 `python3 tools/ci_entry.py`，那条路本身只依赖标准库，跑的是同一条八步链。尚未实测：macOS 一次没跑过；Windows 只到单点——`packages/l0-safety-guard/_platform_lock.py` 的 `msvcrt` 分支、`tests/golden/run_matrix.py` 的符号链接→junction→目录副本三级退化，是按 Windows 11 + py3.13 的实跑报告落的分支（见两个文件自己的注释），但整条 `make ci` / `ci_entry` **没有**在 Windows 上跑过，所以这里写「未实测」，不写「已支持」。
 
 **本仓不作为 Python 包分发**：`pip install .` 只会装入元数据（`qing_plugins-*.dist-info`），不会产生任何可导入模块——`import qing_plugins` 不存在，`pyproject.toml` 仅用于声明元数据。安装方式只有一个：把 `packages/<pkg>/` 整个目录拷进 `~/.hermes/plugins/`（如上面的 `cp -r`）。
 
@@ -144,7 +179,7 @@ make test          # 回归层四段：legacy 回归 + 9 包契约 + 包冒烟 +
 
 ## 一条命令看全部证据：`make evidence`
 
-外部评审说「未核实」，缺的往往不是测试，而是一条**能从零复现的判定命令**。这条命令就是它
+只说「测过了」不算核实——缺的往往不是测试，而是一条**能从零复现的判定命令**。这条命令就是它
 （`tools/evidence.py`，仅标准库；等价于 `python3 tools/evidence.py`）：
 
 ```bash

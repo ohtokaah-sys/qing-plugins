@@ -135,8 +135,12 @@ def _render_header(sha: str, full: str, dirty: str, stamp: str) -> list[str]:
         "  （本文件自身提交后 HEAD 会前移一次，故 sha 可能落后一格；数字与代码同源，--check 只比数字）",
         f"- 命令：`make baseline`；单口径超时 {TIMEOUT}s",
         "",
-        "| 环境 | legacy 回归 | 包级契约 | 包冒烟 | 用例级（含 SKIP） | `make test` RC | 耗时 |",
-        "|:--|:--|:--|:--|:--|:--|:--|",
+        "> **重跑的合理差异只有两行**：`生成时间` 与 `生成时 HEAD`。五组数字（legacy / 契约 / 冒烟 /",
+        "> 用例级 / RC）必须逐字稳定 —— 它们动了就是代码或夹具变了，不是「重跑一下」。",
+        "> 耗时**不写进本文件**：本机速度不是仓库事实，写进来只会让每次重跑都脏一行。",
+        "",
+        "| 环境 | legacy 回归 | 包级契约 | 包冒烟 | 用例级（含 SKIP） | `make test` RC |",
+        "|:--|:--|:--|:--|:--|:--|",
     ]
 
 
@@ -146,7 +150,7 @@ def _render_table_row(r: dict) -> str:
         f"| `{_cell(r['contracts'], 'pass={0} fail={1} of {2}')}` "
         f"| `{_cell(r['pkgtests'], 'pass={0} fail={1} of {2} packages')}` "
         f"| `{_cell(r['cases'], 'pass={0} fail={1} skip={2} of {3}')}` "
-        f"| **{r['rc']}** | {r['sec']}s |"
+        f"| **{r['rc']}** |"
     )
 
 
@@ -162,7 +166,7 @@ def _render_gate_lines() -> list[str]:
         "**门禁口径**：`--check` 同时强制 **本机 HOME** 与 **空白 HOME** 两行，逐列比对"
         " **legacy pass/fail/skip**、**包级契约 pass/fail/of**、**包冒烟 pass/fail/of**、"
         "**用例级 pass/fail/skip/of**、**RC**。任何一列缺失（旧格式、手删列、SUMMARY 行没抓到）"
-        "一律按漂移处理 ⇒ 非 0；耗时只写进文件作信息，不参与比对。",
+        "一律按漂移处理 ⇒ 非 0。耗时不再写进文件，也不参与比对（本机速度不是仓库事实）。",
         "两行都绿才算绿。用例级 SKIP（例如宿主机归因判据脚本 `[内部] $HERMES_HOME/scripts/s2d_gate.py` 不存在——不在本仓库，"
         "故这里不写仓内相对路径，只标 `[内部]` 前缀；检查器按「仓外引用」跳过它，不会误判成仓内文件）"
         "单列在表格「用例级」列并进 `SUMMARY cases`，不折算成 PASS；但该列数字必须与实测一致。",
@@ -241,7 +245,7 @@ def render(runs: list[dict]) -> str:
 
     lines = _render_header(sha, full, dirty, stamp)
     lines += [_render_table_row(r) for r in runs]
-    lines += [f"| {obs['env']} | {obs['numbers']} | —（外部未报） | —（外部未报） | {obs['rc']} | — |"
+    lines += [f"| {obs['env']} | {obs['numbers']} | —（外部未报） | —（外部未报） | {obs['rc']} |"
               for obs in EXTERNAL_OBSERVATIONS]
     lines += _render_case_lines(runs)
     lines += _render_gate_lines()
@@ -260,7 +264,9 @@ RE_CELL_RC = re.compile(r"^\*\*(\d+)\*\*$")
 
 # 注意：别和文件顶部的 SUMMARY 解析器（RE_LEGACY/RE_CASES…）重名 —— 同名会把它覆盖掉，
 # 生成器当场抓不到数字（已被生成器自查 0 号拦住一次）。表格单元格正则统一用 CELL_ 前缀。
-# (列名, 单元格下标, 正则, 期望格式)。表格列：环境|legacy|契约|冒烟|用例级|RC|耗时
+# (列名, 单元格下标, 正则, 期望格式)。表格列：环境|legacy|契约|冒烟|用例级|RC
+# 耗时列已移除（2026-12-15）：本机速度不是仓库事实，写进被提交文件只会让每次重跑都脏一行。
+# 有人手工加回耗时列 → 列数变成 7，row_numbers 判红。
 COLS_SPEC = (
     ("legacy", 1, RE_CELL_LEGACY, "`pass=… fail=… skip=…`"),
     ("contracts", 2, RE_CELL_CONTRACT, "`pass=… fail=… of …`"),
@@ -282,8 +288,9 @@ def row_numbers(md: str, key: str):
     if len(rows) > 1:
         return {"_error": f"「{key}」行出现 {len(rows)} 次"}
     cells = [c.strip() for c in rows[0].strip().strip("|").split("|")]
-    if len(cells) != 7:
-        return {"_error": f"「{key}」行列数 {len(cells)} ≠ 7（表格被手改/旧格式）"}
+    if len(cells) != 6:
+        return {"_error": f"「{key}」行列数 {len(cells)} ≠ 6（表格被手改/旧格式；耗时列已移除，"
+                          f"加回一列会走到这里）"}
     out = {}
     for name, idx, rx, _human in COLS_SPEC:
         m = rx.search(cells[idx]) if idx < len(cells) else None
@@ -292,7 +299,23 @@ def row_numbers(md: str, key: str):
 
 
 def _compare_rows(text: str, md: str) -> int:
-    """已提交文件 vs 实测，逐列硬比。缺列/缺行/多行/数字不等 ⇒ 1。"""
+    """已提交文件 vs 实测，逐列硬比。缺列/缺行/多行/数字不等 ⇒ 1。
+
+    text = 已提交的 docs/TEST_BASELINE.md；md = 刚跑出来的那份。
+    """
+    # 表头先过一道：耗时列已移除（本机速度不是仓库事实）。手工把列加回表头不碰数据行，
+    # row_numbers 抓不到，只能在这里点名——否则「表头多一列」会静默通过比对。
+    heads = [ln for ln in text.splitlines() if ln.startswith("| 环境")]
+    if len(heads) != 1:
+        print(f"[baseline] 已提交基线的表头「| 环境 …」出现 {len(heads)} 行（应恰好 1 行）"
+              f" —— 跑 make baseline 重生成")
+        return 1
+    hcells = [c.strip() for c in heads[0].strip().strip("|").split("|")]
+    if len(hcells) != 6 or "耗时" in heads[0]:
+        print(f"[baseline] 已提交基线表头 {len(hcells)} 列"
+              f"{'、含耗时' if '耗时' in heads[0] else ''}：应是 6 列且不含耗时列"
+              f"（耗时是本机速度，不进被提交基线）—— 跑 make baseline 重生成")
+        return 1
     drift = False
     for key in ("本机 HOME", "空白 HOME"):
         want = row_numbers(text, key)
