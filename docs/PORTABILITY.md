@@ -35,13 +35,11 @@ bash scripts/portability_check.sh
 | 仓 | 路径/主机名/IP/密钥命中 | 干净环境 ci_rc | 结论 |
 |---|---:|---|---|
 | `qing-plugins` | 0 | 0 | PASS |
-| `hermes-progressive-disclosure` | 0 | 0 | PASS |
-| `hermes-capability-forest` | 0 | 0 | PASS |
-| `ohtokaah-sys` | 0 | n.a. | PASS |
-| `hermes-qing` | 未测量 | 未测量 | 未测量 |
 <!-- /portability:matrix -->
-SUMMARY portability rows=5 pass=4 fail=0 skip=1 口径=privacy_scan 规则 + 空 HOME make ci
+SUMMARY portability rows=1 pass=1 fail=0 skip=0 口径=privacy_scan 规则 + 空 HOME make ci
 ```
+
+> **机器比对块里只放本仓**。同级仓（progressive-disclosure / capability-forest / ohtokaah-sys / qing）的行**不进标记块**：它们各自的改动能随时让这些数字变，把别人的仓写进"必须逐字匹配"的表里，等于给自己造一个随时会红的假红闸。同级仓的写法只是脚本用法（`bash scripts/portability_check.sh ../某仓`），跑出来的行照实看，不进本文件的验收口径。历史上这张表写过五仓全绿，其中四行是别的仓的状态，本版不再替它们背书。
 
 表格的读法：
 
