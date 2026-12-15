@@ -127,6 +127,8 @@ bash quickstart/check.sh      # 或 make adopt：拷进空目录跑一遍，再�
 
 判绿要三份独立对齐：用例的 `expected` 字段、[quickstart/golden.tsv](quickstart/golden.tsv) 里的基线结论、`run.py` 打印的 `结论：X`。任何一份对不上、或某个用例根本没有 `expected`，都直接非 0——「挑不出错」不等于「对了」。另外还会跑一次负向对照：把某个用例的 `expected` 故意改错，`run.py` 必须拒绝；这一步红了说明 `run.py` 自己的期望比对已经被架空。
 
+**平台前提（只写跑过的）**：已实测的是 Linux + bash + python3 + make + PyYAML（`make test` 里有 3 条用例要读 `plugin.yaml`，缺 PyYAML 就按用例级 SKIP 计，所以它算前提）；没有 make 的机器直接 `python3 tools/ci_entry.py`，那条路本身只依赖标准库，跑的是同一条五步链。尚未实测：macOS 一次没跑过；Windows 只到单点——`packages/l0-safety-guard/_platform_lock.py` 的 `msvcrt` 分支、`tests/golden/run_matrix.py` 的符号链接→junction→目录副本三级退化，是按 Windows 11 + py3.13 的实跑报告落的分支（见两个文件自己的注释），但整条 `make ci` / `ci_entry` **没有**在 Windows 上跑过，所以这里写「未实测」，不写「已支持」。
+
 **本仓不作为 Python 包分发**：`pip install .` 只会装入元数据（`qing_plugins-*.dist-info`），不会产生任何可导入模块——`import qing_plugins` 不存在，`pyproject.toml` 仅用于声明元数据。安装方式只有一个：把 `packages/<pkg>/` 整个目录拷进 `~/.hermes/plugins/`（如上面的 `cp -r`）。
 
 ## 配置
