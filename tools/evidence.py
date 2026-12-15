@@ -276,6 +276,152 @@ def person_rule():
     return rx, n, err
 
 
+RESTORE_PREFIX = "拆串还原："  # 与 privacy_scan.line_hits 的还原命中前缀一致
+
+
+def _core(tok):
+    """去掉「拆串还原：」前缀，取还原后的受保护串本体。"""
+    return tok[len(RESTORE_PREFIX):] if tok.startswith(RESTORE_PREFIX) else tok
+
+
+def _covered(core, tokens):
+    """core 能否由 tokens 里若干片段首尾拼接覆盖（大小写不敏感）。
+
+    一条提交信息可能把两个相邻受保护串拼进同一次还原（如家目录段 + 主机段被连成一段），
+    而 diff 是逐行删除、还原出来的是两个独立片段；用「拼接覆盖」判定才能对得上，
+    又不至于把「只在新增行出现」当成已删。
+    """
+    if not core:
+        return False
+    cl = core.lower()
+    toks = sorted({t.lower() for t in tokens if t}, key=len, reverse=True)
+    if not toks:
+        return False
+    memo = {}
+
+    def go(i):
+        if i == len(cl):
+            return True
+        if i in memo:
+            return memo[i]
+        memo[i] = False  # 无空串时不会成环；留一份防重复计算
+        for t in toks:
+            if cl.startswith(t, i) and go(i + len(t)):
+                memo[i] = True
+                return True
+        return False
+
+    return go(0)
+
+
+def git_commits(root):
+    """全部提交的 SHA 列表（--all，与身份检查同一口径）。"""
+    rc, out = git_log(root, "%H")
+    return rc, [s for s in (out or "").splitlines() if s.strip()]
+
+
+def git_commit_message(root, sha):
+    """单个提交的完整信息（%B）。"""
+    p, _ = run(["git", "log", "-1", "--format=%B", sha], root)
+    return p.returncode, p.stdout
+
+
+def git_commit_diff(root, sha):
+    """单个提交的 diff 纯文本（不含提交信息头）。"""
+    p, _ = run(["git", "show", "--format=", "--no-color", sha], root)
+    return p.returncode, p.stdout
+
+
+def _diff_token_sets(root, sha, person_rx=None):
+    """该提交 diff 的「删除行」「新增行」各自还原出的受保护串本体集合。"""
+    rc, out = git_commit_diff(root, sha)
+    if rc != 0:
+        return None, None
+    removed, added = set(), set()
+    for ln in out.splitlines():
+        if ln.startswith(("+++", "---")):
+            continue
+        if ln.startswith("+"):
+            bucket, body = added, ln[1:]
+        elif ln.startswith("-"):
+            bucket, body = removed, ln[1:]
+        else:
+            continue
+        for _cat, tok in privacy_scan.line_hits(body, person_rx):
+            bucket.add(_core(tok))
+    return removed, added
+
+
+def classify_message_hit(removed, added, core):
+    """判定一条提交信息命中是「描述性引用（已修复）」还是真泄漏。
+
+    描述性引用 = 该受保护串在本提交 diff 里被删除（删除行还原后能拼出 core），
+    且没有被新增行重新加回（净删除）。其余（引用了没删 / 只加不删 / 新增行含串 / 拿不到 diff）
+    一律按泄漏判红——这是判据收紧的唯一口子，不能变成「命中即放过」。
+    返回 (is_descriptive, 依据)。
+    """
+    if removed is None:
+        return False, "拿不到该提交 diff，无法确认已删除"
+    if _covered(core, removed):
+        if _covered(core, added):
+            return False, "diff 删除后又新增同名串（净未删）"
+        return True, "该提交的 diff 删除它"
+    return False, "diff 未删除该串（引用/新增，非修复）"
+
+
+def evaluate_message_history(root):
+    """逐提交跑 git-meta-message：命中逐条按 diff 判定描述性引用 vs 真泄漏。
+
+    返回 (ok, evidence, records)。records 逐条含 sha/cat/core/descriptive/why/hit，
+    由调用方原样打印——不因 record() 的 200 字截断把逐条依据吞掉，也不静默归零。
+    """
+    rc, shas = git_commits(root)
+    if rc != 0:
+        return False, f"git log 失败 rc={rc}", []
+    if not shas:
+        return False, "0 条提交 —— 不可信", []
+    rx, n_terms, err = person_rule()
+    if err:
+        return False, f"人名清单不可用：{err}", []
+    records, leaks = [], []
+    n_joins = n_lines = 0
+    for sha in shas:
+        rc_m, msg = git_commit_message(root, sha)
+        if rc_m != 0:
+            return False, f"读提交 {sha[:10]} 信息失败 rc={rc_m}", records
+        hits = []
+        for ln in msg.splitlines():
+            if not ln.strip():
+                continue
+            n_lines += 1
+            n_joins += len(privacy_scan.concat_joins(ln))
+            hits.extend(privacy_scan.line_hits(ln, rx))
+        if not hits:
+            continue
+        removed, added = _diff_token_sets(root, sha, rx)
+        for cat, tok in hits:
+            core = _core(tok)
+            desc, why = classify_message_hit(removed, added, core)
+            rec = {"sha": sha, "cat": cat, "core": core,
+                   "descriptive": desc, "why": why, "hit": tok}
+            records.append(rec)
+            if not desc:
+                leaks.append(rec)
+    if leaks:
+        head = "; ".join(f"{r['sha'][:10]} {r['cat']}:{r['core']}" for r in leaks[:3])
+        return False, f"提交信息 {len(leaks)} 条真泄漏（非描述性引用）：{head}", records
+    tail = "（已跑拆串还原 %d 组；运行时拼接不在本项覆盖范围）" % n_joins
+    person_state = ("人名维度 unverified（公开版不内置姓名，需私有 terms）"
+                    if rx is None else f"人名维度外部清单 {n_terms} 条 0 命中")
+    if records:
+        # 有命中但全部能解释成「描述性引用」：逐条列出依据，既不静默成 0，也不打一句「白名单通过」。
+        desc_lines = "; ".join(
+            f"{r['sha'][:10]} {r['cat']}:{r['core']}（{r['why']}）" for r in records)
+        return True, (f"{len(shas)} 提交/{n_lines} 行：{len(records)} 条命中均为描述性引用（已修复），"
+                      f"0 条真泄漏{tail}；{person_state} | {desc_lines}"), records
+    return True, (f"{len(shas)} 提交/{n_lines} 行提交信息：通用维度 0 命中{tail}；{person_state}"), records
+
+
 def evaluate_message(rc, out):
     if rc != 0:
         return False, f"git log 失败 rc={rc}"
@@ -308,36 +454,35 @@ def check_git():
     ok, ev = evaluate_identity(rc, out)
     record("git-meta-identity", ok, ev)
 
-    rc2, out2 = git_log(ROOT, "%B")
-    ok2, ev2 = evaluate_message(rc2, out2)
+    ok2, ev2, recs = evaluate_message_history(ROOT)
+    for r in recs:  # 逐条列依据：不被 record() 的 200 字截断吞掉，也不静默归零
+        kind = "DESCRIPTIVE-REF" if r["descriptive"] else "LEAK"
+        print(f"{kind} {r['sha'][:10]} {r['cat']}:{r['core']} | 依据：{r['why']}")
     record("git-meta-message", ok2, ev2)
 
-    # A/B 对照：临时仓里植入「外来身份 + 禁词」，两个检查器都必须判红
+    # A/B 对照走同一条生产逻辑：植入的泄漏是**空提交**（无删除行），
+    # 一旦有人把判定改成「命中即放过」，这里的「植入后」会由红变绿 ⇒ 本项判红。
     dst = temp_tree(with_git=True)
-    rc_a, out_a = git_log(dst, "%an <%ae>|%cn <%ce>")
-    rc_m, out_m = git_log(dst, "%B")
-    clean_ok = evaluate_identity(rc_a, out_a)[0] and evaluate_message(rc_m, out_m)[0]
+    clean_ok = evaluate_identity(*git_log(dst, "%an <%ae>|%cn <%ce>"))[0] \
+        and evaluate_message_history(dst)[0]
     run(["git", "-c", "user.name=outsider", "-c", "user.email=outsider@example.com",
          "commit", "--allow-empty", "-qm",
          f"fixture {privacy_scan.PROBE_PATH} {privacy_scan.PROBE_HOST}"], dst)
-    rc_b, out_b = git_log(dst, "%an <%ae>|%cn <%ce>")
-    rc_n, out_n = git_log(dst, "%B")
-    id_red = not evaluate_identity(rc_b, out_b)[0]
-    msg_red = not evaluate_message(rc_n, out_n)[0]
+    id_red = not evaluate_identity(*git_log(dst, "%an <%ae>|%cn <%ce>"))[0]
+    msg_red = not evaluate_message_history(dst)[0]
     record("git-meta-degenerate-author", clean_ok and id_red,
            f"植入前={'绿' if clean_ok else '红(对照无效)'} 植入后={'红(对)' if id_red else '绿(纸门!)'}")
     record("git-meta-degenerate-message", clean_ok and msg_red,
            f"植入前={'绿' if clean_ok else '红(对照无效)'} 植入后={'红(对)' if msg_red else '绿(纸门!)'}")
 
-    # 拆串形态：提交信息把本机路径拆成两段字面量相加（家目录段 + 用户段）。
-    # 逐行正则判不中，必须靠「拆串还原」；这条红不了就说明还原逻辑被绕开了。
+    # 拆串形态：提交信息把受保护串拆成两段字面量相加，逐行正则判不中，必须靠「拆串还原」；
+    # 仍是空提交（无删除）⇒ 必须红。改成「命中即放过」时这条会变绿。
     dst2 = temp_tree(with_git=True)
     half = len(privacy_scan.PROBE_PATH) // 2
     concat_msg = '"%s" + "%s"' % (privacy_scan.PROBE_PATH[:half], privacy_scan.PROBE_PATH[half:])
     run(["git", "-c", "user.name=outsider", "-c", "user.email=outsider@example.com",
          "commit", "--allow-empty", "-qm", f"fixture {concat_msg}"], dst2)
-    rc_c, out_c = git_log(dst2, "%B")
-    concat_red = not evaluate_message(rc_c, out_c)[0]
+    concat_red = not evaluate_message_history(dst2)[0]
     record("git-meta-degenerate-concat", concat_red,
            f"拆串提交信息={'红(对)' if concat_red else '绿(纸门!还原失效)'}")
 
