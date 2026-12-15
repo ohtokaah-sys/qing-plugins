@@ -270,8 +270,10 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **现象**：脱敏只作用于**工作树**。早期提交的 blob 仍挂在对象库里，`git log --all --objects` 能直接取到，任何克隆者都能用
   `git log -p` / `git cat-file` 翻出来。本轮**不动历史**（重写历史是不可逆操作，见下）。
 - **实测（2026-12-15；数字随提交增长，本文只钉一个可永久复跑的基准）**：
-  - `git rev-list --all --objects | wc -l` ⇒ `2082`（**2026-12-15 现读，钉在 HEAD=a510d6d 上复跑**；本仓每新增一次提交约 +3~4，验收时现读，别沿用本行）
-  - `git rev-list --objects 6a23fb0 | wc -l` ⇒ `2009`（**钉在基线提交上，可永久复跑**——`iter6/*` 旁支已并入 main，所以 `--all` 现在与「HEAD 可达」同为 2082；与 2009 的差 73 = 基线之后新增提交带来的对象）
+  - `git rev-list --objects a510d6d | wc -l` ⇒ `2082`（**钉在迭代9 起点提交上，可永久复跑**；`--all` 现已与 HEAD 可达同值——`iter6/*` 旁支已并入 main）
+  - `git rev-list --objects 6a23fb0 | wc -l` ⇒ `2009`（**钉在基线提交上，可永久复跑**；与 2082 的差 73 = 基线之后新增提交带来的对象）
+  - 别把上面两个钉住的值当成「现值」：本仓每新增一次提交约 +3~4 个对象，`git rev-list --all --objects | wc -l` 会一直变大
+    （2026-12-15 迭代9 收工现读 2109）。要引「现值」就当场跑、当场标日期，别沿用任何一行。
   - `git grep -l "/home/" af11852` ⇒ 13 个文件仍含真家目录段（`af11852` = 2026-12-12 引入本文件那一版；路径脱敏到 `ce6b48d` 才补上）
   - `git rev-parse af11852:KNOWN_LIMITS.md` ⇒ `2bc8114…`，对该 blob 跑 `grep -c "/home/"` ⇒ `1`——历史里确有可回读的私有路径
   - `git log --all --oneline -S "<某生产主机名>" | wc -l` ⇒ `10`（该串在历史里出现过、又被后续提交删掉；删掉不等于旧 blob 里没有）
