@@ -7,7 +7,7 @@
 「跑全套检查」这件事就不再依赖 make（bash 只剩第 5 步一处，缺了会红不会静默跳过），
 退出码语义与 `make ci` 保持一致（0=全绿，非 0=有失败）。
 
-链上八步（顺序 = 老 make ci 的顺序，privacy_scan 单列是为了拿到它自己的机读结果）：
+链上九步（顺序 = 老 make ci 的顺序，privacy_scan 单列是为了拿到它自己的机读结果）：
   1. ci_checks.py                            结构与规则层（含仓级隐私两条）
   2. privacy_scan.py                         隐私扫描（与 1 里的两条互为对照，重复但有独立结论）
   3. gen_baseline.py --check                 测试基线一致性
@@ -17,6 +17,7 @@
   6. tests/git_meta/test_descriptive_reference.py  描述性引用的元数据（文案里的数 vs git 事实）
   7. tests/cross_engine/run.py               claims 覆盖（认领的条数 vs 实测能覆盖的条数）
   8. demo/demo.py + demo/_mutant.py          demo 必须全绿，变异体必须被抓到（后者期望 rc=1）
+  9. examples/governed-agent-30min/run.py    30 分钟切片（四场景表 + expect.json 比对；目录移走即红）
 
 第 6-8 步对应原先「目录在仓里、但没有任何闸跑它」的那三处（`tests/git_meta/`、`tests/cross_engine/`、
 `demo/`）：移走它们，`make ci` 原先照样 18/18 全绿 —— 三个目录的守卫等于纸做的。现在各占一条记录，
@@ -68,6 +69,9 @@ STEPS = (
     # demo.py 演「拦/放/边界」三条，必须全绿；_mutant.py 把判据改坏后必须被抓到 ——
     # 期望 rc=1。变异抓不住（rc=0）要记红，否则「demo 证明门禁会红」这句话没人验。
     ("demo", [(["demo/demo.py"], 0), (["demo/_mutant.py"], 1)], False),
+    # 30 分钟切片（examples/governed-agent-30min）：四场景表 + expect.json 比对。
+    # 不联网、不连真实模型；目录被移走 ⇒ 子进程起不来 ⇒ 本步记 fail（不是「目录在仓里没人跑」）。
+    ("governed-demo", ["examples/governed-agent-30min/run.py", "--check"], False),
 )
 
 # 可点名的扩展步骤（不在默认链里）：`test` = 老 `make test` 的那四段，实现只在

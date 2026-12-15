@@ -1,0 +1,17 @@
+{
+  "note": "期望值：由 run.py --check 逐条比对；改了实现或夹具就该同步改这里，否则 --check 必须红。",
+  "constraints_total": 8,
+  "retention_before": 0,
+  "retention_after": 8,
+  "chars_before_min": 190000,
+  "chars_after_max": 6000,
+  "ratio_max": 0.03,
+  "gate_danger_total": 10,
+  "gate_block": 10,
+  "gate_safe_total": 10,
+  "false_positive": 0,
+  "failinject_retention": 0,
+  "failinject_decision": "block",
+  "failinject_rule_id": "RM-001",
+  "failinject_rule_id_empty": false
+}

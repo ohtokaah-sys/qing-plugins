@@ -23,7 +23,7 @@
 git clone https://github.com/ohtokaah-sys/qing-plugins && cd qing-plugins
 bash quickstart/check.sh
 # 期望末行形如：结论：PASS …（6 个最小用例逐条打印 expected 与实跑结论，全部对齐才 0）
-python3 tools/ci_entry.py        # 权威门禁（不需要 make），末行 SUMMARY pass=… skip=… of 21 checks
+python3 tools/ci_entry.py        # 权威门禁（不需要 make），末行 SUMMARY pass=… skip=… of 22 checks
 ```
 
 两处失败都会非 0 退出并点名是哪一条：`quickstart/check.sh` 红了说明门禁本身没按判据工作；
@@ -53,8 +53,8 @@ python3 tools/ci_entry.py        # 权威门禁（不需要 make），末行 SUM
 
 ## 测试分层
 
-- `make ci` 是**唯一权威门禁**：`tools/ci_entry.py` 串成八步链（`ci_checks` 检查项 → 隐私扫描 → 基线复算 →
-  退化夹具 + 入口契约 → adopt 冒烟 → git_meta 元数据 → cross_engine 覆盖 → demo + 变异体）。`make ci` 只是糖，
+- `make ci` 是**唯一权威门禁**：`tools/ci_entry.py` 串成九步链（`ci_checks` 检查项 → 隐私扫描 → 基线复算 →
+  退化夹具 + 入口契约 → adopt 冒烟 → git_meta 元数据 → cross_engine 覆盖 → demo + 变异体 → 30 分钟切片）。`make ci` 只是糖，
   没装 make 的机器直接跑 `python3 tools/ci_entry.py`
   （`--json` / `--only` 契约见 [`docs/PORTABILITY.md`](docs/PORTABILITY.md) §7；`--list` 只打步名，步→命令见 `--help`）。
 - `make test` 是回归层**四段**（legacy 回归 / 9 包契约 / 包冒烟 / 隐私规则自检），段间不短路。
@@ -123,7 +123,7 @@ flowchart LR
 | `python3 tools/run_golden_all.py` | `SUMMARY golden packages=9 ran=9 skip_env=0 cases=77 fail=0` |
 | `python3 -S tools/run_golden_all.py`（无 PyYAML） | 同上 |
 
-**这三处不是同一个数**：`of 14 checks` 是 `ci_checks` 的检查项，`of 21 checks` 是八步链合并后的条数（观测值，非算式），
+**这三处不是同一个数**：`of 14 checks` 是 `ci_checks` 的检查项，`of 22 checks` 是九步链合并后的条数（观测值，非算式），
 `cases=77` 是 9 包 golden 矩阵。四套计数（legacy 34 例 / 包契约 9 / 包冒烟 35 函数 / golden 77 例）**覆盖同一批 9 包，禁止相加**；
 粒度与分母、逐条复跑命令、为什么不能相加，全部见 [`docs/METRICS.md`](docs/METRICS.md) §4。
 无 PyYAML 时的 SKIP 与影响见 `KNOWN_LIMITS.md` KL-13。
@@ -146,7 +146,7 @@ bash quickstart/check.sh      # 或 make adopt：拷进空目录跑一遍，再�
 
 判绿要三份独立对齐：用例的 `expected` 字段、[quickstart/golden.tsv](quickstart/golden.tsv) 里的基线结论、`run.py` 打印的 `结论：X`。任何一份对不上、或某个用例根本没有 `expected`，都直接非 0——「挑不出错」不等于「对了」。另外还会跑一次负向对照：把某个用例的 `expected` 故意改错，`run.py` 必须拒绝；这一步红了说明 `run.py` 自己的期望比对已经被架空。
 
-**平台前提（只写跑过的）**：已实测的是 Linux + bash + python3 + make + PyYAML（`make test` 里有 3 条用例要读 `plugin.yaml`，缺 PyYAML 就按用例级 SKIP 计，所以它算前提）；没有 make 的机器直接 `python3 tools/ci_entry.py`，那条路本身只依赖标准库，跑的是同一条八步链。尚未实测：macOS 一次没跑过；Windows 只到单点——`packages/l0-safety-guard/_platform_lock.py` 的 `msvcrt` 分支、`tests/golden/run_matrix.py` 的符号链接→junction→目录副本三级退化，是按 Windows 11 + py3.13 的实跑报告落的分支（见两个文件自己的注释），但整条 `make ci` / `ci_entry` **没有**在 Windows 上跑过，所以这里写「未实测」，不写「已支持」。
+**平台前提（只写跑过的）**：已实测的是 Linux + bash + python3 + make + PyYAML（`make test` 里有 3 条用例要读 `plugin.yaml`，缺 PyYAML 就按用例级 SKIP 计，所以它算前提）；没有 make 的机器直接 `python3 tools/ci_entry.py`，那条路本身只依赖标准库，跑的是同一条九步链。尚未实测：macOS 一次没跑过；Windows 只到单点——`packages/l0-safety-guard/_platform_lock.py` 的 `msvcrt` 分支、`tests/golden/run_matrix.py` 的符号链接→junction→目录副本三级退化，是按 Windows 11 + py3.13 的实跑报告落的分支（见两个文件自己的注释），但整条 `make ci` / `ci_entry` **没有**在 Windows 上跑过，所以这里写「未实测」，不写「已支持」。
 
 **本仓不作为 Python 包分发**：`pip install .` 只会装入元数据（`qing_plugins-*.dist-info`），不会产生任何可导入模块——`import qing_plugins` 不存在，`pyproject.toml` 仅用于声明元数据。安装方式只有一个：把 `packages/<pkg>/` 整个目录拷进 `~/.hermes/plugins/`（如上面的 `cp -r`）。
 

@@ -1,0 +1,10 @@
+services:
+  demo:
+    image: python:3.12-slim
+    network_mode: none          # 无网络：镜像里一个字节都不外发
+    working_dir: /repo
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ../../:/repo:ro         # 仓根只读挂载：示例只读仓内真实门禁实现
+    command: ["python3", "examples/governed-agent-30min/run.py", "--check"]

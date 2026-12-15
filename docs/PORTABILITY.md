@@ -108,7 +108,7 @@ grep -rl --binary-files=without-match "/tmp" . --exclude-dir=.git --exclude-dir=
 | 场景 | 命令 | 验证状态 |
 |---|---|---|
 | 有 make | `make ci` | 本机实测 `RC=0` |
-| 有 python、没 make（Linux/macOS） | `python3 tools/ci_entry.py` | 本机实测 `RC=0`，末行 `SUMMARY pass=21 fail=0 skip=0 of 21 checks` |
+| 有 python、没 make（Linux/macOS） | `python3 tools/ci_entry.py` | 本机实测 `RC=0`，末行 `SUMMARY pass=22 fail=0 skip=0 of 22 checks` |
 | Windows PowerShell | `python tools\ci_entry.py` | **未实测**（本机无 pwsh）。入口只用标准库；`python tools/ci_entry.py --list` 这半截在本机实测 `RC=0`，与 Windows 的差别只在路径分隔符 |
 
 机器读用 `--json`：stdout **整份**是 `{"checks":[…],"summary":{…},"rc":N,"partial":bool}`，可直接 `json.load`。
