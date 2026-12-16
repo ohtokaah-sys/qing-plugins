@@ -7,3 +7,15 @@ services:
     network_mode: none          # 无网络：镜像内一个字节都不外发
     working_dir: /repo
     command: ["python3", "examples/governed-agent-30min/run.py", "--check"]
+
+  # 只在显式 `run selftest` 时用：证明镜像里也「仓外读取 0 条」（与宿主同一套断言）。
+  # profiles 让它不出现在 `up` 的默认集合里——否则 --abort-on-container-exit 会互相打断。
+  selftest:
+    profiles: ["selftest"]
+    build:
+      context: ../..
+      dockerfile: examples/governed-agent-30min/Dockerfile
+    image: governed-agent-30min:local
+    network_mode: none
+    working_dir: /repo
+    command: ["python3", "examples/governed-agent-30min/run.py", "--selftest-paths"]

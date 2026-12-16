@@ -22,6 +22,8 @@
     docker compose -f examples/governed-agent-30min/docker-compose.yml up \
       --abort-on-container-exit --exit-code-from demo
 
+    镜像内自证（同断言）：docker compose -f examples/governed-agent-30min/docker-compose.yml run --rm selftest
+
 退出码：0 通过 / 1 漂移或发现仓外读取 / 2 环境不可用（不假装通过）。
 
 ## 3. 出的五个数及其口径
@@ -40,8 +42,7 @@ D1 把约束从头部挪回尾部，retention 回到 0/8；D2 给一条违规命
 ## 4. 不做什么
 
 - 不连真实模型：没有 API key、没有网络调用、没有权重下载；容器 `network_mode: none`。
-- 容器不挂载 HOME、不挂载用户状态目录、不联网；挂载至多一条且必须以 `:ro` 结尾——`--selftest-paths`
-  会断言「条数 ≤1 / 每条只读 / 不挂宿主目录 / 有 network_mode」，改坏任一即 rc≠0（当前走镜像内 COPY，挂载数为 0）。
+- 容器不挂载 HOME、不挂载用户状态目录、不联网；挂载至多一条且必须 `:ro`（`--selftest-paths` 断言条数/只读/network_mode，改坏任一即 rc≠0；当前挂载数 0，走镜像内 COPY）。
 - 不是生产安全边界：真边界在 hooks 全链，本切片只跑判据层（见第 5 节）。
 - 压缩器是示例实现（抽取式 + 置顶），没做过效果评测，不是任何生产压缩引擎。
 - 不测性能、不比模型、不出质量结论。
