@@ -226,7 +226,7 @@ The temporary copies are cleaned up when the run finishes; the working tree can 
   ```
 - Blank HOME mode: the blank row of `make baseline` uses `mktemp -d` as `HOME` **and clears the `HERMES_*`/`DG_*` deployment pointers** (≈ a clean runner);
   `gen_baseline.py --check` **enforces both rows**. Cases that cannot be judged in this environment are explicitly SKIPped and counted in `SUMMARY cases`, not converted to PASS —
-  when the host-attribution rule script (`[internal] $HERMES_HOME/scripts/s2d_gate.py`, not in this repo) is missing, N5/N5b take this path (KL-11 located and closed).
+  when the host-attribution rule script (`[内部] $HERMES_HOME/scripts/s2d_gate.py`, not in this repo) is missing, N5/N5b take this path (KL-11 located and closed).
 - Where the numbers come from and how to refresh: `make baseline` regenerates `docs/TEST_BASELINE.md` (numbers written by the command, manual edits forbidden).
 
 Public boundaries (the real prerequisites of the isolation mode — not defects, and not an exception list for "all green"):
@@ -236,7 +236,7 @@ Public boundaries (the real prerequisites of the isolation mode — not defects,
 - `legacy_xcopy_backup_20261122.py` assembles shell commands from absolute paths, so **paths containing spaces** get split lexically. Measured:
   with `HOME="…/sp ace_xxx"` that script returns rc=1 and most cases fail (for the pass count see `FAIL-DETAIL` and `SUMMARY cases`, not copied by hand into the docs); `mktemp -d` produces no spaces, so the normal isolation mode passes entirely.
 - **KL-11 (located and closed)**: the "allow" outcomes of `N5 same-directory .bak.s2d-<ts>→allow` and
-  `N5b same-directory .bak(mtime)→allow` in `legacy_xcopy_backup_20261122.py` depend on the host-side attribution enforcement rules in `[internal] $HERMES_HOME/scripts/s2d_gate.py` (not in this repo);
+  `N5b same-directory .bak(mtime)→allow` in `legacy_xcopy_backup_20261122.py` depends on the host-side attribution enforcement rules in `[内部] $HERMES_HOME/scripts/s2d_gate.py` (not in this repo);
   when that script is absent the gate is fail-closed, and an external environment can only block. Those two now **explicitly SKIP** (`SKIP-DETAIL` + `SUMMARY cases skip=N`,
   verdict semantics in [`docs/METRICS.md`](docs/METRICS.md) §2),
   and the enforcement rules themselves are unchanged (block was not turned into pass). Details in `KNOWN_LIMITS.md` KL-11.
@@ -317,7 +317,7 @@ this repo.
 ## Limits and known gaps
 
 - The plugins are written against Hermes's hook protocol (`plugin.yaml` plus a registration function in `__init__.py`). A different runtime needs its own adaptation layer.
-- The rule enforcement rules grew out of incidents on one specific production machine; in another environment many rules will produce false positives, so **a shadow period must be run first**: warn only, do not block, measure the false-positive rate, then decide whether to enable.
+- The rules grew out of incidents on one specific production machine; in another environment many rules will produce false positives, so **a shadow period must be run first**: warn only, do not block, measure the false-positive rate, then decide whether to enable.
 - Some capabilities depend on private external scripts (send validation, backup validation) that this repo does not include; when they are missing, the plugins degrade and warn.
 - Paths not covered by CI: the hook scheduling order inside a real gateway, and circuit-breaker behavior under concurrent sessions. Those two can only be verified in a real environment.
 - The person-name dimension of the privacy scan is off by default (`person_rule=off` in the `SCANNED` line) and checks only when `PRIVACY_PERSON_RX` is injected;
