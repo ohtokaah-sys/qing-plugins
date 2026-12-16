@@ -11,6 +11,10 @@
 > `拦截` 返回 block 阻止工具调用；`改写`/`提醒` 只改动注入给模型的内容或往回复末尾追加警告；`建议`/`观测` 只写日志，不阻止任何操作。
 > 判断某个包能不能挡住某类操作，看这一列，不看包名。
 
+> **下载即跑（独立演示包）**：`examples/governed-agent-30min/` 也单独打成了**无历史、解包即跑**的包，见
+> [Releases · v0.1.0-demo](https://github.com/ohtokaah-sys/qing-plugins/releases/tag/v0.1.0-demo)
+> （解包 → `bash examples/governed-agent-30min/run.sh`；只需 Python 3.10+ 标准库，不需要本仓其余部分）。
+
 ## 这是什么
 
 一组**网关层（hook 层）机械门禁插件**，装在一个真实运行的个人 Agent 网关上用了一年多。它们不在提示词里，在 hook 里：
