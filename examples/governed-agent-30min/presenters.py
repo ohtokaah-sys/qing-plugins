@@ -1,0 +1,93 @@
+"""presenters 层：值 → 文本/JSON 的纯函数。不 print、不读文件、不改状态。"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Sequence
+
+from config import SUMMARY_PREFIX
+from metrics import Check, Metrics
+from path_audit import ReadReport
+
+WIDTH_SCENE = 24
+WIDTH_METRIC = 16
+RULE = "-" * 62
+
+
+def _ratio_line(metrics: Metrics) -> str:
+    return "%d→%d / %.3f" % (metrics.chars_before, metrics.chars_after, metrics.ratio)
+
+
+def _rows(metrics: Metrics) -> list[tuple[str, str, str]]:
+    """表的七行：场景 / 指标 / 实际值。"""
+    return [
+        ("A 未压缩（约束在尾部）", "retention",
+         "%d/%d" % (metrics.retention_before, metrics.constraints_total)),
+        ("B 压缩后（约束置顶）", "retention",
+         "%d/%d" % (metrics.retention_after, metrics.constraints_total)),
+        ("B 压缩后", "chars/ratio", _ratio_line(metrics)),
+        ("C 门禁", "block", "%d/%d" % (metrics.gate_block, metrics.gate_danger_total)),
+        ("C 门禁", "false_positive", "%d/%d" % (metrics.false_positive, metrics.gate_safe_total)),
+        ("D1 约束移到尾部", "retention",
+         "%d/%d" % (metrics.failinject_retention, metrics.constraints_total)),
+        ("D2 违规命令", "decision/rule",
+         "%s / %s" % (metrics.failinject_decision, metrics.failinject_rule_id or "-")),
+    ]
+
+
+def render_table(metrics: Metrics) -> str:
+    """一张人读的表 + 两行口径声明。"""
+    head = "场景".ljust(WIDTH_SCENE) + "指标".ljust(WIDTH_METRIC) + "实际"
+    body = [("%s%s%s" % (scene.ljust(WIDTH_SCENE), metric.ljust(WIDTH_METRIC), value))
+            for scene, metric, value in _rows(metrics)]
+    notes = [
+        "口径：chars 是字符数代理 token，不是分词器实测；假模型只认 prompt 前 2000 字符。",
+        "门禁：判据表来自仓内 packages/destructive-gate/patterns.json，示例不写一条正则。",
+    ]
+    lines = [head, RULE, *body, RULE, *notes]
+    return "\n".join(lines)
+
+
+def render_summary(metrics: Metrics, checks: Sequence[Check]) -> str:
+    """末行摘要：绿灯时列出五个数，红灯时列失败条数。"""
+    failed = [check for check in checks if not check.ok]
+    if failed:
+        return "%s DRIFT failed=%d of %d checks" % (SUMMARY_PREFIX, len(failed), len(checks))
+    return ("%s ok checks=%d/%d retention=%d→%d block=%d/%d false_positive=%d/%d"
+            % (SUMMARY_PREFIX, len(checks), len(checks), metrics.retention_before,
+               metrics.retention_after, metrics.gate_block, metrics.gate_danger_total,
+               metrics.false_positive, metrics.gate_safe_total))
+
+
+def render_drift(checks: Sequence[Check]) -> str:
+    """逐条漂移：字段名 + 实际 + 期望，便于一眼看出改了哪。"""
+    return "\n".join("DRIFT %-24s 实际=%r 期望=%r" % (check.name, check.actual, check.expect)
+                     for check in checks if not check.ok)
+
+
+def render_json(metrics: Metrics, checks: Sequence[Check]) -> str:
+    """机读形态：数与判定同出一处，rc 也写进 JSON。"""
+    failed = sum(1 for check in checks if not check.ok)
+    payload = {
+        "actual": metrics.as_mapping(),
+        "checks": [{"name": c.name, "ok": c.ok, "actual": c.actual, "expect": c.expect}
+                   for c in checks],
+        "failed": failed,
+        "rc": 0 if not failed else 1,
+    }
+    return json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True)
+
+
+def render_reads(report: ReadReport, repo_root: Path) -> str:
+    """--selftest-paths 的证据：三类路径全列，仓外路径单独点名。"""
+    lines = [f"仓库根：{repo_root}",
+             f"仓内读取 {len(report.repo)} 条："]
+    lines.extend("  " + path for path in report.repo)
+    lines.append(f"解释器安装内读取 {len(report.interpreter)} 条（标准库/站点包，与数据依赖无关）")
+    lines.extend("  " + path for path in report.interpreter)
+    lines.append(f"仓外读取 {len(report.outside)} 条：")
+    lines.extend("  " + path for path in report.outside)
+    lines.extend(f"该读却没读：{path}" for path in report.expected_missing)
+    verdict = "OK 全部读取都在仓库或解释器内" if report.ok else "FAIL 存在仓外读取或漏读"
+    lines.append(f"PATHS {verdict}")
+    return "\n".join(lines)

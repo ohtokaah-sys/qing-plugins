@@ -12,18 +12,19 @@
 跑法：python3 demo/demo.py
 末行：SUMMARY demo pass=3 fail=0
 """
-import importlib
-import importlib.util
 import logging
 import os
 import sys
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-PKG_DIR = os.path.join(REPO, "packages", "destructive-gate")
 # 包目录名带连字符（destructive-gate），不能当普通模块名 import —— 按文件位置加载成
-# 别名包，与包内自己的 tests/test_smoke.py 同一手法。
-NAME = "qing_demo_gate"
+# 别名包。这段手法与 examples/governed-agent-30min 共用仓根 _gate_loader.py，避免两份漂移。
+sys.path.append(REPO)
+from _gate_loader import DEFAULT_ALIAS, load_gate_package, package_dir  # noqa: E402
+
+NAME = DEFAULT_ALIAS
 PATTERN_LOGGER = NAME + ".rules.patterns"
 
 CASES = (
@@ -53,15 +54,8 @@ CASES = (
 
 def _load_gate():
     """按文件位置加载仓内包，返回 (guard_protocol 模块, rules.patterns 模块)。"""
-    spec = importlib.util.spec_from_file_location(
-        NAME, os.path.join(PKG_DIR, "__init__.py"), submodule_search_locations=[PKG_DIR])
-    if spec is None or spec.loader is None:
-        raise SystemExit("FAIL 无法构造 destructive-gate 的 import spec")
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[NAME] = mod
-    spec.loader.exec_module(mod)
-    return (importlib.import_module(NAME + ".guard_protocol"),
-            importlib.import_module(NAME + ".rules.patterns"))
+    handle = load_gate_package(Path(REPO))
+    return handle.guard_protocol, handle.patterns
 
 
 class _PatternLog(logging.Handler):
@@ -106,7 +100,7 @@ def main():
     else:
         source = "仓内 patterns.yaml"
     print("gate: %s | patterns=%s（%d 条）| PyYAML=%s"
-          % (os.path.relpath(PKG_DIR, REPO), source, len(patterns._patterns),
+          % (os.path.relpath(package_dir(Path(REPO)), REPO), source, len(patterns._patterns),
              "有" if patterns.yaml is not None else "无"))
 
     log = _PatternLog()

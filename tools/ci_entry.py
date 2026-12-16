@@ -69,9 +69,12 @@ STEPS = (
     # demo.py 演「拦/放/边界」三条，必须全绿；_mutant.py 把判据改坏后必须被抓到 ——
     # 期望 rc=1。变异抓不住（rc=0）要记红，否则「demo 证明门禁会红」这句话没人验。
     ("demo", [(["demo/demo.py"], 0), (["demo/_mutant.py"], 1)], False),
-    # 30 分钟切片（examples/governed-agent-30min）：四场景表 + expect.json 比对。
-    # 不联网、不连真实模型；目录被移走 ⇒ 子进程起不来 ⇒ 本步记 fail（不是「目录在仓里没人跑」）。
-    ("governed-demo", ["examples/governed-agent-30min/run.py", "--check"], False),
+    # 30 分钟切片（examples/governed-agent-30min）：--check 对 expect.json；
+    # --selftest-paths 断言运行期只读仓内文件（脱离宿主的机械证据）。
+    # 目录被移走 ⇒ 子进程起不来 ⇒ 本步记 fail（不是「目录在仓里没人跑」）。
+    ("governed-demo",
+     [(["examples/governed-agent-30min/run.py", "--check"], 0),
+      (["examples/governed-agent-30min/run.py", "--selftest-paths"], 0)], False),
 )
 
 # 可点名的扩展步骤（不在默认链里）：`test` = 老 `make test` 的那四段，实现只在
