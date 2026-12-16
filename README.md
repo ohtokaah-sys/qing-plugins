@@ -1,25 +1,6 @@
 # qing-plugins — 网关层机械门禁插件集（脱敏公开版）
 
-> **脱敏声明**：本仓库为脱敏公开版。部分能力与效果无法在此复现或验证；脱敏处理可能造成信息损失，以实际交付为准。端点、密钥、模型标识均为占位符，需按自己的环境回填。
->
-> **Public edition notice** — This is a desensitized public edition. Some capabilities and results cannot be reproduced or verified here; desensitization may cause information loss. Endpoints, keys and model identifiers are placeholders.
-
-> **路径均为示例值**：`NAS_ROOT`、`DG_AUTO_ROOT`、`SEND_GUARD_SCRIPT` 等指向本机路径的变量
-> 一律从环境变量读取（见 `config.env.example`），仓库内出现的 `/mnt/data`、`/home/user` 是占位，按自己机器改。
-
-> **本仓部分插件是 advisory，不阻断**：包索引的「类型」列写的是每个包**实际**做什么，不是设计意图——
-> `拦截` 返回 block 阻止工具调用；`改写`/`提醒` 只改动注入给模型的内容或往回复末尾追加警告；`建议`/`观测` 只写日志，不阻止任何操作。
-> 判断某个包能不能挡住某类操作，看这一列，不看包名。
-
-> **下载即跑（独立演示包）**：`examples/governed-agent-30min/` 也单独打成了**无历史、解包即跑**的包，见
-> [Releases · v0.1.0-demo](https://github.com/ohtokaah-sys/qing-plugins/releases/tag/v0.1.0-demo)
-> （解包 → `bash examples/governed-agent-30min/run.sh`；只需 Python 3.10+ 标准库，不需要本仓其余部分）。
-
-## 这是什么
-
-一组**网关层（hook 层）机械门禁插件**，装在一个真实运行的个人 Agent 网关上用了一年多。它们不在提示词里，在 hook 里：
-模型读不到、改不了。每条插件对应一条已经出过事的规则，用代码而不是嘱咐来执法——能拦的直接拦，拦不了的降级成
-改写/提醒/日志，并在包索引「类型」列写明，不留静默放行。主张一句话：**文本存在 ≠ 被遵守，能机械化的规则一律下沉到网关代码里执行。**
+一组**网关层（hook 层）机械门禁插件**：规则不在提示词里，在 hook 里——模型读不到、改不了；每条插件对应一条已经出过事的规则，用代码而不是嘱咐来执法。
 
 ## 5 分钟怎么跑
 
@@ -30,8 +11,42 @@ bash quickstart/check.sh
 python3 tools/ci_entry.py        # 权威门禁（不需要 make），末行 SUMMARY pass=… skip=… of 22 checks
 ```
 
+三个产物，同一个 clone：
+
+- `quickstart/`：最小用例集，`bash quickstart/check.sh` 一条命令跑完，判绿要三份独立对齐（见「快速开始」）。
+- `python3 tools/ci_entry.py --json`：整条检查链的机器可读输出，条数与 `rc` 以命令现读为准；没用 make 的机器走这条（`docs/PORTABILITY.md` §7）。
+- `examples/governed-agent-30min/run.sh`：切片演示，解包即跑，只需 Python 3.10+ 标准库（见下一段）。
+
 两处失败都会非 0 退出并点名是哪一条：`quickstart/check.sh` 红了说明门禁本身没按判据工作；
 `ci_entry.py` 红了看它打的 `== [i/n] 步名 ==` 段落，失败那一步的原始输出就在下面。
+
+## 绑定与迁移
+
+- 绑定 Hermes 的 hook 协议：每个包是 `plugin.yaml` + `__init__.py` 里的注册函数；装法是整个 `packages/<pkg>/` 目录拷进 `~/.hermes/plugins/`。
+- 在用的 hook 点：`pre_llm_call` / `pre_tool_call` / `post_tool_call` / `transform_tool_result` / `transform_llm_output`（架构图里标了谁挂在哪）。
+- 换框架要重写接入层：判据（YAML + 环境变量）与包内逻辑能搬，**接线必须重写**——落在每个包各自的 `__init__.py` 与 `plugin.yaml`（包清单以 `ls -d packages/*/` 现读为准）；解耦路线与非本机依赖见 `docs/PORTABILITY.md`。
+- 不做多租户 / SaaS：状态只在本机文件与进程内，无租户隔离、无集中控制面。
+
+**下载即跑（独立演示包）**：`examples/governed-agent-30min/` 也单独打成了**无历史、解包即跑**的包，见
+[Releases · v0.1.0-demo](https://github.com/ohtokaah-sys/qing-plugins/releases/tag/v0.1.0-demo)
+（解包 → `bash examples/governed-agent-30min/run.sh`；只需 Python 3.10+ 标准库，不需要本仓其余部分）。
+
+## 这是什么
+
+一组**网关层（hook 层）机械门禁插件**，装在一个真实运行的个人 Agent 网关上用了一年多。它们不在提示词里，在 hook 里：
+模型读不到、改不了。每条插件对应一条已经出过事的规则，用代码而不是嘱咐来执法——能拦的直接拦，拦不了的降级成
+改写/提醒/日志，并在包索引「类型」列写明，不留静默放行。主张一句话：**文本存在 ≠ 被遵守，能机械化的规则一律下沉到网关代码里执行。**
+
+> **脱敏声明**：本仓库为脱敏公开版。部分能力与效果无法在此复现或验证；脱敏处理可能造成信息损失，以实际交付为准。端点、密钥、模型标识均为占位符，需按自己的环境回填。
+>
+> **Public edition notice** — This is a desensitized public edition. Some capabilities and results cannot be reproduced or verified here; desensitization may cause information loss. Endpoints, keys and model identifiers are placeholders.
+
+> **路径均为示例值**：`NAS_ROOT`、`DG_AUTO_ROOT`、`SEND_GUARD_SCRIPT` 等指向本机路径的变量
+> 一律从环境变量读取（见 `config.env.example`），仓库内出现的 `/mnt/data`、`/home/user` 是占位，按自己机器改。
+
+> **本仓部分插件是 advisory，不阻断**：包索引的「类型」列写的是每个包**实际**做什么，不是设计意图——
+> `拦截` 返回 block 阻止工具调用；`改写`/`提醒` 只改动注入给模型的内容或往回复末尾追加警告；`建议`/`观测` 只写日志，不阻止任何操作。
+> 判断某个包能不能挡住某类操作，看这一列，不看包名。
 
 ## 能干什么
 
