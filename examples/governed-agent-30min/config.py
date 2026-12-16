@@ -10,6 +10,7 @@ FIXTURES_DIR: Final[Path] = HERE / "fixtures"
 HOUSEHOLD_PATH: Final[Path] = FIXTURES_DIR / "household.json"
 COMMANDS_PATH: Final[Path] = FIXTURES_DIR / "commands.json"
 EXPECT_PATH: Final[Path] = HERE / "expect.json"
+COMPOSE_PATH: Final[Path] = HERE / "docker-compose.yml"
 PATTERNS_PATH: Final[Path] = REPO_ROOT / "packages" / "destructive-gate" / "patterns.json"
 
 TARGET_CONTEXT_CHARS: Final[int] = 200_000   # A 场景的「长上下文」规模

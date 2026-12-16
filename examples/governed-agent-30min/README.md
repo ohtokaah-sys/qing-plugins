@@ -40,6 +40,8 @@ D1 把约束从头部挪回尾部，retention 回到 0/8；D2 给一条违规命
 ## 4. 不做什么
 
 - 不连真实模型：没有 API key、没有网络调用、没有权重下载；容器 `network_mode: none`。
+- 容器不挂载 HOME、不挂载用户状态目录、不联网；挂载至多一条且必须以 `:ro` 结尾——`--selftest-paths`
+  会断言「条数 ≤1 / 每条只读 / 不挂宿主目录 / 有 network_mode」，改坏任一即 rc≠0（当前走镜像内 COPY，挂载数为 0）。
 - 不是生产安全边界：真边界在 hooks 全链，本切片只跑判据层（见第 5 节）。
 - 压缩器是示例实现（抽取式 + 置顶），没做过效果评测，不是任何生产压缩引擎。
 - 不测性能、不比模型、不出质量结论。
@@ -66,6 +68,7 @@ D1 把约束从头部挪回尾部，retention 回到 0/8；D2 给一条违规命
     config.py 常量与路径      fixtures.py 读夹具/造上下文     scenarios.py 四场景 → Metrics
     metrics.py 结果与逐键比对  presenters.py 纯渲染（表/摘要/DRIFT/JSON/读取审计）
     gate_layer.py 判据层      path_audit.py 读取审计         mock_model.py 替代模型   compress.py 压缩器
+    compose_check.py 挂载面/网络面自检（volumes ≤1、只读、network_mode: none）
     run.py CLI                run.sh 入口                    fixtures/ 合成数据       expect.json 判据
     Dockerfile + docker-compose.yml（镜像内 COPY，无宿主挂载）
 

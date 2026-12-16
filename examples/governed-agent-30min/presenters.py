@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Sequence
 
 from config import SUMMARY_PREFIX
+from compose_check import ComposeReport
 from metrics import Check, Metrics
 from path_audit import ReadReport
 
@@ -90,4 +91,16 @@ def render_reads(report: ReadReport, repo_root: Path) -> str:
     lines.extend(f"该读却没读：{path}" for path in report.expected_missing)
     verdict = "OK 全部读取都在仓库或解释器内" if report.ok else "FAIL 存在仓外读取或漏读"
     lines.append(f"PATHS {verdict}")
+    return "\n".join(lines)
+
+
+def render_compose(report: ComposeReport) -> str:
+    """挂载面/网络面自检结论：条数、逐条清单、问题、结论。"""
+    lines = [f"compose 挂载 {len(report.volumes)} 条（上限 1 条，且必须只读）："]
+    lines.extend("  " + item for item in report.volumes)
+    lines.append("容器网络：" + ("network_mode: none 已声明" if report.network_none
+                                 else "缺 network_mode: none（会出网）"))
+    lines.extend("  " + problem for problem in report.problems)
+    verdict = "OK 挂载面与网络面符合约束" if report.ok else "FAIL 挂载面或网络面不合约束"
+    lines.append("COMPOSE " + verdict)
     return "\n".join(lines)

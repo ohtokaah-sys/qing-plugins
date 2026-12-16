@@ -21,13 +21,15 @@ REPO_ROOT = HERE.parents[1]
 sys.path.append(str(HERE))
 sys.path.append(str(REPO_ROOT))
 
+import compose_check  # noqa: E402
 import fixtures  # noqa: E402
 import gate_layer  # noqa: E402
 import metrics  # noqa: E402
 import path_audit  # noqa: E402
 import presenters  # noqa: E402
 import scenarios  # noqa: E402
-from config import COMMANDS_PATH, EXPECT_PATH, HOUSEHOLD_PATH, PATTERNS_PATH  # noqa: E402
+from config import (COMMANDS_PATH, COMPOSE_PATH, EXPECT_PATH, HOUSEHOLD_PATH,  # noqa: E402
+                    PATTERNS_PATH)
 
 EXPECTED_READS = (PATTERNS_PATH, HOUSEHOLD_PATH, COMMANDS_PATH, EXPECT_PATH)
 
@@ -52,13 +54,15 @@ def _compute() -> tuple[metrics.Metrics, tuple[metrics.Check, ...]]:
 
 
 def _selftest() -> int:
-    """先装审计再算：算的过程中读了哪些文件，全部记下来分类。"""
+    """先装审计再算：算的过程读了哪些文件全部记下来分类；顺带查 compose 的挂载面与网络面。"""
     audit = path_audit.ReadAudit()
     with audit:
         _compute()
-    report = path_audit.classify(audit.paths, REPO_ROOT, EXPECTED_READS)
-    print(presenters.render_reads(report, REPO_ROOT))
-    return 0 if report.ok else 1
+    reads = path_audit.classify(audit.paths, REPO_ROOT, EXPECTED_READS)
+    compose = compose_check.inspect(COMPOSE_PATH)
+    print(presenters.render_reads(reads, REPO_ROOT))
+    print(presenters.render_compose(compose))
+    return 0 if reads.ok and compose.ok else 1
 
 
 def main(argv: Sequence[str] | None = None) -> int:
