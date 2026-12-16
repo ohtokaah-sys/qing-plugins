@@ -79,7 +79,7 @@
 | 检查项数（`N` 现读） | `python3 tools/ci_checks.py` | 末行 `SUMMARY pass=… fail=… of N checks`（N 以该末行现读为准） |
 | 九步链条数（`N` 现读） | `python3 tools/ci_entry.py` | 末行 `SUMMARY pass=… skip=… of N checks`（N 现读） |
 | 四段汇总 | `make test` | 末行 `SUMMARY make-test segments=4 rc1_… rc4_…` |
-| 基线五组数字 | `make baseline` / `make baseline-check` | `docs/TEST_BASELINE.md` 表格 + `[baseline] OK … 一致` 两行；**重跑只允许 `生成时间` 与 `生成时 HEAD` 两行变化**，五组数字必须逐字稳定；表头不得含耗时列（`--check` 会点名拒绝） |
+| 基线五组数字 | `make baseline` / `make baseline-check` | `docs/TEST_BASELINE.md` 表格 + `[baseline] OK … 一致` 两行；**重跑只允许 `生成时间` 与 `生成时 HEAD` 两行变化**，`gen_baseline.py --check` 不比较这两行；干净克隆可能多 2 行（缺本机私有脚本，`act=` 来源），`--check` 同样不看它们；五组数字必须逐字稳定；表头不得含耗时列（`--check` 会点名拒绝） |
 | golden 9 包 77 例 | `make golden` | 末行 `SUMMARY golden packages=9 …` |
 | 隐私扫描 | `python3 tools/privacy_scan.py` | `SCANNED <n> …`、`TOTAL 0`；RC=0 才算干净 |
 | 证据链 | `make evidence` | 末行 `SUMMARY evidence pass=N fail=M` |

@@ -112,7 +112,7 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
   且 `quality_checks.py` 的扫描根是 `base = os.path.join(root, "packages")` ⇒ **legacy/ 不在复杂度/结构口径内**，
   这正是「冻结快照、不计产能」的机械依据。CCN 未复测（本机无 mccabe/radon，实测 `ModuleNotFoundError`）。
 - **2026-12-14 复跑核对**：同一条命令 ⇒ `main_lines=245`（`grep` 仍命中 `tools/quality_checks.py:176`、`:189`）。
-  本条此前正文写 `243`、标题写 `245`，同日两数并列＝错：`9cb56a0`（2026-12-14 03:36，N5/N5b 改 SKIP）
+  本条此前正文写 `243`、标题写 `245`，同日两数并列＝错：`9cb56a0`（2026-12-14 03:36，N5/N5b 改 SKIP；该提交在 2026-12-16 重写历史后已不可达，核对请按本文命令现读复跑，不要 `git checkout` 此 SHA）
   给 `main` 加了 2 行——`243` 是该提交之前的读数、`245` 是之后的读数，两个数都真但对应不同 revision。
   已改成：标题不写死数字，正文只留「复跑当场值 + 口径」；再漂移一律以命令为准。
 
@@ -153,7 +153,7 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **现状**：9 条 legacy 夹具统一按 `HERMES_ROOT/` → 仓内 `packages/` → 本机 `~/.hermes/plugins/`
   顺序定位被测包；`legacy_media_and_nas_fixes` 另有 `_send_media_safe_path()` 接缝，把本机安装的
   send-media-safe.sh（不在本仓）指向临时桩脚本（不写真实 HOME）。
-- **实测**（2026-12-13 12:00，验证树 `253393c`，用 `git archive` 导出到 /tmp 的干净树，不是脏工作树）：
+- **实测**（2026-12-13 12:00，验证树 `253393c`；该提交在 2026-12-16 重写历史后已不可达，数字按当时快照留档，核对请用当前 HEAD 复跑同一条命令，不要检出此 SHA。用 `git archive` 导出到临时目录的干净树，不是脏工作树）：
   本机 HOME 与 `HOME=$(mktemp -d)` 两处 `make test` 均为 `SUMMARY pass=9 fail=0 skip=0` /
   `pkg_contracts pass=9 fail=0 of 9` / `pkg_tests pass=18 fail=0 of 9 packages` / `rc=0`。
 - **前置条件**：`legacy_wrapper_norm_20261112.py` 会 `mkdtemp` 在 `$HOME/.hermes/cache/scratch` 下，

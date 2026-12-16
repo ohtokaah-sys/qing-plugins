@@ -119,7 +119,7 @@ def _cell(value, fmt: str) -> str:
 EXTERNAL_OBSERVATIONS: list[dict] = []
 
 
-def _render_header(sha: str, full: str, dirty: str, stamp: str) -> list[str]:
+def _render_header(sha: str, dirty: str, stamp: str) -> list[str]:
     return [
         "# 测试基线（自动生成，勿手改）",
         "",
@@ -131,7 +131,8 @@ def _render_header(sha: str, full: str, dirty: str, stamp: str) -> list[str]:
         "> README 只链接本文件，不再手写 pass/fail/RC。",
         "",
         f"- 生成时间：{stamp}",
-        f"- 生成时 HEAD：`{sha}`（`{full}`），工作树：{dirty}",
+        f"- 生成时 HEAD：`{sha}`（重写历史后可能不可达；核对请跑 `python3 tools/gen_baseline.py --check`，"
+        f"不要 `git checkout` 此 SHA），工作树：{dirty}",
         "  （本文件自身提交后 HEAD 会前移一次，故 sha 可能落后一格；数字与代码同源，--check 只比数字）",
         f"- 命令：`make baseline`；单口径超时 {TIMEOUT}s",
         "",
@@ -236,14 +237,13 @@ def _render_raw_summary_lines(runs: list[dict]) -> list[str]:
 
 def render(runs: list[dict]) -> str:
     sha = _git("rev-parse", "--short", "HEAD")
-    full = _git("rev-parse", "HEAD")
     dirty = "干净" if not [
         l for l in _git("status", "--porcelain").splitlines()
         if l.strip() and OUT.name not in l and str(OUT.relative_to(ROOT)) not in l
     ] else "有未提交改动（本文件除外）"
     stamp = time.strftime("%Y-%m-%d %H:%M:%S %Z")
 
-    lines = _render_header(sha, full, dirty, stamp)
+    lines = _render_header(sha, dirty, stamp)
     lines += [_render_table_row(r) for r in runs]
     lines += [f"| {obs['env']} | {obs['numbers']} | —（外部未报） | —（外部未报） | {obs['rc']} |"
               for obs in EXTERNAL_OBSERVATIONS]

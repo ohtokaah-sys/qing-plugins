@@ -114,7 +114,7 @@ grep -rl --binary-files=without-match "/tmp" . --exclude-dir=.git --exclude-dir=
 机器读用 `--json`：stdout **整份**是 `{"checks":[…],"summary":{…},"rc":N,"partial":bool}`，可直接 `json.load`。
 成功的 `--json` 路径 stderr **必须是 0 字节**（只有错误才走 stderr）：`python3 tools/ci_entry.py --json 2>/tmp/e.out >/dev/null` 之后 `wc -c </tmp/e.out` 应为 0。
 
-**`status` 只有小写三态 `pass` / `fail` / `skip`**（三仓统一口径）。子检查器若吐出集合外的值（含大写 `"PASS"`），
+**`status` 只有小写三态 `pass` / `fail` / `skip`**（三条共用契约之一：JSON 单对象 / 小写三态 / 非法值→非零）。子检查器若吐出集合外的值（含大写 `"PASS"`），
 入口会往 stderr 报「非法 status」、点名是哪一步并让进程 `rc=2`、**不输出 JSON** —— 不认识的状态不许原样进 JSON，
 否则下游按 status 计数会把它静默吞掉。（契约用例：`tests/ci/test_ci_entry_contract.py`，含大写 `PASS` 的变异体。）
 
