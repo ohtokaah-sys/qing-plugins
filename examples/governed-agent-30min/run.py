@@ -32,6 +32,9 @@ from config import (COMMANDS_PATH, COMPOSE_PATH, EXPECT_PATH, HOUSEHOLD_PATH,  #
                     PATTERNS_PATH)
 
 EXPECTED_READS = (PATTERNS_PATH, HOUSEHOLD_PATH, COMMANDS_PATH, EXPECT_PATH)
+# 事故夹具只在 --check 里读（不进 _compute），所以不列入 EXPECTED_READS：
+# --selftest-paths 的读取审计保持原样，不多一条、也不少一条。
+INCIDENTS_PATH = HERE / "fixtures" / "incidents.json"
 
 
 def _parse(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -44,13 +47,13 @@ def _parse(argv: Sequence[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _compute() -> tuple[metrics.Metrics, tuple[metrics.Check, ...]]:
-    """装配 fixtures → scenarios → metrics 三层，返回数与判定。"""
+def _compute() -> tuple[metrics.Metrics, tuple[metrics.Check, ...], gate_layer.PatternGate]:
+    """装配 fixtures → scenarios → metrics 三层，返回数、判定与判据表闸。"""
     household, filler = fixtures.load_household()
     commands = fixtures.load_commands()
     gate = gate_layer.PatternGate.from_repo(REPO_ROOT)
     result = scenarios.run(household, filler, commands, gate)
-    return result, metrics.compare(result.as_mapping(), fixtures.load_expect())
+    return result, metrics.compare(result.as_mapping(), fixtures.load_expect()), gate
 
 
 def _selftest() -> int:
@@ -68,10 +71,15 @@ def _selftest() -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     """返回进程退出码：0 通过 / 1 漂移 / 2 环境不可用。"""
     args = _parse(argv)
+    incident_report = None
     try:
         if args.selftest_paths:
             return _selftest()
-        result, checks = _compute()
+        result, checks, gate = _compute()
+        if args.check:
+            # 事故夹具：与 slice 的 checks 分开计，读的是本目录 fixtures/incidents.json。
+            incident_report = scenarios.run_incidents(
+                fixtures.read_json(INCIDENTS_PATH), gate)
     except (fixtures.FixtureError, FileNotFoundError, ImportError, KeyError, OSError) as exc:
         print("ERROR %s: %s" % (type(exc).__name__, exc))
         return 2
@@ -83,6 +91,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.check and failed:
         print(presenters.render_drift(checks))
     print(presenters.render_summary(result, checks))
+    if incident_report is not None:
+        if not incident_report.ok:
+            print(presenters.render_incident_lines(incident_report))
+        print(presenters.render_incident_summary(incident_report))
+        return 0 if not failed and incident_report.ok else 1
     return 0 if not failed else 1
 
 

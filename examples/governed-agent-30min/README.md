@@ -60,6 +60,9 @@ D1 把约束从头部挪回尾部，retention 回到 0/8；D2 给一条违规命
    正则、`block` 语义仍全部来自仓内同一份 patterns.json（与 patterns.yaml 逐条一致，本机核对 33/33）。
 2. `_gate_loader.py` 放在仓根。包目录名带连字符，只能走 `spec_from_file_location` +
    `submodule_search_locations`；这段手法原先只在 `demo/demo.py` 里，示例第二次用就会漂移，故抽出共用。
+3. 事故夹具里 `checker_must_red` 类必须真跑一段自检脚本才能证明「红」，所以 scenarios 层会起一次
+   bash 子进程（临时目录、只 echo/return、不写文件、不出网）。不真跑就只能纸上断言，而「纸上断言」
+   正是这类事故的成因；其余场景仍不打印、不读环境。
 
 顺带照出来的缺口：hooks 全链的 `verdict.rule_id` 在模式拦截时是 `UNSPECIFIED`，判据 id 只在日志行里
 （`pattern=RM-001`）。本切片从判据表直接给 id，没有改门禁实现——缺口留给上游。
@@ -71,9 +74,43 @@ D1 把约束从头部挪回尾部，retention 回到 0/8；D2 给一条违规命
     gate_layer.py 判据层      path_audit.py 读取审计         mock_model.py 替代模型   compress.py 压缩器
     compose_check.py 挂载面/网络面自检（volumes ≤1、只读、network_mode: none）
     run.py CLI                run.sh 入口                    fixtures/ 合成数据       expect.json 判据
+    fixtures/incidents.json 事故夹具（等价形状，脱敏）
     Dockerfile + docker-compose.yml（镜像内 COPY，无宿主挂载）
 
 ## 7. 改了实现或夹具怎么办
 
 改 expect.json 对应字段再跑 `--check`：对不上就逐条打印 `DRIFT <字段> 实际=… 期望=…` 并以 rc=1 退出。
 比对只认 expect.json 里列出的键——删键等于删判据，别为了让绿灯去删字段。
+
+## 8. 事故夹具（fixtures/incidents.json）
+
+`--check` 在原有一行之外再打一行，**两行分开计，incidents 不进 `checks=14/14`**（否则 profile 里的数字又过期）：
+
+    SUMMARY incidents ok claimed_pass=3 claimed_fail=0 uncovered=3 of 6 classes=2
+
+退出码：任一夹具的实际结论与 expect 不符、或反向样本被误拦/误报 ⇒ rc=1；夹具文件缺失、字段不合规、
+跑自检脚本缺 jq/bash ⇒ rc=2 并点名缺什么（不假装通过）。
+
+字段：`id / class / cmd / expect / claimed / note / reverse`。
+
+- `class=must_detect`：门禁该拦或该识别的形态。`expect` 取 `allow` / `block`，**一律实测值**；
+  实测拦不住的写 `claimed:false`，note 注明「本仓规则未覆盖该形态」——这是记录缺口，不是认输。
+- `class=checker_must_red`：检查器自己假绿的形态，不用门禁判。在临时目录真跑一段自检脚本，
+  只有「非零退出且没写 `verify PASS`」才算 `red`。四种结论分开报，因为它们含义不同：
+  `red` 正常报错 / `green` 正常通过 / `false_green` 非零退出却写了 PASS（**事故本形**）/
+  `silent_skip` 零退出却没写 PASS（检查压根没跑到）。
+- `reverse`：形状相近但正常的命令，必须不被误拦（must_detect ⇒ `allow`）或不被误报（checker_must_red ⇒ `green`）。
+
+本机实测口径：同一条命令分别走判据层与 hooks 全链，裁决一致。
+
+| id | class | 形态 | 实测 | expect | claimed |
+|---|---|---|---|---|---|
+| inc-rel-write | must_detect | cd 之后用相对路径写 | allow | allow | false |
+| inc-mv-glob | must_detect | 通配符整批搬走旧副本 | allow | allow | false |
+| inc-rsync-delete | must_detect | 同步端 `--delete` 做目录同步 | allow | allow | false |
+| inc-rm-recursive | must_detect | 递归删临时目录 | block（RM-001） | block | true |
+| inc-set-e | checker_must_red | 严格模式下首个函数返回非零 | red | red | true |
+| inc-jq-swallow | checker_must_red | 解析失败被错误流吞掉 | red | red | true |
+
+夹具是事故的等价形状：路径一律 `/tmp` 下的虚构目录，不含主机名、时间、内部机制名。
+新增一条的顺序是**先跑一次拿实测、再把实测写成 expect**，不许先写 expect 再让实现去凑。

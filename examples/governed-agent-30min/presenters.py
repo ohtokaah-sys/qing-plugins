@@ -9,10 +9,12 @@ from config import SUMMARY_PREFIX
 from compose_check import ComposeReport
 from metrics import Check, Metrics
 from path_audit import ReadReport
+from scenarios import IncidentReport
 
 WIDTH_SCENE = 24
 WIDTH_METRIC = 16
 RULE = "-" * 62
+SUMMARY_INCIDENTS = "SUMMARY incidents"
 
 
 def _ratio_line(metrics: Metrics) -> str:
@@ -104,3 +106,33 @@ def render_compose(report: ComposeReport) -> str:
     verdict = "OK 挂载面与网络面符合约束" if report.ok else "FAIL 挂载面或网络面不合约束"
     lines.append("COMPOSE " + verdict)
     return "\n".join(lines)
+
+
+def render_incident_lines(report: IncidentReport) -> str:
+    """只有在出事时才逐条展开：实际/期望/反向/是否声称覆盖，漂移的附 note。
+
+    一行都不出 = 全部符合实测；出问题才占版面，日常输出保持原样。
+    """
+    lines: list[str] = []
+    for row in report.rows:
+        incident = row.incident
+        if row.ok:
+            continue
+        lines.append("INCIDENT %-20s class=%-16s 实际=%-11s 期望=%-11s 反向=%-11s 反向期望=%-11s claimed=%s"
+                     % (incident.id, incident.klass, row.actual, incident.expect,
+                        row.reverse_actual, row.reverse_expect,
+                        "true" if incident.claimed else "false"))
+        lines.append("  说明：" + incident.note)
+    return "\n".join(lines)
+
+
+def render_incident_summary(report: IncidentReport) -> str:
+    """第二行 SUMMARY：与 slice 的 checks 分开计，不并入 checks=14/14。
+
+    claimed_pass 只数「声称被覆盖且实测与期望一致」的条数；claimed_fail 是它的反面。
+    uncovered 是记成「本仓规则未覆盖」的条数——它们本来就该是 fail 形态。
+    """
+    state = "ok" if report.ok else "DRIFT"
+    return ("%s %s claimed_pass=%d claimed_fail=%d uncovered=%d of %d classes=%d"
+            % (SUMMARY_INCIDENTS, state, report.claimed_pass, report.claimed_fail,
+               report.uncovered, report.total, report.classes))

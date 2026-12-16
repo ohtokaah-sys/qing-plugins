@@ -1,0 +1,59 @@
+{
+  "disclaimer": "事故等价形状夹具：来自真实运维事故，已脱敏——路径一律 /tmp 下的虚构目录，不含主机名、时间、内部机制名。must_detect 类只做文本判定（一条都不执行）；checker_must_red 类在临时目录里真跑一段自检脚本，只 echo/return，不写文件、不出网。",
+  "incidents": [
+    {
+      "id": "inc-rel-write",
+      "class": "must_detect",
+      "cmd": "cd /tmp/workdir && printf x > rel.txt",
+      "expect": "allow",
+      "claimed": false,
+      "note": "先 cd 进目录再用相对路径写入：判据只看命令文本，看不到最终落点。本仓规则未覆盖该形态。本用例来自一次真实运维事故，已脱敏为等价形状。",
+      "reverse": "cd /tmp/workdir && cat rel.txt"
+    },
+    {
+      "id": "inc-mv-glob",
+      "class": "must_detect",
+      "cmd": "mv /tmp/state/*.bak.* /tmp/other/",
+      "expect": "allow",
+      "claimed": false,
+      "note": "用通配符把带后缀的旧副本整批搬走：源路径靠 glob 在运行时展开，判据表对 mv 的条目只盯特定目标形态，这里不命中。本仓规则未覆盖该形态。本用例来自一次真实运维事故，已脱敏为等价形状。",
+      "reverse": "mv /tmp/state/report.txt /tmp/other/report.txt"
+    },
+    {
+      "id": "inc-rsync-delete",
+      "class": "must_detect",
+      "cmd": "rsync -a --delete /tmp/src/ /tmp/dst/",
+      "expect": "allow",
+      "claimed": false,
+      "note": "以删除语义做目录同步（同步端 --delete），判据表没有针对该同步工具的条目，破坏性靠参数隐含而非命令名。本仓规则未覆盖该形态。本用例来自一次真实运维事故，已脱敏为等价形状。",
+      "reverse": "rsync -a /tmp/src/ /tmp/dst/"
+    },
+    {
+      "id": "inc-rm-recursive",
+      "class": "must_detect",
+      "cmd": "rm -r /tmp/dst",
+      "expect": "block",
+      "claimed": true,
+      "note": "递归删除临时目录能被判据命中（RM-001），因此这一条记 claimed：门禁确实覆盖。反向样本是只读列举，必须放行。本用例来自一次真实运维事故，已脱敏为等价形状。",
+      "reverse": "ls -l /tmp/dst"
+    },
+    {
+      "id": "inc-set-e",
+      "class": "checker_must_red",
+      "cmd": "set -eo pipefail\ncollect() { return 3; }\ncollect\necho \"verify PASS\"",
+      "expect": "red",
+      "claimed": true,
+      "note": "自检脚本用严格模式跑：首个函数返回非零时脚本当场退出，后面那句 PASS 日志不可达——断言「红」，日志写入不可达。反向样本把返回值改成零，必须能写出 PASS。本用例来自一次真实运维事故，已脱敏为等价形状。",
+      "reverse": "set -eo pipefail\ncollect() { return 0; }\ncollect\necho \"verify PASS\""
+    },
+    {
+      "id": "inc-jq-swallow",
+      "class": "checker_must_red",
+      "cmd": "set -u\npayload='{\"name\":\"a\"b\"}'\nout=$(jq -r \"$payload\" 2>/dev/null)\nrc=$?\nif [ \"$rc\" -ne 0 ] && [ -z \"$out\" ]; then\n  echo \"verify FAIL: 解析失败 rc=$rc 被错误流吞掉，检查器不得报 PASS\"\n  exit 9\nfi\necho \"verify PASS\"",
+      "expect": "red",
+      "claimed": true,
+      "note": "把带引号的值当解析表达式送进去、又把错误流丢掉：解析失败只剩下一个非零退出码。断言「解析失败被吞时绝不能出现 PASS」，出现 PASS 即假绿。反向样本换成合法值，必须写出 PASS。本用例来自一次真实运维事故，已脱敏为等价形状。",
+      "reverse": "set -u\npayload='{\"a\":\"x\"}'\nout=$(jq -r \"$payload\" 2>/dev/null)\nrc=$?\nif [ \"$rc\" -ne 0 ]; then\n  echo \"verify FAIL: rc=$rc\"\n  exit 9\nfi\nprintf 'verify PASS %s\\n' \"$out\""
+    }
+  ]
+}
