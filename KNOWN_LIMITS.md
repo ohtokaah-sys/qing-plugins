@@ -265,7 +265,19 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **已知残限（实测同一轮）**：① 全仓 md 清空 → 直接跑本脚本 RC 0（WARN 68）；② 删掉 `README.md` → 直接跑本脚本 RC 0（A 路径静默空跑，WARN 仍 18）；③ 同场景走 `make ci` 时并不由本脚本判红，而是先在 `declarations` 检查处崩（读不到 `README.md` → Traceback，RC 1，实测 2026-12-13）——那是另一道检查的偶然兜底，不是本脚本的覆盖保证。所以本检查只能证明「写了的话有对应物」，不能证明「每个包/实现都被文档覆盖」；后者要靠 WARN 条数与人工回填，不能当成已覆盖。
 复跑：`python3 tools/check_declaration_consistency.py; echo "RC=$?"`——末行应为 `OK 声明与实际一致（FAIL 0，WARN n）`、RC=0，n 当场读回显、不抄本段；退化口径：把整树 `cp -a` 到临时目录，往任一 md 追加一行反引号包起来的「tools/ 下一个不存在的脚本名」再跑同一命令，必须打印该行 `FAIL` 且 RC=2。2026-12-14 实测：正常 WARN 18 / RC 0，注入幽灵引用 RC 2。
 
-## KL-15 已知历史残留：早期提交的 blob 里仍有本机路径/生产主机名（工作树已干净，历史未重写）
+## KL-15 历史残留：**2026-12-16 已重写历史**（旧内容保留在下方作追溯）
+
+> **2026-12-16 08:57 / 09:16 / 09:25 三次 `git filter-repo` 重写并强推**，根提交依次 `db15382` → `b1f8eb8` → **`47c7587`**。
+> 替换表按**类别**处置（具体字面量不在本文件展开——写出来会被本仓自己的隐私扫描器判为泄漏，这正是本轮的教训）：
+> 雇主内网 API 域名与子域 → 中性内部域名占位；主机名 → 中性主机名占位；本机绝对路径 → `/home/user` 形态占位；
+> 作者中文姓名 → 「维护者」；拼音路径段 → `<user>`；两个假 token 字面量 → 长度低于扫描器阈值的短占位。
+> 每次重写**只改历史 blob、当前树 hash 前后一致**（22/22 检查不受影响）。重写后实测（命令见下方"复跑"）：
+> `git rev-list --all` 内**七个敏感串 + 两种 token 形状全部 0**；作者身份只剩 GitHub noreply。
+> **口径（不夸大）**：旧对象可能在 GitHub 侧短期仍可达；**不承诺"物理彻底删除"**；任何曾出现在历史里的凭据一律**按已泄露处理并轮换**，
+> 而不是只靠清历史。历史 commit message **未重写**（见下方"别名披露"）。
+
+> ⚠️ 以下为**重写前**（2026-12-15）的原始记录，保留作追溯；其中"历史未重写""本轮不动历史"等结论**已被上方的 08:57/09:16/09:25 三次处置取代**。
+
 
 - **现象**：脱敏只作用于**工作树**。早期提交的 blob 仍挂在对象库里，`git log --all --objects` 能直接取到，任何克隆者都能用
   `git log -p` / `git cat-file` 翻出来。本轮**不动历史**（重写历史是不可逆操作，见下）。
@@ -302,8 +314,7 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **口径**：`claimed=true` = 本仓宣称给得出正确裁决；`claimed=false` = 本仓当前给不出（盲区），runner 计 `uncovered`、不影响退出码；
   退出码只由 claimed 失败决定 ⇒ 任何 claimed 条目回归（该拦不拦 / 该放而拦）当场变红。
 - **未复现**：.NET/PowerShell 引擎侧的实测由第三方做过，本仓**未复现**（无 Windows 运行环境，只在 Linux 上跑 Python 引擎）。
-- **接入状态**：runner **尚未接入 `make ci`**（`Makefile` / `tools/ci_entry.py` 不在本轮改动范围），接线方式见
-  `tests/cross_engine/README.md` 末节，需维护者单独批准。
+- **接入状态**：**已接入** `make ci`（`tools/ci_entry.py` 的 `STEPS` 第 8 步，2026-12-16 加入）；把 `tests/cross_engine/` 整个移走后 `make ci` 会非 0（接线即闸）。
 - 复跑：`python3 tests/cross_engine/run.py; echo "RC=$?"` ⇒ 末行四个数 + `RC=0`；
   变异（不动仓内文件）：把一份 `cases.json` 副本里任一 `claimed=true` 的 danger 的 `expect` 改成 `pass`，再跑
   `python3 tests/cross_engine/run.py --cases <副本>; echo "RC=$?"` ⇒ `claimed_fail=1`、`RC=1`。
