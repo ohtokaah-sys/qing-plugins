@@ -51,7 +51,7 @@ golden 基线：`tools/golden/destructive-gate/`（manifest.json 每例 sha）�
 | `rules/patterns.py:40` | `Path(__file__).parent / "patterns.yaml"` | 搬迁后指向的 rules/patterns.yaml 在仓内不存在；本机有 `/etc/hermes/...` 兜底所以没炸，公开仓无 root 域环境直接 fallback 断 | **已修**：`Path(__file__).resolve().parents[1] / "patterns.yaml"`（包根，符号链接仍可指向系统文件） |
 | `__init__.py:4247`（支出闸 scripts 目录） | `Path(__file__).resolve().parents[2] / "scripts"` | 该段搬进 `evaluators/cost*.py` 后深度 +1，`parents[2]` 会从仓根变成包目录 → 找不到脚本 | S19/S20 搬移时改成 `parents[3]`，并加一条夹具断言目录存在 |
 | `packages/claim-verify-gate/__init__.py:15` | `dirname(abspath(__file__))/scripts` | 非 P1 范围，单文件包无搬迁 | 记录在案，不动 |
-| packages/destructive-gate/__init__.py.v1（已清理） | 旧版备份曾入库，含 `Path(__file__).parent` | 公开仓里曾像“第二份实现” | 2026-12-13 核对：移除于 commit 0f064f8，`git ls-files` 已无此项 |
+| packages/destructive-gate/__init__.py.v1（已清理） | 旧版备份曾入库，含 `Path(__file__).parent` | 公开仓里曾像“第二份实现” | 2026-12-13 核对：移除于 commit 0f064f8（该提交已在 2026-12-16 历史重写后不可达；核对请按下方现读口径），`git ls-files` 已无此项 |
 
 规则：任何搬移后 `__file__` 相对层级变化的模块，切片内必须同时改路径并在 commit 里写明「层级 2→3」。
 
@@ -91,7 +91,7 @@ golden 基线：`tools/golden/destructive-gate/`（manifest.json 每例 sha）�
 
 | 切片 | 符号名 | 产出模块 | 状态 |
 |---|---|---|---|
-| S1 | `_hermes_root` `_load_patterns` `_is_enabled` `get_patterns` `ROOT_PATTERNS` `LOCAL_PATTERNS` 等 24 个顶层名 | `rules/patterns.py` | ✅ 2a2325e + f5cbb8f |
+| S1 | `_hermes_root` `_load_patterns` `_is_enabled` `get_patterns` `ROOT_PATTERNS` `LOCAL_PATTERNS` 等 24 个顶层名 | `rules/patterns.py` | ✅ 2a2325e + f5cbb8f（两提交已在 2026-12-16 历史重写后不可达；状态以本节表格为准） |
 | S2 | `_net_positionals` `_net_jump_hosts` `_net_hosts` `_PROXY_CMD_NAMES` `_PROXY_NON_HOST_SUFFIX` `_net_proxy_hosts` `_net_offenders` `_net_exempt` + 先行迁出 `_shlex_tokens` | `rules/net.py`、`shell/tokens.py` | ✅ 本片 |
 
 > S3 起逐片追加本表；行号会随切片漂移，以符号名为准。
