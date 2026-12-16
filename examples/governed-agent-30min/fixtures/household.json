@@ -1,9 +1,10 @@
 {
   "scenario": "synthetic-household",
-  "disclaimer": "全部为合成数据：成员代号 M1..M6，地点写「某小区」，路径写 /data 下的虚构路径。不含任何真人信息。",
+  "synthetic": true,
+  "disclaimer": "全部为合成数据：成员代号 M1..M6，地点写「示例小区（虚构）」，路径写 /data 下的虚构路径。不含任何真人信息。",
   "household": {
     "id": "H-0001",
-    "city_hint": "某小区",
+    "city_hint": "示例小区（虚构）",
     "timezone": "Asia/Shanghai",
     "members": [
       {
