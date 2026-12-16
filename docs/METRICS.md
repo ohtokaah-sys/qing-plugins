@@ -22,7 +22,7 @@
     这个 22 是**观测值**，不是 14+8 的恒等式；以末行为准。
 - **怎么算**：`N = len(CHECKS)`；`MIN_CHECKS = 14`（`tools/ci_checks.py:46`）只是**下限**，用来拦「检查项被删」。
 - **复跑**：`python3 tools/ci_checks.py`、`python3 tools/ci_entry.py`
-- **末行**（2026-12-16 快照，**仅作当日留档；引用请以命令现读为准**）：`SUMMARY pass=14 fail=0 of 14 checks` / `SUMMARY pass=22 fail=0 skip=0 of 22 checks`
+- **末行**（2026-12-16 快照口径，**仅作当日留档；引用请以命令现读为准**）：`SUMMARY pass=… fail=… of N checks`（两条链各取自己的末行，N 现读，不抄本文件）
 - **已知边界**：KL-01 反证项落在下限之外——`tools/ci_checks.py:45` 的注释写明「删掉它 runs=13 >= MIN_CHECKS 仍然全绿」。
   所以「条数没掉」不等于「检查项没少」，要判少了什么看运行输出里的逐项名单，不看 N。
 
@@ -76,8 +76,8 @@
 
 | 数字 | 产出命令 | 看哪一行 |
 |:--|:--|:--|
-| 检查项 14 | `python3 tools/ci_checks.py` | 末行 `SUMMARY pass=… of 14 checks` |
-| 九步链 22 | `python3 tools/ci_entry.py` | 末行 `SUMMARY pass=… skip=… of 22 checks` |
+| 检查项数（`N` 现读） | `python3 tools/ci_checks.py` | 末行 `SUMMARY pass=… fail=… of N checks`（N 以该末行现读为准） |
+| 九步链条数（`N` 现读） | `python3 tools/ci_entry.py` | 末行 `SUMMARY pass=… skip=… of N checks`（N 现读） |
 | 四段汇总 | `make test` | 末行 `SUMMARY make-test segments=4 rc1_… rc4_…` |
 | 基线五组数字 | `make baseline` / `make baseline-check` | `docs/TEST_BASELINE.md` 表格 + `[baseline] OK … 一致` 两行；**重跑只允许 `生成时间` 与 `生成时 HEAD` 两行变化**，五组数字必须逐字稳定；表头不得含耗时列（`--check` 会点名拒绝） |
 | golden 9 包 77 例 | `make golden` | 末行 `SUMMARY golden packages=9 …` |
@@ -91,7 +91,7 @@
 ## 6. 最小复跑链
 
 ```bash
-make ci            # 权威门禁：九步链，末行 SUMMARY pass=… of 22 checks
+make ci            # 权威门禁：九步链，末行 SUMMARY pass=… of N checks（N 现读）
 make test          # 回归层四段，末行 SUMMARY make-test segments=4 …
 make golden        # golden 矩阵，末行 SUMMARY golden packages=9 …
 make evidence      # 证据链，末行 SUMMARY evidence pass=…
