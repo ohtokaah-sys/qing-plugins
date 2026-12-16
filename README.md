@@ -323,7 +323,7 @@ TOTAL 1
 
 ## 许可
 
-MIT，见 `LICENSE`（`Copyright (c) 2026 ohtokaah-sys`）。选型过程留档在 `LICENSE-TODO.md`。
+MIT，见 `LICENSE`（`Copyright (c) 2026 ohtokaah-sys`）。选型过程留档在 `LICENSE-CHOICE.md`（**不是待办**：许可证已定为 MIT）。
 
 每个包另有合成冒烟测试：`packages/<包名>/tests/test_smoke.py`（stdlib-only、无网络、不读生产状态），
 由 `make pkgtest` 统一执行。
