@@ -22,7 +22,7 @@
     这个 22 是**观测值**，不是 14+8 的恒等式；以末行为准。
 - **怎么算**：`N = len(CHECKS)`；`MIN_CHECKS = 14`（`tools/ci_checks.py:46`）只是**下限**，用来拦「检查项被删」。
 - **复跑**：`python3 tools/ci_checks.py`、`python3 tools/ci_entry.py`
-- **末行**（2026-12-16）：`SUMMARY pass=14 fail=0 of 14 checks` / `SUMMARY pass=22 fail=0 skip=0 of 22 checks`
+- **末行**（2026-12-16 快照，**仅作当日留档；引用请以命令现读为准**）：`SUMMARY pass=14 fail=0 of 14 checks` / `SUMMARY pass=22 fail=0 skip=0 of 22 checks`
 - **已知边界**：KL-01 反证项落在下限之外——`tools/ci_checks.py:45` 的注释写明「删掉它 runs=13 >= MIN_CHECKS 仍然全绿」。
   所以「条数没掉」不等于「检查项没少」，要判少了什么看运行输出里的逐项名单，不看 N。
 

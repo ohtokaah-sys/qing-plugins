@@ -6,7 +6,7 @@
 
 | 形态 | 位置 | 结构 | 现读数字（2026-12-15，命令见文末） |
 |---|---|---|---|
-| ① 公开仓形态 | `packages/destructive-gate/` | facade `__init__.py` + `state/`、`rules/`、`evaluators/`、`shell/`、`hooks/` 子模块 | `__init__.py` 403 行 / md5 6bbb8162 / sha256 d82c31decdc72de3a13c14d9d50320c176313e6d0241e39264bc414eaf9df01b；包内 .py（不含 tests）30 个文件 / 7196 行 |
+| ① 公开仓形态 | `packages/destructive-gate/` | facade `__init__.py` + `state/`、`rules/`、`evaluators/`、`shell/`、`hooks/` 子模块 | `__init__.py` 402 行 / md5 `2e22f016` / sha256 d82c31decdc72de3a13c14d9d50320c176313e6d0241e39264bc414eaf9df01b（**以命令现读为准**：`wc -l` / `md5sum`）；包内 .py（不含 tests）30 个文件 / 7196 行 |
 | ② 线上运行形态 | 本机插件目录（单文件，不进本仓） | 单个 `__init__.py`，无子模块 | 5493 行 / md5 34c7d472 / sha256 6459dc8ee725cadecde69df76ec7192de23eb369882970c94e0d54e5b1197ab9 |
 
 差异原因：线上跑的是历史单文件版（Hermes 插件加载器直接加载单文件），本仓是重构后的 facade + 子模块形态。
@@ -29,7 +29,7 @@ $ find packages/destructive-gate -name '*.py' -not -path '*/tests/*' -not -path 
 现读结果（2026-12-15）：
 
 ```
-packages/destructive-gate/__init__.py	403	d82c31decdc72de3a13c14d9d50320c176313e6d0241e39264bc414eaf9df01b
+packages/destructive-gate/__init__.py	402	d82c31decdc72de3a13c14d9d50320c176313e6d0241e39264bc414eaf9df01b
 packages/destructive-gate/_degraded.py	26	967efc18dcc5ba67059bcda80715a03122eac28592dd1c772274abc779de433c
 packages/destructive-gate/evaluators/__init__.py	1	2fc5606636260516407abfd8ccd0d1fa676982a8dfd2533a04a2712d7b76bac6
 packages/destructive-gate/evaluators/cost.py	352	ef0e108c4fe8137787764fe68c3ab19a3ef430aa139b0dacde405aedbef023e7
@@ -68,9 +68,11 @@ $ wc -l ~/.hermes/plugins/destructive-gate/__init__.py; md5sum ~/.hermes/plugins
 
 # 公开包形态的两个数字（任何人都能跑）
 $ wc -l packages/destructive-gate/__init__.py; md5sum packages/destructive-gate/__init__.py
-403 packages/destructive-gate/__init__.py
-6bbb8162  packages/destructive-gate/__init__.py
+402 packages/destructive-gate/__init__.py
+2e22f016  packages/destructive-gate/__init__.py
 ```
+
+> 上面两个数**以命令现读为准**（`wc -l` / `md5sum`），本文件不承诺它们跨提交不变；2026-12-16 复核：行数 403→402、md5 → `2e22f016…`（改动来自当日的 ci_entry 出口校验）。
 
 > 上面 `~/.hermes/...` 那两行是**维护者本机回显**，路径里的用户名已换成 `~`；外部读者拿不到该文件，只能核形态①与行为。
 > 数字会随提交变化：验收时重跑命令比对，不要沿用本文读数。

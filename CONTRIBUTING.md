@@ -9,7 +9,7 @@
 
 ## 提交前：四道闸 + 一道自证
 
-1. 结构 `python3 tools/ci_checks.py` —— 末行 `SUMMARY pass=14 fail=0 of 14 checks`；检查项数少于 `MIN_CHECKS`（14）、重名、跑一半被截断、少一条 SUMMARY，都直接非 0。
+1. 结构 `python3 tools/ci_checks.py` —— 末行形如 `SUMMARY pass=… fail=0 of N checks`（**N 以命令现读为准**；下限由 `MIN_CHECKS` 钉住，当前为 14）、重名、跑一半被截断、少一条 SUMMARY，都直接非 0。
 2. 隐私 `python3 tools/privacy_scan.py` —— 末行 `TOTAL 0`（0 命中），同时看一眼 `SCANNED` 行不是 0；扫 0 个文件报绿是假绿。
 3. 基线 `python3 tools/gen_baseline.py --check` —— 必须出现两行 `[baseline] OK`（本机 HOME 一遍、空白 HOME 一遍），逐列比，缺列或数字不等即红。
 4. adopt `python3 scripts/adopt_smoke.py` —— `SUMMARY adopt_smoke ok normal=0 degrade=1`：拷进空目录跑一遍，再故意把期望改错，必须被拒。
