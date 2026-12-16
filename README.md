@@ -137,8 +137,8 @@ flowchart LR
 
 | 命令 | 回显 |
 |:--|:--|
-| `python3 tools/ci_checks.py` | `SUMMARY pass=14 fail=0 of 14 checks` |
-| `python3 -S tools/ci_checks.py`（无 PyYAML 的解释器；`-S` 下实测 `import yaml` 抛 `ModuleNotFoundError`） | `SUMMARY pass=14 fail=0 of 14 checks` |
+| `python3 tools/ci_checks.py` | `SUMMARY pass=… fail=0 of N checks`（**N 以命令现读为准**） |
+| `python3 -S tools/ci_checks.py`（无 PyYAML 的解释器；`-S` 下实测 `import yaml` 抛 `ModuleNotFoundError`） | `SUMMARY pass=… fail=0 of N checks`（**N 以命令现读为准**） | |
 | `python3 tools/run_golden_all.py` | `SUMMARY golden packages=9 ran=9 skip_env=0 cases=77 fail=0` |
 | `python3 -S tools/run_golden_all.py`（无 PyYAML） | 同上 |
 
