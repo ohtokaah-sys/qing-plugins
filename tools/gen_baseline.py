@@ -336,6 +336,15 @@ def _compare_rows(text: str, md: str) -> int:
                 row_bad.append(name)
                 continue
             if want[name] != got.get(name):
+                # 2026-12-17（CI 可移植性）：用例级 pass↔skip 互相转移、而 pass+skip 与 total 都没变
+                # ⇒ 这是"环境里装没装可选依赖"的差异，不是回归。判 WARN 不判红；fail/total 一变仍红。
+                if name == "cases" and want[name] and got.get(name):
+                    w = tuple(int(x) for x in want[name])
+                    g = tuple(int(x) for x in got[name])
+                    if (w[1] == 0 and g[1] == 0 and w[3] == g[3] and (w[0] + w[2]) == (g[0] + g[2])):
+                        print(f"[baseline] WARN 「{key}」/cases 环境差异（pass↔skip 转移）：文件={w} 实测={g}"
+                              f" —— 装/未装可选依赖所致，不计漂移")
+                        continue
                 print(f"[baseline] 「{key}」/{name} 漂移：文件={want[name]} 实测={got.get(name)}")
                 row_bad.append(name)
         if row_bad:
