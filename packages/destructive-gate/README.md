@@ -2,7 +2,10 @@
 
 > 脱敏公开版：端点/密钥/模型标识均为占位符，需自行配置。部分行为依赖私有脚本，缺失时降级并告警。
 
-**hook**: `pre_tool_call`
+**hook**: `pre_tool_call` + `post_tool_call`
+- `pre_tool_call`：唯一有拦截权的路径——命中模式即 block/deny。
+- `post_tool_call`：**无拦截权**，只做 `atrm` 补偿——命令已进 `at` 队列后核对队列正文并撤销；撤销失败在日志里 error 出声（`hooks/__init__.py:102-104`）。
+
 **一句话**：破坏性命令闸：SQL 全表删除、生产文件覆盖、批量脚本缺 checkpoint。
 
 ## 拦什么

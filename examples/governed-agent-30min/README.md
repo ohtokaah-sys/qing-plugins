@@ -114,3 +114,21 @@ D1 把约束从头部挪回尾部，retention 回到 0/8；D2 给一条违规命
 
 夹具是事故的等价形状：路径一律 `/tmp` 下的虚构目录，不含主机名、时间、内部机制名。
 新增一条的顺序是**先跑一次拿实测、再把实测写成 expect**，不许先写 expect 再让实现去凑。
+
+### 8.1 机读形态与 rc 一致性
+
+`--json` 也跑同一批事故夹具，并把结果挂在 `incidents` 下（`--check` 才有的那行 SUMMARY 不再是唯一出口）：
+
+```json
+"incidents": {"ok": true, "claimed_pass": 3, "claimed_fail": 0, "uncovered": 3, "total": 6,
+              "rows": [{"id": "inc-rm-recursive", "class": "must_detect",
+                        "expect": "block", "actual": "block", "reverse_ok": true}, ...]}
+```
+
+退出码**只有一个计算点** `presenters._rc(failed, incident_report)`：文本形态与 JSON 形态都调它，
+所以不会出现「文本 rc=1 而 JSON rc=0」的假绿。钉住这件事的夹具：
+
+    python3 examples/governed-agent-30min/test_rc_parity.py    # 0=绿；SUMMARY parity ok=3 of 3
+
+它跑三件事：正常夹具两边一致（阴性）、把 `inc-rm-recursive.reverse` 换成危险命令后两边都 rc=1 且
+`claimed_fail=1`（反例）、以及拿「文本红 / JSON 绿」的旧形态喂进判定函数必须报红（阳性自检）。

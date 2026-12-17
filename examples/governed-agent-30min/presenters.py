@@ -68,15 +68,45 @@ def render_drift(checks: Sequence[Check]) -> str:
                      for check in checks if not check.ok)
 
 
-def render_json(metrics: Metrics, checks: Sequence[Check]) -> str:
-    """机读形态：数与判定同出一处，rc 也写进 JSON。"""
+def _rc(failed: int, incident_report: IncidentReport | None) -> int:
+    """唯一的退出码判定点：文本与 JSON 都调它，否则两边各算一套就会分叉。"""
+    if failed:
+        return 1
+    if incident_report is not None and not incident_report.ok:
+        return 1
+    return 0
+
+
+def _incidents_payload(report: IncidentReport | None) -> dict[str, object] | None:
+    """事故夹具的计数与逐条结论摊平成机读形态；没跑就是 null，不假装空跑通过。"""
+    if report is None:
+        return None
+    rows = []
+    for row in report.rows:
+        rows.append({
+            "id": row.incident.id,
+            "class": row.incident.klass,
+            "expect": row.incident.expect,
+            "actual": row.actual,
+            "reverse_ok": row.reverse_actual == row.reverse_expect,
+        })
+    counts = ("ok", "claimed_pass", "claimed_fail", "uncovered", "total")
+    payload = {name: getattr(report, name) for name in counts}
+    payload["rows"] = rows
+    return payload
+
+
+def render_json(metrics: Metrics, checks: Sequence[Check],
+                incident_report: IncidentReport | None = None) -> str:
+    """机读形态：数与判定同出一处，rc 交 _rc 统一算，文本与 JSON 因此不会各算一套。"""
     failed = sum(1 for check in checks if not check.ok)
     payload = {
         "actual": metrics.as_mapping(),
         "checks": [{"name": c.name, "ok": c.ok, "actual": c.actual, "expect": c.expect}
                    for c in checks],
         "failed": failed,
-        "rc": 0 if not failed else 1,
+        "incidents": _incidents_payload(incident_report),
+        "rc": _rc(failed, incident_report),
     }
     return json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True)
 

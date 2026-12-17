@@ -76,8 +76,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.selftest_paths:
             return _selftest()
         result, checks, gate = _compute()
-        if args.check:
+        if args.check or args.json:
             # 事故夹具：与 slice 的 checks 分开计，读的是本目录 fixtures/incidents.json。
+            # --json 也跑一遍，否则机读形态会缺 incidents，文本判红而 JSON 判绿各说各话。
             incident_report = scenarios.run_incidents(
                 fixtures.read_json(INCIDENTS_PATH), gate)
     except (fixtures.FixtureError, FileNotFoundError, ImportError, KeyError, OSError) as exc:
@@ -85,8 +86,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     failed = [check for check in checks if not check.ok]
     if args.json:
-        print(presenters.render_json(result, checks))
-        return 0 if not failed else 1
+        print(presenters.render_json(result, checks, incident_report))
+        return presenters._rc(len(failed), incident_report)
     print(presenters.render_table(result))
     if args.check and failed:
         print(presenters.render_drift(checks))
@@ -95,8 +96,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not incident_report.ok:
             print(presenters.render_incident_lines(incident_report))
         print(presenters.render_incident_summary(incident_report))
-        return 0 if not failed and incident_report.ok else 1
-    return 0 if not failed else 1
+    return presenters._rc(len(failed), incident_report)
 
 
 if __name__ == "__main__":

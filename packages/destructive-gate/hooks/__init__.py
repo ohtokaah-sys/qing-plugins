@@ -102,5 +102,5 @@ def register(ctx: Any) -> None:
     # 2026-11-12（t_7a2279ef / D10）：post 只用于「at 作业提交后核对队列正文」这一件事。
     # post 阶段无拦截权 ⇒ 这是补偿（atrm），不是阻断；撤销失败会在日志里 error 出声。
     ctx.register_hook("post_tool_call", _on_post_tool_call)
-    logger.info("destructive-gate v3: registered pre_tool_call hook (FS check %s, root patterns %s)",
+    logger.info("destructive-gate v3: registered pre_tool_call + post_tool_call hooks (FS check %s, root patterns %s)",
                 "OFF" if _FS_CHECK_OFF else "ON", ROOT_PATTERNS if ROOT_PATTERNS.exists() else LOCAL_PATTERNS)
