@@ -1,12 +1,14 @@
 # 历史发现回应台账（聚合口径 · 不含明细）
 
+> 本文件是我们对历史评审结论的处置记录，不是项目自评；判据与证据在各自仓内。
+
 > 口径：2026-12-14 对三份复核清单逐条复核的四份结果文件合并；**本表只放聚合与一句话结论**，每条的证据（锚点、复现命令、完整 note）留在本机，不随仓公开。
 > 生成方式：四份结果文件（在本机，不公开）合并成一份行级 JSON 后由本机的渲染脚本一次生成；**本表的条数与分布不是手写**。渲染脚本与明细同在本机，不随仓发布，因此给出下面三条**可公开复核**的命令替代（在仓库根执行，任一条不符即本表过时）：
 >
 > ```bash
-> grep -cE '^\| *[0-9]+ *\|' docs/AUDIT_RESPONSE_LEDGER.md          # 期望 52
-> grep -E '^\| *[0-9]+ *\|' docs/AUDIT_RESPONSE_LEDGER.md | awk -F'|' '{gsub(/ /,"",$4); print $4}' | sort | uniq -c   # 期望 另案待修18/已知fail-open4/误判21/设计如此9
-> grep -cE '/hom[e]/|主机[名]|tok[e]n|k[e]y' docs/AUDIT_RESPONSE_LEDGER.md  # 期望 0（exit 1；模式拆字符类以免扫到本行自身）
+> grep -cE '^\| *[0-9]+ *\|' docs/REVIEW_LEDGER.md          # 期望 52
+> grep -E '^\| *[0-9]+ *\|' docs/REVIEW_LEDGER.md | awk -F'|' '{gsub(/ /,"",$4); print $4}' | sort | uniq -c   # 期望 另案待修18/已知fail-open4/误判21/设计如此9
+> grep -cE '/hom[e]/|主机[名]|tok[e]n|k[e]y' docs/REVIEW_LEDGER.md  # 期望 0（exit 1；模式拆字符类以免扫到本行自身）
 > ```
 
 ## 汇总

@@ -11,7 +11,8 @@
 
 ## 2. 30 分钟怎么跑
 
-宿主（有 python3 即可，不装任何包）：
+宿主依赖：`bash` + `python3` + `jq` 三个系统命令（**无 Python 包依赖**——不装 pip/venv 包，不需要
+requirements.txt）。`jq` 只在 `--check` / `--json` 的夹具里用到；缺任何一项，入口直接点名报错、rc=2。
 
     bash examples/governed-agent-30min/run.sh                   # 表 + 末行 SUMMARY slice ok
     bash examples/governed-agent-30min/run.sh --check           # 与 expect.json 比对

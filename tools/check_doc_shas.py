@@ -35,7 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # 文件级豁免：这些 md 里的 hex 不是 git 对象。新增一条必须写清理由。
 FILE_WAIVERS = {
-    "docs/AUDIT_RESPONSE_LEDGER.md": "表内 12 位 hex 是复核指纹（sha256 前 12 位），不是提交号",
+    "docs/REVIEW_LEDGER.md": "表内 12 位 hex 是复核指纹（sha256 前 12 位），不是提交号",
 }
 
 # 同段落块出现任一词 ⇒ 该引用已自我声明为不可达/留档，不算 WARN。

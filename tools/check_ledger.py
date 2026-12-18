@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""校验 docs/AUDIT_RESPONSE_LEDGER.md 的「逐条明细 ⟷ 汇总表 ⟷ 口径行」三处一致。
+"""校验 docs/REVIEW_LEDGER.md 的「逐条明细 ⟷ 汇总表 ⟷ 口径行」三处一致。
 
 为什么需要它：这张台账是「诚实分」的底账，之前出过「逐条已是 21/9/18/4，口径行还写着 24/10/18」
 —— 人眼对不齐，纸面数字就开始说话。三处必须由机械比对钉住：
@@ -11,7 +11,7 @@
 
 任一处不一致 ⇒ 非 0，并在 stdout 打出一行 `LEDGER-CHECK FAIL | ...`（说清哪一格不对）。
 
-用法：python3 tools/check_ledger.py [--doc docs/AUDIT_RESPONSE_LEDGER.md]
+用法：python3 tools/check_ledger.py [--doc docs/REVIEW_LEDGER.md]
 退出码：0 = 三处一致｜1 = 有不一致（或明细为空）｜2 = 用法/文件错误
 """
 import argparse
@@ -21,7 +21,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-DEFAULT_DOC = ROOT / "docs" / "AUDIT_RESPONSE_LEDGER.md"
+DEFAULT_DOC = ROOT / "docs" / "REVIEW_LEDGER.md"
 
 # 判定列取值 → 口径行里的键名（口径行的键是英文，明细是中文，映射写死一处，改口径改这里）
 KEYS = {
@@ -40,7 +40,7 @@ LINE = re.compile(r"`?LEDGER\s+total=(\d+)\s+misjudge=(\d+)\s+bydesign=(\d+)\s+p
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="台账三处一致校验（明细 / 汇总表 / 口径行）")
-    ap.add_argument("--doc", default=str(DEFAULT_DOC), help="台账路径（默认 docs/AUDIT_RESPONSE_LEDGER.md）")
+    ap.add_argument("--doc", default=str(DEFAULT_DOC), help="台账路径（默认 docs/REVIEW_LEDGER.md）")
     args = ap.parse_args(argv)
 
     doc = pathlib.Path(args.doc)

@@ -64,7 +64,7 @@
 |---|---|---|
 | PASS（判据放行） | `PASS` | 放行 |
 | FAIL（判据明确否） | `BLOCK`（缺必需来源 / 校验未通过）、`STALE`（批次过期） | 拒绝（要求一次性确认码） |
-| UNKNOWN（判不了） | `UNKNOWN`（缺批次信息、或批次有编号但缺来源清单/校验结果） | **缺这一态**：规则自身异常时是「出声 + 本次放行」（fail-open），已登记，见 `docs/AUDIT_RESPONSE_LEDGER.md` 与 `KNOWN_LIMITS.md` |
+| UNKNOWN（判不了） | `UNKNOWN`（缺批次信息、或批次有编号但缺来源清单/校验结果） | **缺这一态**：规则自身异常时是「出声 + 本次放行」（fail-open），已登记，见 `docs/REVIEW_LEDGER.md` 与 `KNOWN_LIMITS.md` |
 
 判据口径以 `quickstart/run.py` 的 `judge()` 为准，可一条命令复跑（`bash quickstart/check.sh`）。
 
@@ -79,7 +79,7 @@
 | G4 代价对称 | 误拦可加白名单/确认码放行；漏放不可逆 ⇒ 取 fail-closed |
 | G5 非语义 | 是：正则/AST，不经模型 |
 | 载波层 | 运行期（pre-tool） |
-| 输出 | 拒绝 / 放行两态（落地值：拒绝=FAIL，放行=PASS）；**无 UNKNOWN 态**，规则自身异常时「出声 + 放行」（fail-open，已登记，见 `docs/AUDIT_RESPONSE_LEDGER.md` 第 29/41/49 条）；判定记录进运行期日志（位置由插件配置决定，不在本仓） |
+| 输出 | 拒绝 / 放行两态（落地值：拒绝=FAIL，放行=PASS）；**无 UNKNOWN 态**，规则自身异常时「出声 + 放行」（fail-open，已登记，见 `docs/REVIEW_LEDGER.md` 第 29/41/49 条）；判定记录进运行期日志（位置由插件配置决定，不在本仓） |
 | 回放标定 | 判据纯函数可单测：`legacy/destructive-gate/` 下 7 个 `legacy_*.py` 脚本（本仓内的历史回归夹具）。复跑与回显：<br>`$ ls legacy/destructive-gate/legacy_*.py \| wc -l` → `7`<br>`$ for f in legacy/destructive-gate/legacy_*.py; do python3 "$f" >/dev/null 2>&1; echo "$(basename $f) RC=$?"; done` → 7 行全部 `RC=0`（含 `legacy/destructive-gate/legacy_v7_intent_matrix.py` 输出 `TOTAL 35/35 pass`）；<br>`$ bash quickstart/check.sh` → 首行 `GATE ADOPT 用例计数对齐：ADOPT.md pass=6 / cases=6 / 常量=6`、`SUMMARY pass=6 fail=0 total=6` + `PROBE 期望比对有效` |
 
 > 上表「回放标定」里每个数字都带命令；命令贴进终端就能重出同一结果（工作树未改的前提下）。
