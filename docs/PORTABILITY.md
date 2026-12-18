@@ -44,8 +44,9 @@ SUMMARY portability rows=1 pass=1 fail=0 skip=0 口径=privacy_scan 规则 + 空
 
 表格的读法：
 
-- 「路径/主机名/IP/密钥命中」= `PATH`、`HOST`、`IP`、`KEY` 四类命中之和，必须为 **0**。
+- 「路径/主机名/IP/密钥命中」= `PATH`、`HOST`、`IP`、`SECRET` 四类命中之和，必须为 **0**。分类名取自 `tools/privacy_scan.py` 实际发出的值；这里曾写成 `KEY`，而扫描器从不发这个分类 —— 于是密钥命中一律算不进这一列，扫描器红、矩阵绿。
 - 「干净环境 ci_rc」= 空 `HOME`、`PATH=/usr/bin:/bin` 下 `make ci` 的退出码，必须为 **0**；仓里没有 `Makefile:ci` 目标的记 `n.a.`（不是绿也不是红，靠 §4 的依赖表兜住）。
+- 「结论」只有三值：`PASS` / `FAIL` / `SKIP(n.a.)`。`SKIP(n.a.)` = 这一行的 ci 那一维根本没验：不进 `pass=`、进 `skip=`。把它写成 `PASS` 就是假绿——「没验」和「验过且干净」是两件事。
 - 「未测量」 ≠ PASS：同级目录没有那个仓的 clone 时，脚本不替它背书，也不沿用旧数字。
 
 同级仓的行是可选的：`bash scripts/portability_check.sh ../some-clone` 会把参数里的仓也测一遍（按 `git remote` 认仓名，不看目录叫什么）。只测本仓时表里就只有一行。
@@ -54,8 +55,8 @@ SUMMARY portability rows=1 pass=1 fail=0 skip=0 口径=privacy_scan 规则 + 空
 
 | 口径 | 实现 | 判据 |
 |---|---|---|
-| ① 静态 | `python3 tools/privacy_scan.py --root <仓>`，只做分类聚合，不另写正则 | `PATH`/`HOST`/`IP`/`KEY` 命中数 = 0 |
-| ② 动态 | `cp -a <仓>/. <临时目录>`，再 `env HOME=<临时目录>/emptyhome PATH=/usr/bin:/bin make ci` | `RC=0`（无 `ci` 目标 → `n.a.`） |
+| ① 静态 | `python3 tools/privacy_scan.py --root <仓>`，只做分类聚合，不另写正则 | `PATH`/`HOST`/`IP`/`SECRET` 命中数 = 0（分类名必须与扫描器实际输出的一致，否则命中数恒为 0） |
+| ② 动态 | `cp -a <仓>/. <临时目录>`，再 `env HOME=<临时目录>/emptyhome PATH=/usr/bin:/bin make ci` | `RC=0`（无 `ci` 目标 → `n.a.`，结论记 `SKIP(n.a.)`，不记 `PASS`） |
 
 ② 的红是有意义的红：换掉 `HOME` 与 `PATH`，本机私有环境（venv、用户级配置、`~/.local/bin`）就进不去；缺 `git`/`make`/`python3` 会先红在依赖检查上——那也是对的信号，本仓不静默降级。
 

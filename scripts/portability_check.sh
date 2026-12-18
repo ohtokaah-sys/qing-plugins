@@ -68,7 +68,7 @@ resolve_repo() { # $1=仓名 → 目录路径；找不到就不输出
 # ------------------------------------------------ 测量：结果写进全局变量
 HITS=""; VENDOR=""; CI_RC=""; NOTE=""
 
-static_probe() {   # $1=路径；HITS=可移植性相关类（PATH/HOST/IP/KEY），VENDOR 单列
+static_probe() {   # $1=路径；HITS=可移植性相关类（PATH/HOST/IP/SECRET），VENDOR 单列
   local out rc
   out="$(python3 "$SCAN" --root "$1" 2>&1)"; rc=$?
   if ! printf '%s\n' "$out" | grep -qE '^TOTAL [0-9]+$'; then
@@ -76,10 +76,10 @@ static_probe() {   # $1=路径；HITS=可移植性相关类（PATH/HOST/IP/KEY�
     printf '%s\n' "$out" | tail -3 | sed 's/^/    scan| /'
     return 1
   fi
-  HITS="$(printf '%s\n' "$out" | awk -F'\t' '$1=="PATH"||$1=="HOST"||$1=="IP"||$1=="KEY"{c++} END{print c+0}')"
+  HITS="$(printf '%s\n' "$out" | awk -F'\t' '$1=="PATH"||$1=="HOST"||$1=="IP"||$1=="SECRET"{c++} END{print c+0}')"
   VENDOR="$(printf '%s\n' "$out" | awk -F'\t' '$1=="VENDOR"{c++} END{print c+0}')"
   if [ "$HITS" != "0" ]; then
-    printf '%s\n' "$out" | awk -F'\t' '$1=="PATH"||$1=="HOST"||$1=="IP"||$1=="KEY"' \
+    printf '%s\n' "$out" | awk -F'\t' '$1=="PATH"||$1=="HOST"||$1=="IP"||$1=="SECRET"' \
       | head -5 | tr '\t' ' ' | sed 's/^/    hit| /'
   fi
   [ "$VENDOR" != "0" ] && NOTE="${NOTE:+$NOTE；}VENDOR 命中 $VENDOR（发布口径项，不计入可移植性）"
@@ -105,11 +105,15 @@ dynamic_probe() {  # $1=路径；CI_RC=数字 / n.a.（无 ci 目标）/ ERROR
   [ "$rc" -eq 0 ]
 }
 
-verdict_of() {     # 依 HITS/CI_RC 出结论
-  if [ "$HITS" = "0" ] && { [ "$CI_RC" = "0" ] || [ "$CI_RC" = "n.a." ]; }; then
-    echo "PASS"
+verdict_of() {     # 依 HITS/CI_RC 出结论：PASS 要求两维都验过；某一维没验就只能 SKIP，不许记绿
+  if [ "$HITS" = "0" ]; then
+    case "$CI_RC" in
+      0)    echo "PASS" ;;
+      n.a.) echo "SKIP(n.a.)" ;;   # 没有 ci 目标 ⇒ 这一维没验；记成 PASS 就是假绿
+      *)    echo "FAIL" ;;
+    esac
   else
-    echo "FAIL"
+    echo "FAIL"                    # 含 HITS=ERROR（扫描器没给 TOTAL 行）：fail-closed
   fi
 }
 
@@ -188,6 +192,21 @@ selftest() {
   } > "$doc"
   DOC="$doc" verify_doc > "$tmp/out" 2>&1; rc=$?
   cat "$tmp/out"
+  # 第二组（外部评审核实的两处真缺陷）：①SECRET 命中必须计入命中并判 FAIL——此前 awk 只认 KEY 分类，
+  # 而 privacy_scan 发出的分类里根本没有 KEY ⇒ SECRET 永远进不了 HITS；②n.a. 不许记 PASS（那是「这维没验」）
+  local sdir cdir rows2
+  sdir="$tmp/synth_secret"; cdir="$tmp/synth_clean"
+  mkdir -p "$sdir" "$cdir"
+  printf 'API = "%s%s"\n' "s""k-" "$(python3 -c 'print("A"*24)')" > "$sdir/app.py"
+  printf 'x = 1\n' > "$cdir/app.py"
+  rows2="$(matrix_rows "$sdir" "$cdir")"
+  printf '%s\n' "$rows2" | grep -q '| 1 | n.a. | FAIL |' \
+    || { echo "SELFTEST FAIL：合成仓有 SECRET 命中却没判 FAIL（命中被分类表吞掉）"; printf '%s\n' "$rows2"; rm -rf "$tmp"; return 1; }
+  printf '%s\n' "$rows2" | grep -q '| 0 | n.a. | SKIP(n.a.) |' \
+    || { echo "SELFTEST FAIL：无 ci 目标的干净仓没记 SKIP(n.a.)"; printf '%s\n' "$rows2"; rm -rf "$tmp"; return 1; }
+  printf '%s\n' "$rows2" | grep -q '| PASS |' \
+    && { echo "SELFTEST FAIL：n.a. 行仍出现 PASS"; printf '%s\n' "$rows2"; rm -rf "$tmp"; return 1; }
+  echo "SELFTEST portability-verdict OK：SECRET⇒命中=1 FAIL / 干净+n.a.⇒SKIP(n.a.)（不再记 PASS）"
   rm -rf "$tmp"
   [ "$rc" -ne 0 ] || { echo "SELFTEST FAIL：缺 clone 的 SKIP 被当成通过（rc=0）"; return 1; }
   echo "SELFTEST portability-docgate OK：缺 clone ⇒ rc=$rc（非 0）"
@@ -222,7 +241,7 @@ fi
 total=$(printf '%s\n' "$ROWS" | grep -c '^| `') || true
 pass=$(printf '%s\n' "$ROWS" | grep -c '| PASS |') || true
 fail=$(printf '%s\n' "$ROWS" | grep -c '| FAIL |') || true
-skip=$(printf '%s\n' "$ROWS" | grep -c '| 未测量 |') || true
+skip=$(printf '%s\n' "$ROWS" | grep -cE '\| 未测量 \||SKIP') || true   # SKIP(n.a.) 也是「没验」，不进 pass
 echo "SUMMARY portability rows=$total pass=$pass fail=$fail skip=$skip 口径=privacy_scan 规则 + 空 HOME make ci"
 rc=0
 [ "$fail" -eq 0 ] || rc=1

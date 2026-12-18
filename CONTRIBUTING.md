@@ -13,7 +13,7 @@
 2. 隐私 `python3 tools/privacy_scan.py` —— 末行 `TOTAL 0`（0 命中），同时看一眼 `SCANNED` 行不是 0；扫 0 个文件报绿是假绿。
 3. 基线 `python3 tools/gen_baseline.py --check` —— 必须出现两行 `[baseline] OK`（本机 HOME 一遍、空白 HOME 一遍），逐列比，缺列或数字不等即红。
 4. adopt `python3 scripts/adopt_smoke.py` —— `SUMMARY adopt_smoke ok normal=0 degrade=1`：拷进空目录跑一遍，再故意把期望改错，必须被拒。
-5. 自证 `make ci-degenerate` —— `SUMMARY degenerate pass=9 fail=0 of 9 cases`：删一项 / 只跑一半 / 空清单 / 全 SKIP / 清单少一项 / 非法 status 等九种退化都必须红。
+5. 自证 `make ci-degenerate` —— `SUMMARY degenerate pass=12 fail=0 of 12 cases`：删一项 / 只跑一半 / 空清单 / 全 SKIP / 清单少一项 / 非法 status / 判定被掏空（种密、抹声明、删口径权威标记）等十二种退化都必须红。
 
 PR 模板另外要求 `make quality` 收在 `hard_fail=0`。
 

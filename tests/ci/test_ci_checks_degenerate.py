@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""退化态夹具：ci_checks 的「删一项检查 / 只跑一半 / 空清单」和 golden 的「全 SKIP / 空清单 / 少一个清单」。
+"""退化态夹具：ci_checks 的「删一项检查 / 只跑一半 / 空清单 / 判定被掏空」和 golden 的「全 SKIP / 空清单 / 少一个清单」。
 
 为什么必须有这组用例：MIN_CHECKS 这类下限只有在「真的有人删了检查项」时才会被检验。
 评审指出的原判据错误是下限 13 < 实际 14 项，第 14 项（kl01_counterproof）删掉仍全绿——
-也就是说「下限」当时没有任何用例证明它有效。这里把四种退化态做成可执行红灯，随 `make ci` 跑。
+也就是说「下限」当时没有任何用例证明它有效。这里把这些退化态做成可执行红灯，随 `make ci` 跑。
+
+第二轮外部评审又指出第二类退化：把检查函数里的断言整段换成 `return ""`（判定被掏空）后，
+ci_checks 仍 14/14、ci_entry 仍 22/22 —— 前九例打的全是「注册表 / 清单 / 入口契约」，
+没有一条打「检查函数到底判没判」。⑩-⑫ 三条补的就是这一层：破坏守护对象（种密 / 抹声明 /
+删口径权威标记）必须**指名**变红；它们只加测试，检查项的判据一个字不动。
 
 每条都在临时副本里改坏再跑，绝不改当前工作树。
 """
@@ -76,7 +81,7 @@ def run_half():
     rc, out = run("tools/ci_checks.py", dst)
     assert rc != 0, "只跑 4 项仍 rc=0 —— 运行时截断没人管"
     assert "check-runs" in out, f"rc={rc} 但输出没有 check-runs 标记：{out[-200:]}"
-    return f"rc={rc} 且报 check-runs（{_first(out, 'FAIL check-runs')}）"
+    return f"rc={rc} 且报 check-runs（{_named(out, 'FAIL check-runs')}）"
 
 
 # ③ 空清单：注册表被清空
@@ -130,6 +135,15 @@ def _first(out, key=None):
     return (out or "").strip().splitlines()[-1][:160] if out.strip() else ""
 
 
+def _named(out, prefix):
+    """取以 prefix 开头的那一行。副本没有 .git，repo_hygiene 必定先红，
+    _first 会把它当「第一条 FAIL」报出来 —— 点名必须点被检的那一条。"""
+    for line in (out or "").splitlines():
+        if line.startswith(prefix):
+            return line.strip()[:200]
+    return ""
+
+
 # ⑦ ci_entry：子检查器吐大写 "PASS" ⇒ 必须非 0 + 明报「非法 status」
 #    （迭代9 契约：status 只有小写三态；集合外的值不许原样进 JSON，否则下游按 status 计数会静默吞掉）
 def ci_entry_illegal_status():
@@ -173,6 +187,60 @@ def quickstart_branch_locked():
     return f"rc={rc}（{_first(out, 'SUMMARY pass=')}）"
 
 
+# ⑩-⑫ 判定绑定：破坏「守护对象」后，对应检查必须**指名**变红。
+#   外部评审复核实测（2026-12-18）：把 repo_clean 的三条 assert 整段换成 `return ""`，
+#   ci_checks 仍 14/14、ci_entry 仍 22/22、本文件九例仍 9/9 —— 因为上面九例打的全是
+#   「注册表 / 清单 / 入口契约」，没有一条打过「检查函数到底判没判」。三条照 golden 那例的
+#   模板补：夹具只加测试，ci_checks 的判据一个字不动。
+def _plant_secret(dst):
+    """在副本里落一行密钥形态串（分片拼，避免本文件自己成为明文凭据）。"""
+    (dst / "PLANTED_PROBE.py").write_text(
+        'API = "%s"\n' % ("s" + "k" + "-" + "A" * 24), encoding="utf-8")
+
+
+def repo_clean_bites():
+    dst = fresh_copy()
+    _, clean_out = run("tools/ci_checks.py", dst)
+    assert "PASS repo_clean" in clean_out, f"干净副本里 repo_clean 没 PASS：{_first(clean_out, 'repo_clean')}"
+    _plant_secret(dst)
+    rc, out = run("tools/ci_checks.py", dst)
+    assert rc != 0, "种了密钥仍 rc=0 —— 隐私判定没接到退出码"
+    assert "FAIL repo_clean" in out, \
+        f"种了密钥却没指名 FAIL repo_clean（断言可能被掏空）：{_first(out, 'repo_clean')}"
+    return f"干净⇒PASS / 种密⇒rc={rc} FAIL repo_clean（{_named(out, 'FAIL repo_clean')}）"
+
+
+def declarations_bite():
+    dst = fresh_copy()
+    rd = dst / "README.md"
+    txt = rd.read_text(encoding="utf-8")
+    assert "脱敏公开版" in txt, "夹具失效：README 里找不到脱敏声明"
+    # 只能抹词、不能只删「脱敏声明」那一行：声明词在 README 里出现 3 处（标题/声明段/快速开始），
+    # 删单行后词仍在场，declarations 照样 PASS —— 那测的就不是这条判据了。
+    rd.write_text(txt.replace("脱敏公开版", "公开版"), encoding="utf-8")
+    rc, out = run("tools/ci_checks.py", dst)
+    assert rc != 0, "抹掉脱敏声明后 rc=0 —— 声明判定没接到退出码"
+    assert "FAIL declarations" in out, \
+        f"抹掉脱敏声明却没指名 FAIL declarations（断言可能被掏空）：{_first(out, 'declarations')}"
+    return f"抹声明⇒rc={rc} FAIL declarations（{_named(out, 'FAIL declarations')}）"
+
+
+def except_policy_bites():
+    dst = fresh_copy()
+    kl = dst / "KNOWN_LIMITS.md"
+    lines = kl.read_text(encoding="utf-8").splitlines(True)
+    keep = [l for l in lines if "AUTHORITY-MARKER:" not in l]
+    assert len(keep) < len(lines), "夹具失效：KNOWN_LIMITS.md 里找不到口径权威标记行"
+    kl.write_text("".join(keep), encoding="utf-8")
+    rc, out = run("tools/ci_checks.py", dst)
+    assert rc != 0, "删掉口径权威标记行后 rc=0 —— 宽 except 的锚没接上"
+    assert "FAIL except_policy" in out, \
+        f"删掉权威标记却没指名 FAIL except_policy（断言可能被掏空）：{_first(out, 'except_policy')}"
+    # 副本没有 .git，repo_hygiene 必定先红；点名必须点被检的那一条，不能取「第一条 FAIL」
+    named = next((l.strip()[:200] for l in out.splitlines() if l.startswith("FAIL except_policy")), "")
+    return f"删权威标记⇒rc={rc} FAIL except_policy（{named}）"
+
+
 case("删一项检查", delete_one_check)
 case("只跑一半", run_half)
 case("ci_checks 空清单", empty_registry)
@@ -182,6 +250,9 @@ case("golden 少一个清单", golden_one_manifest_missing)
 case("ci_entry 非法 status", ci_entry_illegal_status)
 case("ci_entry --only skip/partial", ci_entry_partial_skip)
 case("quickstart 校验分支有锁", quickstart_branch_locked)
+case("repo_clean 种密必红", repo_clean_bites)
+case("declarations 删声明必红", declarations_bite)
+case("except_policy 删权威标记必红", except_policy_bites)
 
 print(f"SUMMARY degenerate pass={len(passed)} fail={len(failed)} of {len(passed) + len(failed)} cases")
 sys.exit(1 if failed else 0)
