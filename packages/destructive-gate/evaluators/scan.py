@@ -302,8 +302,8 @@ def _locate_body_hit(match, scan_text: str):
 
 def _body_hit_message(tool_name: str, p: dict, _found: dict) -> str:
     """设备级不可逆操作藏在脚本里：不给 override、不走路径提取，直接硬拦。"""
-    _body_src = _found['body_src']
-    _body_line = _found['body_line']
+    _body_src = _found.get('body_src')
+    _body_line = _found.get('body_line')
 
     # 上游评审 #171163 第 3 条：这里原先引用 `_body_hit` —— 它既不是参数、也不是模块级变量
     #   （只是 _find_pattern_match 的局部量）⇒ 命中脚本正文时必然 NameError。改成读 _found。
@@ -315,7 +315,11 @@ def _body_hit_message(tool_name: str, p: dict, _found: dict) -> str:
         _bsrc = _body_src or "(未定位到脚本)"
         # 定位不到时不再印「第 0 行」：那是无效信息，会把排查引到不存在的行上
         if _body_src and _body_line:
-            _loc_desc = f"是脚本 {_body_src} 的第 {_body_line} 行含该操作"
+            # 行号口径（审计发现，2026-12-20）：_script_body_sources 交给匹配的是**去注释后**的正文
+            #   （shebang / 整行注释已被剥掉），所以这里是「正文第 N 行」，文件真实行号 ≥ N。
+            #   定位修好后第一次有真值给用户看，若仍写「第 N 行」会被当成文件行号 ⇒ 用户以为门禁误拦。
+            _loc_desc = (f"是脚本 {_body_src} 的正文第 {_body_line} 行含该操作"
+                         f"（按去注释后的正文计；文件真实行号不小于 {_body_line}）")
         else:
             _loc_desc = "来自被调用脚本的正文（未能定位到具体脚本/行号：命中的是拼接后的正文）"
         logger.warning("destructive-gate BLOCKED (script body): tool=%s pattern=%s script=%s line=%s",

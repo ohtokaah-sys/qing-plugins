@@ -110,6 +110,34 @@ def main():
     ck("C3b _locate_body_hit 返回真实脚本/行号", (_src, _line) == ("/tmp/a.sh", 2),
        f"got={(_src, _line)}")
 
+    # ── C4b 端到端：真拦截载荷（补审计指出的两个盲区：调用处包 tuple / 多段偏移）──
+    # 用合成规则而不是现网规则：正文扫描只对白名单规则生效（_BODY_SCAN_RULE_IDS），
+    # 依赖现网规则集会随 patterns.yaml 漂移，夹具就不稳定了。
+    import re as _re2
+    _a = os.path.join(_SANDBOX, "seg_a.sh")
+    _b = os.path.join(_SANDBOX, "seg_b.sh")
+    with open(_a, "w", encoding="utf-8") as f:
+        f.write("echo clean\n")
+    with open(_b, "w", encoding="utf-8") as f:
+        f.write("#!/bin/bash\n# 注释行\nsqlite3 /tmp/rq_results.db '" + "DROP" + " TABLE t'\n")
+    _synth = {"id": "FX-BODY-001", "desc": "夹具：正文命中", "tools": ["terminal"],
+              "compiled": _re2.compile(r"DROP\s+TABLE", _re2.I), "guide": "夹具引导", "block": True}
+    _orig_pats = list(scan._patterns)
+    _orig_ids = set(scan._BODY_SCAN_RULE_IDS)
+    scan._patterns = [_synth]
+    scan._BODY_SCAN_RULE_IDS = _orig_ids | {"FX-BODY-001"}
+    try:
+        _act2, _msg2 = scan._scan_tool_call("terminal", {"command": f"bash {_a}; bash {_b}"})
+    except Exception as exc:  # noqa: BLE001  # reason: 夹具要证明“端到端不崩”，任何异常都是失败信号
+        _act2, _msg2 = "EXC", f"{type(exc).__name__}: {exc}"
+    finally:
+        scan._patterns = _orig_pats
+        scan._BODY_SCAN_RULE_IDS = _orig_ids
+    ck("C4b 端到端多段脚本 ⇒ block 且文案是 str",
+       _act2 == "block" and isinstance(_msg2, str), f"act={_act2} msg={str(_msg2)[:200]}")
+    ck("C4b 文案定位到第二段脚本（偏移累加正确）", "seg_b.sh" in str(_msg2), str(_msg2)[:200])
+    ck("C4b 文案写明行号口径（去注释后的正文行）", "正文第" in str(_msg2), str(_msg2)[:200])
+
     # ── C5 取消必须等 atrm 真成功再报 ───────────────────────────────────
     _body = "echo x > /home/user/.hermes/state/restart-flag\n"
     _orig_atrm = atq._atrm_job
