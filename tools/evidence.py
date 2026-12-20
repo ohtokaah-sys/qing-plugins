@@ -52,7 +52,17 @@ _spec = importlib.util.spec_from_file_location("_privacy_scan", ROOT / "tools" /
 privacy_scan = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(privacy_scan)
 
-IDENT = "ohtokaah-sys <ohtok@users.noreply.github.com>"
+# 2026-12-20 公开仓隐私清理：身份串不写死邮箱，改读本机 git config（缺失则用 noreply 占位）。
+def _git_ident():
+    import subprocess as _sp
+    name = _sp.run(["git", "config", "user.name"], capture_output=True, text=True).stdout.strip()
+    mail = _sp.run(["git", "config", "user.email"], capture_output=True, text=True).stdout.strip()
+    name = name or "ohtokaah-sys"
+    mail = mail or (name + "@users.noreply.github.com")
+    return f"{name} <{mail}>"
+
+
+IDENT = _git_ident()
 ALLOWED_IDENTS = {IDENT, "GitHub <noreply@github.com>"}  # GitHub 合并提交的 committer，非隐私标识
 IDENT_NAME = IDENT.split(" <")[0]
 IDENT_MAIL = IDENT.split("<")[1].rstrip(">")

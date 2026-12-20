@@ -33,8 +33,11 @@ _S2D_EXEMPT_PREFIXES = (
     os.path.join(_hermes_root(), "cron", "output") + os.sep,
     os.path.join(_hermes_root(), "cache") + os.sep,
     "/tmp/",
-    os.path.expanduser("~/kaah/_hermes_产出/"),
     os.path.expanduser("~/hermes-local/产出区/"),  # v5: 产出隔离区（门禁重定向目标，防循环）
+    # 2026-12-20 公开仓隐私清理：私有产出目录不再写死路径，改由 HERMES_S2D_EXEMPT_EXTRA 注入
+    #   （os.pathsep 分隔）；未设置时**不额外豁免任何目录** —— 方向偏严，不会放宽判定。
+    *[os.path.expanduser(p).rstrip(os.sep) + os.sep for p in
+      filter(None, (os.environ.get("HERMES_S2D_EXEMPT_EXTRA") or "").split(os.pathsep))],
 )
 
 

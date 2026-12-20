@@ -56,8 +56,8 @@ $ CH=$(mktemp -d); env HOME=$CH python3 tests/golden/run_matrix.py l0-safety-gua
                                                             → OK 20 cases, 0 diff   RC=0
 ```
 
-唯一曾经的隐性依赖是 `L18_norm` 用 `~/kaah/../x`，输出随 `$HOME` 布局变化（空白 HOME 下实测
-`DIFF 1/20 / L18_norm`）。已把该用例入参改为绝对路径 `/home/user/kaah/../x`：归一化语义
+唯一曾经的隐性依赖是 `L18_norm` 用 `$HOME/proj/../x`，输出随 `$HOME` 布局变化（空白 HOME 下实测
+`DIFF 1/20 / L18_norm`）。已把该用例入参改为绝对路径 `/home/user/proj/../x`：归一化语义
 （`..` 折叠 + 家目录归一）不变，期望仍是 `<HOME>/x`，但不再依赖 runner 的 `$HOME`。
 代价：不再逐字冻结 `~` 展开后的字面量——该行为由生产使用覆盖，不进逐字基线。
 
