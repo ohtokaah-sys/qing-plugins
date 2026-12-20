@@ -25,6 +25,20 @@
 - 规则表在 `POLICY` 常量与可选 policy.yaml（用户自备，仓内不提供；包根另有随包发布的 patterns.yaml）
 - 成本阈值：`COST_THRESHOLD`（默认 20）
 
+## 保护边界（诚实口径，2026-12-20 按上游评审 hermes-agent#171163 修订）
+
+- **§2D 备份执法是 opt-in，不是自带**。本包**不附带** s2d 助手脚本（`[内部] scripts/s2d_gate.py`，不在本仓）。
+  - `HERMES_DG_S2D=auto`（默认）：助手在场就用；不在场 ⇒ **整套 §2D 判据停用**，并在首次调用时写一条 degraded 记录 + 一条 warning（不静默）。
+  - `HERMES_DG_S2D=on`：强制要求助手在场，缺失时按 fail-closed 处理（保持拦截）。
+  - `HERMES_DG_S2D=off`：显式停用（同样出声）。
+  - `HERMES_DG_S2D_GATE=<path>`：显式指定助手路径，默认 `<HERMES_HOME>/scripts/s2d_gate.py`。
+  - 想恢复「先备份再删」的强度，就装助手并把口径设成 `on`。
+- **软确认（二次确认码）不等于人工确认**。确认码回给的是**同一个模型**，它自己就能抄回去重发；它只防误触/手滑。
+  - 有人可答（本地交互 / 网关会话）⇒ 升级到宿主原生审批（`pre_tool_call` 返回 `{"action": "approve"}`，走 `approval.gate.request_tool_approval`，与 Tier-2 危险命令同一个闸、同一套 allowlist、超时 fail-closed）。
+  - 无人可答（cron / 单查询 / 无人值守平台）⇒ **不升级**，退回确认码并在文案里写明它不构成人工确认（宿主对那些上下文里的插件升级一律硬 deny 且不可配置）。
+  - `HERMES_DG_NATIVE_APPROVAL=off` 可整体关掉升级；`=on` 只影响日志口径，不会把无人上下文打成硬 deny。
+- **状态目录跟 profile 走**：§2D 库、override 落盘、C2 确认路径一律在 `HERMES_HOME`（= `_hermes_root()`）之下，不再写死 `~/.hermes`。
+
 ## 测试
 
 ```bash

@@ -17,6 +17,12 @@ from ..shell.tokens import (
     _strip_prefix,
     _unparsed_delete_prefix_segments,
 )
+
+from ..rules.patterns import _hermes_root
+from .s2d_bridge import s2d_gate_path
+
+# 上游评审 #171163 第 2 条：文案里的助手路径跟着 HERMES_ROOT/profile 走，不再写死 ~/.hermes
+_S2D_CMD = s2d_gate_path()
 from . import s2d as _s2d
 from .s2d import _ledger_closed, _s2d_exempt, _s2d_prefetch_exempt
 from .store import _c2_confirm_scope, _c2_detect_text, _glob_children, _is_s2d_store_related, _live_s2d_backs_under
@@ -207,8 +213,8 @@ def _dirwide_ledger_hit(pending: dict, cands: list) -> Optional[str]:
                 "备份被删 ⇒ at 回退变空操作、verify 判「备份缺失」拒结案、\n"
                 "s2d-audit 会一直报 🔴（台账卡着一条永不结案的记录）。\n"
                 "先结案，再执行原命令（分成两条命令）：\n"
-                f"  python3 ~/.hermes/scripts/s2d_gate.py verify {target}\n"
-                f"  python3 ~/.hermes/scripts/s2d_gate.py cancel {target}\n"
+                f"  python3 {_S2D_CMD} verify {target}\n"
+                f"  python3 {_S2D_CMD} cancel {target}\n"
                 "⚠️ 不要用 --exclude 当放行条件（`--exclude '*'` 等于通用旁路）：\n"
                 "  正确做法是**先把活备份移出被同步的树**（s2d 的 relocate 流程就是干这个的），\n"
                 "  再执行原命令。\n"
@@ -392,7 +398,7 @@ def _relocate_unparsed_block(scan_text: str) -> Optional[str]:
                 "而台账里还有未结案的 §2D 活回退点 —— 删掉所在的树会让 at 回退变空操作。\n\n"
                 "改法（任选）：\n"
                 "  · 去掉包装器，写成直白形式：`rm -rf <目标>`（门禁会正常解析并判定）；\n"
-                "  · 若目标确无活备份，先 `python3 ~/.hermes/scripts/s2d_gate.py status` 核对，\n"
+                f"  · 若目标确无活备份，先 `python3 {_S2D_CMD} status` 核对，\n"
                 "    再按上一条重写命令。\n\n"
                 f"原始命令（截断 300 字）：\n{scan_text[:300]}"
             )
@@ -433,8 +439,8 @@ def _relocate_named_block(scan_text: str) -> Optional[str]:
                 "s2d-audit 每 30 分钟报 🔴。正确做法（按目的选一条）：\n"
                 "  · 只是要交付目录干净 → 打包/校验时排除，别动文件：\n"
                 "      tar --exclude='*.bak.*' ...   /   find ... ! -name '*.bak.*'\n"
-                "  · 改动已验证完 → python3 ~/.hermes/scripts/s2d_gate.py verify <目标>\n"
-                "  · 结案后要清理 → python3 ~/.hermes/scripts/lib/s2d_bak_archive.py sweep <目录>\n"
+                f"  · 改动已验证完 → python3 {_S2D_CMD} verify <目标>\n"
+                f"  · 结案后要清理 → python3 {os.path.join(_hermes_root(), 'scripts', 'lib', 's2d_bak_archive.py')} sweep <目录>\n"
                 "      （只移不删，隔离区带账本可复核）\n"
             )
         return None

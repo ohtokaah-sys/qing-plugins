@@ -283,6 +283,8 @@ def _locate_body_hit(match, scan_text: str):
     """
 
     _off = 0
+    _body_src = None
+    _body_line = 0
     for _sp, _bd in _script_body_sources(scan_text):
         _seg_end = _off + len(_bd)
         if _off <= match.start() < _seg_end:
@@ -292,7 +294,9 @@ def _locate_body_hit(match, scan_text: str):
             break
         _off = _seg_end + 1        # +1 = 拼接时插入的那个 "\n"
 
-    return None, 0
+    # 上游评审 #171163 第 3 条的同一族缺陷：这里原先**恒定** `return None, 0`，
+    #   上面算出的 _body_src/_body_line 全被丢掉 ⇒ 文案永远走「未能定位」分支（假信号）。
+    return _body_src, _body_line
 
 
 
@@ -301,7 +305,9 @@ def _body_hit_message(tool_name: str, p: dict, _found: dict) -> str:
     _body_src = _found['body_src']
     _body_line = _found['body_line']
 
-    if _body_hit:
+    # 上游评审 #171163 第 3 条：这里原先引用 `_body_hit` —— 它既不是参数、也不是模块级变量
+    #   （只是 _find_pattern_match 的局部量）⇒ 命中脚本正文时必然 NameError。改成读 _found。
+    if _found.get('body_hit'):
         # 设备级不可逆操作藏在脚本里：不给 override、不走路径提取，直接硬拦。
         # 2026-10-22：文案必须说清「命令行里没有、是脚本正文第 N 行」——
         #   否则用户会以为自己的命令写错了（整夜误拦的真因就是这句没说清）。
@@ -316,7 +322,9 @@ def _body_hit_message(tool_name: str, p: dict, _found: dict) -> str:
                        tool_name, p['id'], _bsrc, _bpos)
         _bguide = p['guide'].replace('{date}', datetime.now().strftime('%Y%m%d_%H%M'))
         _bguide = _bguide.replace('{filename}', '<?>').replace('{path}', '<?>')
-        return 'block', (
+        # 上游评审 #171163 第 4 条：这里原先 `return 'block', (...)`，调用方（scan.py:199）
+        #   又包一层 `('block', _body_hit_message(...))` ⇒ 拦截文案变成嵌套 tuple。只回文案。
+        return (
             f"🚫 破坏性操作门禁 · 被调用脚本正文命中硬拦截规则\n\n"
             f"规则号：{p['id']}（{p['desc']}）\n"
             f"命令行里没有该操作 —— {_loc_desc}\n\n"
@@ -324,6 +332,12 @@ def _body_hit_message(tool_name: str, p: dict, _found: dict) -> str:
             f"若这只是夹具/测试里的字面量、本次并不会真执行，请把该字面量改成不对应真实设备的写法。\n"
             f"如确需执行，请直接给出操作对象并按下列引导处理。\n\n{_bguide}"
         )
+    # 防御：调用方只在 body_hit 命中时进本函数。走到这里说明传参错了 ——
+    #   给一条**可用**的拦截文案，而不是隐式 None（上游第 4 条要的就是“usable block message”）。
+    logger.warning("destructive-gate BLOCKED (script body, no body_hit flag): tool=%s pattern=%s",
+                   tool_name, p['id'])
+    return (f"🚫 破坏性操作门禁 · 规则 {p['id']}（{p['desc']}）命中了被调用脚本的正文，已阻断。\n"
+            f"（内部标记异常：_found 未带 body_hit；请把这条连同命令一起报给维护者。）")
 
 
 def _fs_verdict(p: dict, match, args: Any, tool_name: str, scan_text: str, now_str: str):

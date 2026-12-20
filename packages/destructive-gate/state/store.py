@@ -5,10 +5,11 @@ import re
 import time
 from typing import Optional
 
-from ..rules.patterns import _pending_override, logger
+from ..rules.patterns import _hermes_root, _pending_override, logger
 from ..shell.tokens import _atrm_job_ids, _strip_comment_lines, _strip_doc_mentions, _strip_heredoc_bodies
 from .backup import _cmd_hash
 from .override import _gen_override_code, _log_override, _verify_override
+from .s2d_bridge import s2d_gate_path
 from . import s2d as _s2d
 from .s2d import _ledger_closed
 
@@ -51,7 +52,7 @@ def _atrm_s2d_block(scan_text: str) -> Optional[str]:
                     f"at job {rec.get('at_id')} 属于未结案的 §2D pending 记录：\n  {target}\n\n"
                     "atrm 只撤 at、**不结案 pending**——会留下悬空记录（s2d_audit 每 30 分钟报警，\n"
                     "reconcile 判 🔴 DANGER）。改用（撤 at + 结案，一步到位）：\n"
-                    f"  python3 ~/.hermes/scripts/s2d_gate.py cancel {target}\n"
+                    f"  python3 {s2d_gate_path()} cancel {target}\n"
                 )
         return None
     except Exception:  # noqa: BLE001 —— 见 docstring：本规则内部异常 → 放行
@@ -84,7 +85,7 @@ def _atrm_s2d_block(scan_text: str) -> Optional[str]:
 _S2D_BAK_TS_RE = re.compile(r"\.bak\.s2d-\d{8}_\d{6}$")
 
 
-_S2D_STORE_ROOT = os.path.join(os.path.expanduser("~"), ".hermes", "state", "s2d_bak")
+_S2D_STORE_ROOT = os.path.join(_hermes_root(), "state", "s2d_bak")
 
 
 def _is_live_s2d_bak(full: str) -> 'bool':
@@ -184,8 +185,8 @@ def _exec_only_text(text: str) -> str:
 #     与 GW-002 同一条通道 ⇒ 放行必留痕（OVERRIDE_LOG + logger.warning）。
 #   口径：只有这两个根（含其子目录）走确认码；其余 9 条目录维持硬拦。
 _C2_CONFIRM_PATHS = tuple(
-    os.path.realpath(os.path.expanduser(p))
-    for p in ("~/.hermes/kanban/workspaces", "~/.hermes/scripts/fixtures")
+    os.path.realpath(os.path.join(_hermes_root(), p))
+    for p in ("kanban/workspaces", "scripts/fixtures")
 )
 
 

@@ -6,8 +6,9 @@ import sys
 import time
 from typing import Any
 
-from ..rules.patterns import _S2D_GATE_SCRIPT, _hermes_root, logger
+from ..rules.patterns import _hermes_root, logger
 from .backup import _is_backup_artifact
+from .s2d_bridge import s2d_disabled_note, s2d_enabled, s2d_gate_path
 
 # ---- 以下为自 __init__.py 逐字节搬移的原文（不含任何改写）----
 
@@ -67,9 +68,16 @@ def _s2d_ephemeral_check(path: str) -> 'tuple[bool, str]':
     保持「宁可拦」方向，并且**必须出声**（logger.warning + stderr 一行
     `S2D-EXEMPT-CHECK-FAILED …`）。静默降级成放行是绝对不允许的。
     """
+    if not s2d_enabled():
+        # 上游评审 #171163 第 1 条：助手脚本不在包内 ⇒ 不再假装能判定，也不再引导用户去跑
+        # 一个不存在的脚本。停用即放行（§2D 整套判据不参与），但**必须出声**：s2d_bridge
+        # 已落 degraded.jsonl + warning，这里再给一行可审计说明进调用方文案。
+        msg = f"S2D-EXEMPT-CHECK-SKIPPED {path} —— §2D 集成未启用（{s2d_disabled_note()}）"
+        logger.info("%s", msg)
+        return True, msg
     try:
         proc = subprocess.run(
-            [sys.executable, _S2D_GATE_SCRIPT, "is-ephemeral", path],
+            [sys.executable, s2d_gate_path(), "is-ephemeral", path],
             capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.SubprocessError) as exc:
         msg = (f"S2D-EXEMPT-CHECK-FAILED {path} —— 子命令调用失败（{type(exc).__name__}: {exc}），"
@@ -140,12 +148,14 @@ def _s2d_prefetch_exempt(paths: 'list[str]') -> None:
         logger.warning("S2D-EXEMPT-BATCH-TRUNCATED 候选路径 %d 个 > 上限 %d，超出部分按"
                        "「不豁免且不补跑」处理（fail-closed）", len(uniq), _S2D_EPH_BATCH_MAX)
         _EPH_STATE["batch_failed"] = True
+    if not s2d_enabled():
+        return  # §2D 集成未启用 ⇒ 不需要批量判定（停用已留痕一次，见 s2d_bridge）
     # 预算必须**跟着框架上限走**：固定 20s 在 cap=30s 下安全，但 cap 被调小时立刻变自杀式配置。
     #   取 min(20, 0.6*cap)，留 40% 余量给同一次 hook 里的其它检查（patch 解析/atq/git 等）。
     budget = _s2d_batch_budget()
     try:
         proc = subprocess.run(
-            [sys.executable, _S2D_GATE_SCRIPT, "is-ephemeral-many", *todo],
+            [sys.executable, s2d_gate_path(), "is-ephemeral-many", *todo],
             capture_output=True, text=True, timeout=budget)
     except (OSError, subprocess.SubprocessError) as exc:
         _EPH_STATE["batch_failed"] = True
@@ -308,6 +318,11 @@ def _s2d_ok(path: str) -> bool:
     v13（2026-10-10）：结案判据含 `cancelled`——cancel 过的记录不再算「有有效 prepare」
     （否则一个已弃用的记录会被当成放行依据）。
     """
+    if not s2d_enabled():
+        # 上游评审 #171163 第 1 条：§2D 集成未启用（助手缺失且非 on）⇒ 本判据不参与，
+        #   不拦（放行）但已留痕一次 + 每次调用记 debug，不做静默放行。
+        logger.debug("destructive-gate: §2D 判据跳过（%s）", s2d_disabled_note())
+        return True
     if _s2d_exempt(path):
         return True  # v3.1: 豁免目录（自动流程产出）直接放行
     if _s2d_emergency_active():

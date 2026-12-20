@@ -9,8 +9,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
-from ..rules.patterns import _S2D_GATE_SCRIPT, _hermes_root, logger
+from ..rules.patterns import _hermes_root, logger
 from ..shell.tokens import _strip_shell_tail
+from .s2d_bridge import s2d_disabled_note, s2d_enabled, s2d_gate_path
 
 # ---- 以下为自 __init__.py 逐字节搬移的原文（不含任何改写）----
 
@@ -65,6 +66,8 @@ def _is_backup_artifact(path: str) -> bool:
 
 
 _BACKUP_JUDGE_TIMEOUT = 20
+# 归因判据停用的「只出声一次」标志（§2D 集成未启用时；见 _backup_attributable）
+_ATTRIB_DOWN = {"logged": False}
 
 
 def _backup_attributable(target: str, bak: Path) -> bool:
@@ -76,8 +79,17 @@ def _backup_attributable(target: str, bak: Path) -> bool:
     （内部 `_content_same`，与 verify/cancel/verify-all 同口径）。两份各写一份必然漂移。
     取不到判据（脚本缺失/超时/异常）⇒ 按无效处理并出声（fail-closed）。
     """
+    if not s2d_enabled():
+        # 上游评审 #171163 第 1 条：归因判据由外部助手提供，助手缺失且未强制要求 ⇒ 本判据不参与。
+        #   方向只能是「不拦」：§2D 整套（prepare/verify/归因）同生同死，助手不在时要求
+        #   「先做一份合规备份」等于永久拦死所有 rm。出声一次，其余记 debug。
+        if not _ATTRIB_DOWN["logged"]:
+            logger.warning("destructive-gate: §2D 集成未启用 ⇒ 备份归因判据停用（%s）——"
+                           "rm 的「先备份再删」前提随 §2D 一起关闭", s2d_disabled_note())
+            _ATTRIB_DOWN["logged"] = True
+        return True
     try:
-        r = subprocess.run([sys.executable, _S2D_GATE_SCRIPT, "is-valid-backup",
+        r = subprocess.run([sys.executable, s2d_gate_path(), "is-valid-backup",
                             str(target), str(bak)],
                            capture_output=True, text=True, timeout=_BACKUP_JUDGE_TIMEOUT)
     except (OSError, subprocess.SubprocessError) as e:

@@ -164,8 +164,14 @@ def _at_queue_recheck(job_id: str, dump: Any = None) -> tuple[bool, str]:
         return True, "导出作业正文异常"
     hit = any(rx.search(body) for rx in _FLAG_TEXT_RES) and not _flag_removal(body)
     if hit:
-        _atrm_job(job_id)
-        return True, "正文含 restart-flag 写入 ⇒ 已撤销"
+        # 上游评审 #171163 第 5 条：取消要**等删除真的成功**再报。原先丢掉 _atrm_job 的返回值，
+        #   168 行无条件返回「已撤销」⇒ atrm 失败（作业仍在队列，稍后照样重启）也报成功 = 假信号。
+        _cancelled = _atrm_job(job_id)
+        if _cancelled:
+            return True, f"正文含 restart-flag 写入 ⇒ 已 atrm 撤销作业 {job_id}"
+        logger.warning("destructive-gate: atrm 撤销失败 job=%s ⇒ 作业仍在队列，必须人工处置", job_id)
+        return True, (f"正文含 restart-flag 写入，且 **atrm 撤销失败**（作业 {job_id} 仍在队列，"
+                      f"到点会真的重启）—— 请人工 `atrm {job_id}` 或直接停掉重启链路后重试")
     return False, "正文干净"
 
 

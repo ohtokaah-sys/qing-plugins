@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Optional
 
 from ..rules.patterns import _hermes_root, _pending_override, logger
+from . import approval_bridge
 from .backup import _cmd_hash
 from .override import _gen_override_code, _log_override, _verify_override
 
@@ -119,7 +120,7 @@ def _soft_confirm_gate(desc: str, cmd_text: str, confirm_match: Optional[re.Matc
         return 'block', (f"⏸ 破坏性操作待确认 · {desc}\n\n全权令牌已 armed，但**放行留痕写不进去**"
                          f"（{_HANDOFF_EXC}）⇒ 按未授权处理。\n"
                          f"两条出口：① 修好 state 目录权限/空间后重试；"
-                         f"② 先跑 `python3 ~/.hermes/scripts/full_handoff.py close` 关令（此路不写留痕，可解除自锁）。")
+                         f"② 先跑 `python3 {os.path.join(_hermes_root(), 'scripts', 'full_handoff.py')} close` 关令（此路不写留痕，可解除自锁）。")
     if confirm_match:
         code = confirm_match.group(1)
         ok, msg = _verify_override(code, cmd_text)
@@ -130,6 +131,17 @@ def _soft_confirm_gate(desc: str, cmd_text: str, confirm_match: Optional[re.Matc
             logger.info("destructive-gate: override OK for %s (code=%s)", pid or desc, code)
             return 'pass', ''
         return 'block', f"🚫 {desc}\n\n{msg}"
+    # ⑥ hermes-agent#171163：能拿到真人工批准时走宿主原生审批，不再自抛确认码。
+    #   确认码回给的是**同一个模型**，它自己就能抄回去 —— 那不算人工确认（上游原话）。
+    #   无人可答（cron / 单查询 / 无人值守）时**不升级**：宿主对那些上下文里的插件升级
+    #   一律硬 deny 且不可配置，升级等于把脱手工作打死 ⇒ 退回确认码，并在文案里写明性质。
+    can_escalate, _why = approval_bridge.should_escalate()
+    if can_escalate:
+        logger.info("destructive-gate: %s 升级到宿主原生审批（%s）", pid or 'soft-confirm', _why)
+        return 'escalate', (f"⏸ 破坏性操作待确认 · {desc}\n\n"
+                           f"已交给宿主的人工审批通道（原生审批 · {_why}）—— 批准后本命令才会执行。\n"
+                           f"命令预览：{cmd_text[:120]}")
+    logger.debug("destructive-gate: %s 走二次确认码（%s）", pid or 'soft-confirm', _why)
     existing = None
     for c, e in _pending_override.items():
         if e['cmd_hash'] == _cmd_hash(cmd_text) and time.time() < e['expires_at']:
@@ -137,7 +149,9 @@ def _soft_confirm_gate(desc: str, cmd_text: str, confirm_match: Optional[re.Matc
             break
     code = existing or _gen_override_code(cmd_text)
     return 'block', (f"⏸ 破坏性操作待确认 · {desc}\n\n"
-                     f"已生成确认码：**{code}**（10 分钟内有效）\n\n"
+                     f"已生成**二次确认码**：**{code}**（10 分钟内有效）\n"
+                     f"⚠️ 这不是人工确认：码是回给工具看的，模型自己就能抄回去 —— 它只防误触/手滑。\n"
+                     f"   真把关在别处：全权令牌（`full_handoff.py`）与宿主原生审批通道（本轮不可用：{_why}）。\n\n"
                      f"怎么用（重要）：把 `@confirm:{code}` 写进【命令文本本身】，再原样重发这条命令。\n"
                      f"  · 不要单独发一条聊天消息 —— 本门禁只扫描工具参数，聊天消息不会进入扫描。\n"
                      f"  · 码放命令末尾或任何注释里都行（空白差异已归一化，位置不影响校验）。\n\n"
