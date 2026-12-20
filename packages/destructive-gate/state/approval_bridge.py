@@ -44,8 +44,8 @@ def native_approval_available() -> bool:
             raise ImportError("request_tool_approval 不可调用")
         _STATE.update(resolved=True, available=True, why="approval.gate/context 可导入")
     except Exception as exc:  # noqa: BLE001  # reason: 宿主版本差异/依赖缺失不该让门禁崩；失败即降级到确认码通道并记 debug
-        _STATE.update(resolved=True, available=False, why=f"{type(exc).__name__}: {exc}")
-        logger.debug("destructive-gate: 原生审批不可用（%s）⇒ 退回确认码通道", _STATE["why"])
+        _STATE.update(resolved=True, available=False, why="宿主审批模块不可导入")  # 细节只进日志，不进用户文案
+        logger.debug("destructive-gate: 原生审批不可用 ⇒ 退回确认码通道（detail=%s: %s）", type(exc).__name__, exc)
     return _STATE["available"]
 
 
@@ -54,7 +54,8 @@ def human_can_answer() -> 'tuple[bool, str]':
     try:
         from approval import context as _ctx
     except Exception as exc:  # noqa: BLE001  # reason: approval 是可选的宿主能力；缺了要退回确认码，不能抛错阻断工具
-        return False, f"approval.context 不可导入（{type(exc).__name__}）"
+        logger.debug("destructive-gate: approval.context 不可导入：%s: %s", type(exc).__name__, exc)
+        return False, "宿主审批上下文不可用（按无人可答处理）"
     for fn, label in _NEGATIVE:
         probe = getattr(_ctx, fn, None)
         if not callable(probe):
@@ -63,7 +64,8 @@ def human_can_answer() -> 'tuple[bool, str]':
             if probe():
                 return False, f"{label}：宿主对插件升级一律硬 deny（不做升级）"
         except Exception as exc:  # noqa: BLE001  # reason: 探测函数签名随宿主版本变；出错按「无人可答」处理，宁可走确认码也不打死 cron
-            return False, f"{label} 探测异常（{type(exc).__name__}）⇒ 不升级，保住脱手能力"
+            logger.debug("destructive-gate: %s 探测异常：%s: %s ⇒ 不升级", label, type(exc).__name__, exc)
+            return False, f"{label}上下文判定不可用（按无人可答处理）"
     for fn, label in _POSITIVE:
         probe = getattr(_ctx, fn, None)
         if not callable(probe):
@@ -72,7 +74,8 @@ def human_can_answer() -> 'tuple[bool, str]':
             if probe():
                 return True, label
         except Exception as exc:  # noqa: BLE001  # reason: 同上——探测异常不得冒泡进 pre_tool_call，否则整个门禁失效
-            return False, f"{label} 探测异常（{type(exc).__name__}）⇒ 不升级"
+            logger.debug("destructive-gate: %s 探测异常：%s: %s ⇒ 不升级", label, type(exc).__name__, exc)
+            return False, f"{label}上下文判定不可用（按无人可答处理）"
     return False, "无交互用户、也不在网关会话内"
 
 
@@ -82,7 +85,7 @@ def should_escalate() -> 'tuple[bool, str]':
     if mode in ("0", "off", "false", "no", "disable", "disabled"):
         return False, "HERMES_DG_NATIVE_APPROVAL=off（显式要求走确认码）"
     if not native_approval_available():
-        return False, f"宿主无原生审批通道（{_STATE['why']}）"
+        return False, "宿主无原生审批通道"
     can, why = human_can_answer()
     if mode in ("1", "on", "true", "yes", "force") and not can:
         logger.warning("destructive-gate: HERMES_DG_NATIVE_APPROVAL=on 但%s ⇒ 仍走确认码（不 hard-deny 无人上下文）", why)

@@ -113,10 +113,12 @@ def _s2d_ephemeral_check(path: str) -> 'tuple[bool, str]':
                 print(_msg, file=sys.stderr)
                 break
         return False, ""
-    msg = (f"S2D-EXEMPT-CHECK-FAILED {path} —— 子命令异常退出 rc={proc.returncode} "
-           f"out={head[:120]!r} err={(proc.stderr or '').strip()[:160]!r}，"
-           "本次不豁免（fail-closed，仍要求 §2D）")
-    logger.warning("%s", msg)
+    # 用户可见文案稳定、与机器相关：异常码/输出只进日志（上游评审 #171163 之后的自审计结论：
+    # 把 rc=/err= 写进文案会让同一份黄金基线随环境漂移，且对用户毫无行动价值）。
+    msg = (f"S2D-EXEMPT-CHECK-FAILED {path} —— §2D helper 不可用，"
+           f"本次不豁免（判据按保守方向处理：仍要求 prepare）")
+    logger.debug("%s | detail rc=%s out=%r err=%r", msg, proc.returncode,
+                 head[:120], (proc.stderr or "").strip()[:160])
     print(msg, file=sys.stderr)
     return False, msg
 
@@ -167,9 +169,10 @@ def _s2d_prefetch_exempt(paths: 'list[str]') -> None:
         return
     if proc.returncode != 0:
         _EPH_STATE["batch_failed"] = True
-        msg = (f"S2D-EXEMPT-BATCH-FAILED 批量判据异常退出 rc={proc.returncode} "
-               f"err={(proc.stderr or '').strip()[:160]!r}；本次不豁免、也不再逐个补跑")
-        logger.warning("%s", msg)
+        # 同口径：批量判据失败也只给稳定文案，rc/err 进日志。
+        msg = ("S2D-EXEMPT-BATCH-FAILED 批量判据不可用（本次不豁免、也不再逐个补跑）")
+        logger.warning("%s | detail rc=%s err=%r", msg, proc.returncode,
+                       (proc.stderr or "").strip()[:160])
         print(msg, file=sys.stderr)
         return
     # 契约：结果行与入参**同序**（见 scripts/s2d_gate.py::cmd_is_ephemeral_many）。

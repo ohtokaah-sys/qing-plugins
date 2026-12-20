@@ -52,17 +52,17 @@ def _resolve() -> tuple:
     if mode == "off":
         enabled, why = False, "HERMES_DG_S2D=off（显式停用）"
     elif exists:
-        enabled, why = True, f"助手在场：{gate}"
+        enabled, why = True, "助手已就位"
     elif mode == "on":
         # 强制口径：缺助手也「启用」⇒ 调用方继续走原来的 fail-closed 路径（宁可拦）
-        enabled, why = True, f"HERMES_DG_S2D=on 但助手缺失：{gate}（判据 fail-closed）"
+        enabled, why = True, "按强制口径要求助手，但当前不可用（判据 fail-closed）"
     else:
-        enabled, why = False, f"§2D 助手缺失：{gate}（auto ⇒ 本包停用 §2D 判据）"
+        enabled, why = False, "助手不可用（未随包提供或未安装），本包停用 §2D 判据"
     _STATE.update(resolved=True, enabled=enabled, why=why)
     if mode == "off" or (not exists):
         # 出声一次：不能静默 —— 这是本模块存在的全部理由
         logger.warning("destructive-gate: §2D 集成%s —— %s", "已停用" if not enabled else "强制启用", why)
-        degraded("s2d_bridge", f"§2D 集成 enabled={enabled} · {why}")
+        degraded("s2d_bridge", f"§2D 集成 enabled={enabled} · {why} · gate={gate}")  # 路径只进台账，不进用户文案
     return enabled, why
 
 
@@ -74,7 +74,7 @@ def s2d_enabled() -> bool:
 def s2d_disabled_note() -> str:
     """给拦截/放行文案用的一句话说明（停用时为空串）。"""
     enabled, why = _resolve()
-    return "" if enabled else f"§2D 备份校验未参与本次判定：{why}"
+    return "" if enabled else f"§2D helper 不可用，本次不参与判定（{why}）"
 
 
 def _reset_for_tests() -> None:
