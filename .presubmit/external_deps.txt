@@ -16,3 +16,4 @@ full_handoff.py
 s2d_bak_archive.py
 # 回退点归档（结案后 sweep）。仅出现在结案引导文案里。
 # 缺了会怎样：引导命令跑不通，不影响门禁判定。
+approval  # 宿主原生审批模块，可能不存在；approval_bridge 捕获 ImportError 后退回确认码（不静默失败）
