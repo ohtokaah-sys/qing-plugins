@@ -109,13 +109,23 @@ def _log_handoff_restart(desc: str, cmd_text: str, pid: str = 'GW-002') -> bool:
         return False
 
 
+def _reusable_override_code(cmd_text: str) -> str:
+    """10 分钟内为**同一条命令**发过的确认码（复用它：重发同一条命令不换码，人抄一半不会撞空）。"""
+    _h = _cmd_hash(cmd_text)
+    for _c, _rec in _pending_override.items():
+        if _rec['cmd_hash'] == _h and time.time() < _rec['expires_at']:
+            return _c
+    return ''
+
+
 def _soft_confirm_gate(desc: str, cmd_text: str, confirm_match: Optional[re.Match], pid: str = '') -> tuple[str, str]:
     """软标记统一通道（v7 2026-09-12 抽取）：无码 → block + 随机码；有码且校验通过 → ('pass','')。"""
+    _who = pid or 'soft-confirm'
     # 2026-10-31 口径：全权授权期间不用人参与 ⇒ armed 令牌覆盖**全部**软确认规则。
     # （原先只放 GW-002：范围小、留痕够；现在按明确授权扩到全部，放行必留痕。）
     if not confirm_match and _handoff_full_authority():
-        if _log_handoff_restart(desc, cmd_text, pid or 'soft-confirm'):
-            logger.warning("destructive-gate: %s 由全权令牌放行（已留痕）: %s", pid or 'soft-confirm', desc)
+        if _log_handoff_restart(desc, cmd_text, _who):
+            logger.warning("destructive-gate: %s 由全权令牌放行（已留痕）: %s", _who, desc)
             return 'pass', ''
         return 'block', (f"⏸ 破坏性操作待确认 · {desc}\n\n全权令牌已 armed，但**放行留痕写不进去**"
                          f"（{_HANDOFF_EXC}）⇒ 按未授权处理。\n"
@@ -137,17 +147,12 @@ def _soft_confirm_gate(desc: str, cmd_text: str, confirm_match: Optional[re.Matc
     #   一律硬 deny 且不可配置，升级等于把脱手工作打死 ⇒ 退回确认码，并在文案里写明性质。
     can_escalate, _why = approval_bridge.should_escalate()
     if can_escalate:
-        logger.info("destructive-gate: %s 升级到宿主原生审批（%s）", pid or 'soft-confirm', _why)
+        logger.info("destructive-gate: %s 升级到宿主原生审批（%s）", _who, _why)
         return 'escalate', (f"⏸ 破坏性操作待确认 · {desc}\n\n"
                            f"已交给宿主的人工审批通道（原生审批 · {_why}）—— 批准后本命令才会执行。\n"
                            f"命令预览：{cmd_text[:120]}")
-    logger.debug("destructive-gate: %s 走二次确认码（%s）", pid or 'soft-confirm', _why)
-    existing = None
-    for c, e in _pending_override.items():
-        if e['cmd_hash'] == _cmd_hash(cmd_text) and time.time() < e['expires_at']:
-            existing = c
-            break
-    code = existing or _gen_override_code(cmd_text)
+    logger.debug("destructive-gate: %s 走二次确认码（%s）", _who, _why)
+    code = _reusable_override_code(cmd_text) or _gen_override_code(cmd_text)
     return 'block', (f"⏸ 破坏性操作待确认 · {desc}\n\n"
                      f"已生成**二次确认码**：**{code}**（10 分钟内有效）\n"
                      f"⚠️ 这不是人工确认：码是回给工具看的，模型自己就能抄回去 —— 它只防误触/手滑。\n"

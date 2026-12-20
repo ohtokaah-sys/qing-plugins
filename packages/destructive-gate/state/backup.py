@@ -135,9 +135,10 @@ def _backup_usable(path: str, bak, cutoff: float) -> bool:
     """单个候选 .bak：非空 → 名字里时间戳（或退回 mtime）→ 未过期且内容可归因。"""
 
     try:
-        if bak.stat().st_size == 0:
-            return False
+        st = bak.stat()            # 2026-11-01 补审：文件刚被删/无权限不能把异常抛穿
     except OSError:
+        return False
+    if st.st_size == 0:             # 空文件不算备份
         return False
 
     # 2026-09-11: 格式无关解析——兼容 4 位分钟级（历史）与 6 位秒级（s2d_gate 现用），
@@ -155,40 +156,24 @@ def _backup_usable(path: str, bak, cutoff: float) -> bool:
         raw_ts = ts_match.group(1)
         fmt = '%Y%m%d_%H%M%S' if len(raw_ts) == 15 else '%Y%m%d_%H%M'
         try:
-            bak_time = datetime.strptime(raw_ts, fmt).timestamp()
-            # 2026-11-01 修（独立审查 D-3）：原来只有下界，写一个未来时间戳
-            # （29991231_2359）就能拿到永不过期的通行证。加上界。
-            if bak_time > time.time() + 60:
-                logger.warning("destructive-gate: backup %s 时间戳在未来，视为伪造，忽略", bak.name)
-                return False
-            try:
-                _size_ok = bak.stat().st_size > 0
-            except OSError:            # 2026-11-01 补审：文件刚被删/无权限不能把异常抛穿
-                _size_ok = False
-            if bak_time > cutoff and _size_ok:
-                # 2026-11-12（D4）：时间戳/非空只是「像备份」，还要内容可归因才算数。
-                if not _backup_attributable(path, bak):
-                    return False
-                logger.info("destructive-gate: backup %s (timestamp=%s) accepted",
-                            bak.name, raw_ts)
-                return True
+            bak_time, _label = datetime.strptime(raw_ts, fmt).timestamp(), f"timestamp={raw_ts}"
         except (ValueError, OSError):
-            pass
+            return False                              # 名字带时间戳却解析不了 ⇒ 不算备份
     else:
-        try:
-            if bak.stat().st_mtime > time.time() + 60:
-                logger.warning("destructive-gate: backup %s mtime 在未来，视为伪造，忽略", bak.name)
-                return False
-            if bak.stat().st_mtime > cutoff and bak.stat().st_size > 0:
-                if not _backup_attributable(path, bak):
-                    return False
-                logger.info("destructive-gate: backup %s (mtime, no timestamp) accepted", bak.name)
-                return True
-        except OSError:
-            pass
+        bak_time, _label = st.st_mtime, "mtime, no timestamp"
 
-    return False
-
+    # 2026-11-01 修（独立审查 D-3）：原来只有下界，写一个未来时间戳
+    # （29991231_2359）就能拿到永不过期的通行证。加上界。
+    if bak_time > time.time() + 60:
+        logger.warning("destructive-gate: backup %s %s 在未来，视为伪造，忽略", bak.name, _label)
+        return False
+    if bak_time <= cutoff:
+        return False
+    # 2026-11-12（D4）：时间戳/非空只是「像备份」，还要内容可归因才算数。
+    if not _backup_attributable(path, bak):
+        return False
+    logger.info("destructive-gate: backup %s (%s) accepted", bak.name, _label)
+    return True
 
 
 def _cmd_hash(command: str) -> str:
