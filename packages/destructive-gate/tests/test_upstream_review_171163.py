@@ -87,14 +87,17 @@ def main():
 
     # ── C3 _body_hit 不再 NameError / C4 文案不是嵌套 tuple ──────────────
     pat = {"id": "DEV-001", "desc": "夹具规则", "guide": "引导 {date}"}
+    _SENTINEL = "!FIXTURE-EXCEPTION!"   # 审计发现「假绿」：异常时置哨兵，让 C4 一起红
     try:
         msg = scan._body_hit_message("terminal", pat,
                                      {"body_hit": True, "body_src": "/tmp/fx.sh", "body_line": 7})
         ck("C3 命中脚本正文不再抛 NameError", True)
     except Exception as exc:  # noqa: BLE001  # reason: 夹具要证明“不抛”，任何异常都是失败信号
-        msg = ""
+        msg = _SENTINEL
         ck("C3 命中脚本正文不再抛 NameError", False, f"{type(exc).__name__}: {exc}")
     ck("C4 文案是 str（不是 ('block', (...))）", isinstance(msg, str), f"type={type(msg).__name__}")
+    ck("C4 文案可用（非空、含门禁抬头；防「空串照样算 str」的假绿）",
+       isinstance(msg, str) and len(msg) > 80 and "破坏性操作门禁" in msg, str(msg)[:80])
     ck("C4 文案含定位行号", "第 7 行" in msg, msg[:160])
 
     # C3 的同族缺陷：定位函数必须回真值，不能恒 (None, 0)
