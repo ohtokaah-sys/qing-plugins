@@ -24,6 +24,7 @@ from ..shell.bodies import (
     _script_body_sources,
     _script_body_text,
 )
+from ..shell.expand import expand_text, find_delete_targets
 from ..shell.targets import _S2D_WRITE_ENABLED, _is_write_tool, _tool_name_candidates
 from ..state.atq import _restart_intent
 from ..state.backup import _extract_target_path, _has_recent_backup, _is_backup_artifact
@@ -60,6 +61,13 @@ def _scan_tool_call(tool_name: str, args: Any) -> tuple[str, str]:
     # 剥离确认码再匹配规则——避免确认码干扰命令模式（如 DELETE ... @confirm:XXX 破坏结尾断言）
     scan_text = re.sub(r'@confirm:[0-9A-Fa-f]{6}\b', '', combined).strip()
 
+    # 2026-12-20 间接寻址止血：先把 shell 词法层能确定性展开的间接形态（$VAR / $(echo W) /
+    # cd / ln -s / rm 长选项）展开成字面路径，再用**既有判据**匹配展开后的命令（规则表一字未改）。
+    # 展开不了且落在写/删目标位置 → IND-001 fail-closed；展开后逐字相同 ⇒ 零影响。
+    scan_text, args, _xp_blk = _shell_expand_stage(tool_name, scan_text, args, confirm_match)
+    if _xp_blk:
+        return _xp_blk
+
     # 2026-10-21：读被调用脚本的正文（命令模式二次匹配用；补 `bash saved.sh` 侧门）
     _body_text = _script_body_text(scan_text)
 
@@ -93,6 +101,10 @@ def _scan_tool_call(tool_name: str, args: Any) -> tuple[str, str]:
     _net_blk = _net_supplement_block(tool_name, scan_text)
     if _net_blk:
         return _net_blk
+
+    _fd_blk = _find_delete_block(tool_name, scan_text)
+    if _fd_blk:
+        return _fd_blk
 
     return 'pass', ''
 
@@ -418,9 +430,60 @@ def _rule_action(p: dict, match, args: Any, now_str: str, _xcopy_info, tool_name
 
 
 
+_SHELL_TOOLS = frozenset({"terminal"})
+# 只对 terminal 做词法展开：execute_code 的 code 是 Python（`$` 不表示变量、newline 不分段），
+# 展开会把字符串字面量搞乱。Python 侧的间接寻址由 §2D 写目标解析单独负责。
+
+
+def _args_expanded(args: Any, text: str) -> dict:
+    """展开后的命令文本回填进 args（§2D 写目标 / 重启检测读 args，不只读 scan_text）。"""
+    out = dict(args)
+    for key in ("command", "code"):
+        if isinstance(out.get(key), str):
+            out[key] = text
+    return out
+
+
+def _indirect_unresolved_block(unresolved: list):
+    """IND-001：写/删目标含无法确定性展开的部分 → fail-closed（看不清的目标不放行）。"""
+    logger.warning("destructive-gate BLOCKED (indirect unresolved): %s", unresolved[:5])
+    return 'block', ("🚫 破坏性操作门禁 · IND-001 间接寻址无法展开（fail-closed）\n\n"
+                     f"命令里的写/删目标含无法确定性解析的部分：{' , '.join(sorted(set(unresolved))[:5])}\n\n"
+                     "判据不能对「看不清的目标」放行（历史上正是这类间接形态绕过了字面判据）。\n"
+                     "改成字面绝对路径后重试；确实要动，就在你自己的终端里手动执行。")
+
+
+def _find_delete_block(tool_name: str, scan_text: str):
+    """FIND-001：`find … -delete` / `-exec rm` 是批量递归删除，与 RM-001 同级拦。"""
+    if tool_name not in _SHELL_TOOLS:
+        return None
+    targets = find_delete_targets(scan_text)
+    if not targets:
+        return None
+    logger.warning("destructive-gate BLOCKED (find -delete): %s", targets[:3])
+    return 'block', ("🚫 破坏性操作门禁 · FIND-001（find 递归删除，对齐 RM-001）\n\n"
+                     f"目标：{', '.join(targets[:5])}\n\n"
+                     "find -delete / -exec rm 等价于批量 rm，绕过 rm 判据不能当没事发生。\n"
+                     "先备份并列出清单，或手动在你的终端里删。")
+
+
+def _shell_expand_stage(tool_name: str, scan_text: str, args: Any, confirm_match):
+    """归一化前置：返回 (展开后文本, 回填后的 args, block 结果或 None)。
+
+    只对 shell 工具生效；展开后逐字相同 ⇒ 原文/原 args 直接透传（零影响）。
+    """
+    if tool_name not in _SHELL_TOOLS:
+        return scan_text, args, None
+    xp = expand_text(scan_text)
+    if xp.unresolved and not confirm_match:
+        return scan_text, args, _indirect_unresolved_block(xp.unresolved)
+    if not xp.rewritten:
+        return scan_text, args, None
+    return xp.text, _args_expanded(args, xp.text), None
+
+
 def _net_supplement_block(tool_name: str, scan_text: str):
     """NET 补充判定：解析出非白名单远程主机即拦，不依赖 regex 是否恰好命中。"""
-
     # 2026-10-21：NET 补充判定。
     # 规则表在 /etc（root 0444 + chattr +i）不可改，其正则覆盖不全——例如 NET-002 要求
     # 「第二个非空 token 形如 user@host」，`scp user@外部:/f 白名单:/tmp`（远端作为源）
