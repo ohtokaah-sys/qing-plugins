@@ -318,3 +318,11 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - 复跑：`python3 tests/cross_engine/run.py; echo "RC=$?"` ⇒ 末行四个数 + `RC=0`；
   变异（不动仓内文件）：把一份 `cases.json` 副本里任一 `claimed=true` 的 danger 的 `expect` 改成 `pass`，再跑
   `python3 tests/cross_engine/run.py --cases <副本>; echo "RC=$?"` ⇒ `claimed_fail=1`、`RC=1`。
+
+
+## 2026-12-24 基线清理轮 · 开放项处置（常青，证据可复跑）
+- KL-08：**未关闭（交杨旸裁）**。复跑私有夹具 fixture_transcribe_retry.py → rc=1，IndexError@line250（正例3），与旧观测一致；私有工具不在本仓，本轮未动。
+- KL-09：**关闭（口径修正）**。本仓可机械验证的授权词夹具 verify_auth_words.py 实测 20/20 pass、rc=0；所谓「R2 簇 9 条」属外部分析集群产出、本仓无对应清单，不构成本仓缺陷 → 移出本仓开放项。
+- KL-12：**保留开放（需杨旸裁）**。棘轮按单指标比较会误红属判据红绿语义变更＝必问，本轮未改判据。
+- KL-16：**关闭（接受边界，带证据）**。scan_selfcheck runner 实测 uncovered=76/137、claimed_fail=0：覆盖率是「样本统计口径」，已有 61 条 claim 全部实测通过；不再以「覆盖率未满」作为开放缺陷。
+- KL-10 / KL-14：**关闭（写明边界）**。原条目边界口径本轮复核仍成立：语义判定段为人工/宿主语义，不做机械断言；不纳入自动门禁判据，避免把不可判定项伪装成红绿。
