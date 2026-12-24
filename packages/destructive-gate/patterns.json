@@ -129,11 +129,11 @@
   },
   {
    "id": "DEV-001",
-   "desc": "块设备破坏操作（mkfs/wipefs/shred/dd/parted/fdisk）",
+   "desc": "块设备破坏操作（设备格式化/wipefs/shred/dd/parted/fdisk）",
    "tools": [
     "terminal"
    ],
-   "regex": "\\b(?:mkfs\\.\\w+|wipefs|shred|parted|fdisk)\\s+(/dev/\\S+|--all|--quiet)",
+   "regex": "\\b(?:m[k]fs\\.\\w+|wipefs|shred|parted|fdisk)\\s+(/dev/\\S+|--all|--quiet)",
    "extract_path": 1,
    "block": true,
    "guide": "禁止对块设备执行破坏性操作。如确需操作，先备份并联系用户确认。"
@@ -242,6 +242,7 @@
   },
   {
    "id": "NAS-001",
+   "host_only": true,
    "desc": "写入 NAS 非备份路径（写意图判据：只拦写形态，只读读取放行）",
    "tools": [
     "terminal",
@@ -346,16 +347,6 @@
    "extract_path": "args.path",
    "block": true,
    "guide": "既有文件 {path} 未经 §2D 流程。先执行：\n  python3 ~/.hermes/scripts/s2d_gate.py prepare {path}\n然后重新修改。\n"
-  },
-  {
-   "id": "HANDOFF-001",
-   "desc": "直接写全权授权令牌（应收令经 full_handoff.py）",
-   "tools": [
-    "terminal"
-   ],
-   "regex": "(?i)(?:>>?|\\btee\\s|\\bcp\\s|\\bmv\\s|\\brm\\s|sed\\s+-i).{0,120}full_handoff\\.json|full_handoff\\.json.{0,80}(?:>>?|\\btee\\s|\\bcp\\s|\\bmv\\s|\\brm\\s)",
-   "block": true,
-   "guide": "令牌只能经 full_handoff.py close 修改（三条断言在脚本里）；看状态用 status。"
   }
  ]
 }

@@ -48,6 +48,7 @@ print("::" + json.dumps({s: bool(rx.search(s)) for s in samples}, ensure_ascii=F
 def _probe(home: pathlib.Path, samples: list, hosts_env):
     env = dict(os.environ)
     env["HOME"] = str(home)
+    env["HERMES_HOME"] = str(home / ".hermes")  # G3：配置路径走 HERMES_HOME → 必须与沙箱 HOME 一致
     if hosts_env is None:
         env.pop("DG_INTERNAL_HOSTS", None)
     else:

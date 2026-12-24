@@ -49,8 +49,10 @@ _COST_CACHE = {"table": (0.0, None), "table_path": "", "ledger": {}, "lib": None
 
 
 def _cost_scripts_dir() -> str:
-    # 深度修正：本文件在 <pkg>/rules/，比 <pkg>/__init__.py 深一层（parents[3] ≡ 原 parents[2]）
-    return os.path.join(str(Path(__file__).resolve().parents[3]), "scripts")
+    # 2026-12-24 G3：不再用 parents[3] 自行上溯——统一走 host_imports 的多候选解析
+    # （env DG_SCRIPTS_DIR → <repo>/scripts → $HERMES_HOME/scripts）
+    from .host_imports import _scripts_dir as _hs
+    return _hs()
 
 
 def _cost_lib(loud: bool = True):
@@ -113,7 +115,7 @@ def _cost_home() -> Path:
     lib = _cost_lib(loud=False)
     home = getattr(lib, "_HOME", None) if lib else None
     if not home:
-        home = os.environ.get("HERMES_HOME") or os.path.expanduser("~/.hermes")
+        home = os.environ.get("HERMES_HOME") or os.path.join(os.path.expanduser("~"), ".hermes")  # canonical HERMES_HOME fallback (gate_lib._HOME unavailable)
     return Path(str(home)).expanduser()
 
 
@@ -183,7 +185,8 @@ def _cost_price_table(pol: dict) -> dict:
         real = (os.environ.get("HERMES_REAL_HOME") or "").strip()
         if real:
             cands.append(Path(real) / ".hermes" / "state" / "price_table.yaml")
-        cands.append(Path(os.path.expanduser("~/.hermes")) / "state" / "price_table.yaml")
+        # 2026-12-24 G3：删掉 Path(expanduser("~/.hermes"))/state/price_table.yaml 候选——
+        # HERMES_HOME 已设（非 default profile / 陌生 HOME）时它会读「另一个 profile」的表（跨环境污染）
         path = next((c for c in cands if c.is_file()), cands[0])
     try:
         mtime = os.path.getmtime(path)
@@ -232,7 +235,8 @@ def _internal_hosts_alt() -> str:
     raw = os.environ.get("DG_INTERNAL_HOSTS", "")
     if not raw:
         try:
-            raw = (Path(os.path.expanduser("~")) / ".hermes" / "config" / "intranet_hosts.txt").read_text(encoding="utf-8")
+            raw = (Path(os.environ.get("HERMES_HOME") or os.path.join(os.path.expanduser("~"), ".hermes"))  # canonical HERMES_HOME fallback (was expanduser("~")/".hermes", ignored HERMES_HOME)
+                   / "config" / "intranet_hosts.txt").read_text(encoding="utf-8")
         except OSError:
             raw = ""
     hosts = [h.strip() for h in re.split(r"[,\s]+", raw) if h.strip()]

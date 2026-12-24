@@ -30,6 +30,7 @@ os.environ["HERMES_HOME"] = _SANDBOX
 os.environ.pop("HERMES_DG_S2D", None)
 os.environ.pop("HERMES_DG_S2D_GATE", None)
 os.environ.pop("HERMES_DG_NATIVE_APPROVAL", None)
+os.environ["HERMES_DG_HOST_RULES"] = "1"   # G3：NAS-001/002 标了 host_only，默认不加载；本夹具显式开启
 
 _NAS = "/mnt/" + "nas"           # 见注 1
 _SB = os.path.join(_SANDBOX, "work")

@@ -245,5 +245,20 @@ skip=$(printf '%s\n' "$ROWS" | grep -cE '\| 未测量 \||SKIP') || true   # SKIP
 echo "SUMMARY portability rows=$total pass=$pass fail=$fail skip=$skip 口径=privacy_scan 规则 + 空 HOME make ci"
 rc=0
 [ "$fail" -eq 0 ] || rc=1
+# G3（2026-12-24）：三项加严扫描——出包引用 / ~/.hermes 硬编码 / host_only 规则开关
+if [ -f "$ROOT/tools/portability_extra.py" ]; then
+  echo
+  echo "<!-- portability:extra -->"
+  _extra_out="$(cd "$ROOT" && python3 tools/portability_extra.py 2>&1)"; _extra_rc=$?
+  printf '%s\n' "$_extra_out"
+  echo "SUMMARY portability_extra rc=$_extra_rc"
+  [ "$_extra_rc" -eq 0 ] || rc=1
+  echo
+  echo "<!-- portability:probe-unknown-home -->"
+  _probe_out="$(cd "$ROOT" && python3 tools/portability_extra.py --probe-unknown-home 2>&1)"; _probe_rc=$?
+  printf '%s\n' "$_probe_out"
+  echo "SUMMARY portability_probe rc=$_probe_rc"
+  [ "$_probe_rc" -eq 0 ] || rc=1
+fi
 if [ "$VERIFY" -eq 1 ]; then verify_doc || rc=1; fi
 exit "$rc"

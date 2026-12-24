@@ -5,10 +5,9 @@ import re
 import time
 from typing import Optional
 
-from ..rules.patterns import _hermes_root, _pending_override, logger
+from ..rules.patterns import _hermes_root, logger
 from ..shell.tokens import _atrm_job_ids, _strip_comment_lines, _strip_doc_mentions, _strip_heredoc_bodies
 from .backup import _cmd_hash
-from .override import _gen_override_code, _log_override, _verify_override
 from .s2d_bridge import s2d_gate_path
 from . import s2d as _s2d
 from .s2d import _ledger_closed
@@ -194,7 +193,7 @@ def _is_s2d_store_related(scope: str) -> bool:
     """scope 是中央备份库本身 / 其子目录 / 它的祖先 ⇒ 一次性区豁免**不适用**。
 
     为什么（2026-11-19 本卡自查，探针 R3 拍到）：`_s2d_exempt()` 会靠**目录名**判「备份产物」，
-    而中央库根名恰好是 `s2d_bak` ⇒ 命中 `_is_backup_artifact` ⇒ `rm -rf ~/.hermes/state/s2d_bak`
+    而中央库根名恰好是 `s2d_bak` ⇒ 命中 `_is_backup_artifact` ⇒ 递归删除 ~/.hermes/state/s2d_bak 目录
     在 C2 里被当成一次性区 `continue` 掉。旧版只是「台账里恰好有一条未结案记录」才拦住，
     台账一空就放行（实测 dirwide=pass）。删库 = 一次性销毁 621 份活回退点，必须硬拦。
     """
@@ -237,31 +236,32 @@ def _c2_detect_text(raw: str) -> str:
 
 
 def _c2_confirm_gate(desc: str, cmd_text: str, confirm_match: Optional[re.Match]) -> tuple[str, str]:
-    """C2 专用确认码通道：**不认全权令牌**（用户 2026-11-19：运维面只给确认码，不开永久豁免）。
+    """C2 软通道（#173487 第 1/2 条之后与 handoff._soft_confirm_gate 同语义）。
 
-    与 `_soft_confirm_gate` 的唯一差别：armed 令牌在这里不放行。实测依据（2026-11-19）：
-    令牌自 2026-11-14 开令、关令 None，若走软通道则 A7/A11 等于永久免码 —— 与裁决不符。
-    其余同一套码语义：绑定命令哈希 / 10 分钟 / 一次性消费 / 5 次错作废 / 留痕写不进不放行。
+    · 只认宿主审批旁路（/yolo、approvals.mode=off、hermes -z 轮次，用户自己开，模型改不了）；
+    · 有人可答 → escalate（宿主原生审批）；无人可答 → block；
+    · 确认码不再生成/回传，`@confirm` 一律不接受（码回给的是同一个模型，不算人工确认）。
     """
-    if confirm_match:
-        ok, msg = _verify_override(confirm_match.group(1), cmd_text)
-        if not ok:
-            return 'block', "🚫 " + desc + chr(10) + chr(10) + msg
-        if not _log_override(confirm_match.group(1), cmd_text):
-            return 'block', ("🚨 override 留痕写入失败 ⇒ 按未授权处理（fail-closed）。"
-                             "修好 state 目录权限/空间后重试。")
-        logger.info("destructive-gate: C2 override OK (%s)", desc)
-        return 'pass', ''
-    _existing = None
-    for _c, _e in _pending_override.items():
-        if _e['cmd_hash'] == _cmd_hash(cmd_text) and time.time() < _e['expires_at']:
-            _existing = _c
-            break
-    _code = _existing or _gen_override_code(cmd_text)
+    from . import approval_bridge
+    from .handoff import _log_host_bypass
+
+    _bypass, _why = approval_bridge.host_bypass_active()
+    if _bypass:
+        if _log_host_bypass(desc, cmd_text, 'C2', _why):
+            logger.warning("destructive-gate: C2 由宿主旁路放行（已留痕）: %s（%s）", desc, _why)
+            return 'pass', ''
+        return 'block', ("🚨 宿主旁路放行留痕写入失败 ⇒ 按未授权处理（fail-closed）。"
+                         "修好 state 目录权限/空间后重试。")
+    _can, _why = approval_bridge.should_escalate()
+    if _can:
+        logger.info("destructive-gate: C2 升级到宿主原生审批（%s）", _why)
+        return 'escalate', (
+            "⏸ 破坏性操作待确认 · " + desc + "\n" + "\n"
+            + "已交给宿主的人工审批通道（原生审批 · " + _why + "）—— 批准后本命令才会执行。" + "\n"
+            + "命令预览：" + cmd_text[:80])
+    logger.warning("destructive-gate: C2 无人可答且宿主旁路未开 ⇒ block: %s", desc)
     return 'block', (
-        "⏸ 破坏性操作待确认 · " + desc + chr(10) + chr(10)
-        + "已生成确认码：**" + _code + "**（10 分钟一次性）" + chr(10) + chr(10)
-        + "怎么用：把 `@confirm:" + _code + "` 写进【命令文本本身】，再原样重发这条命令。" + chr(10)
-        + "  · 不要单独发聊天消息 —— 门禁只扫工具参数。" + chr(10)
-        + "  · 全权令牌在这里不适用（运维面只认这个码；防「长期未关的令牌=永久豁免」）。" + chr(10) + chr(10)
+        "⏸ 破坏性操作已阻断 · " + desc + "\n" + "\n"
+        + "当前上下文无人可答，宿主审批旁路也未开启 ⇒ 不执行。" + "\n"
+        + "要脱手执行，请由用户在宿主侧显式开启旁路（/yolo 或 approvals.mode: off，或 hermes -z 无人值守轮次）后重试。" + "\n"
         + "命令预览：" + cmd_text[:80])

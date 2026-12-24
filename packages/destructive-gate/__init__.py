@@ -345,10 +345,7 @@ from .state.atq import (
 
 from .state.handoff import (
     _HANDOFF_EXC,
-    _HANDOFF_PERMIT_FILE,
     _HANDOFF_STATE_DIR,
-    _handoff_full_authority,
-    _log_handoff_restart,
     _soft_confirm_gate,
 )
 

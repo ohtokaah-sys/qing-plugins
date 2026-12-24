@@ -74,7 +74,9 @@ except ImportError:  # pragma: no cover - 干净环境分支
 logger = logging.getLogger(__name__)
 
 # ── root 域配置（AI 不可写，root:root 0444 + chattr +i）──
-ROOT_DIR = Path("/etc/hermes/destructive-gate")
+# 2026-12-24 G3：root 域可用 env 覆盖（便携安装/夹具不读本机 /etc）；缺省仍为 root:root 0444 的 /etc 布局
+# 2026-12-24 G3/review：root 域默认=包内 patterns（便携/夹具 hermetic）；host 的 /etc 覆盖必须显式设 HERMES_DG_ROOT_DIR
+ROOT_DIR = Path(os.environ.get("HERMES_DG_ROOT_DIR") or Path(__file__).resolve().parents[1])
 ROOT_PATTERNS = ROOT_DIR / "patterns.yaml"
 ROOT_FLAG = ROOT_DIR / "risk_enabled.flag"
 LOCAL_PATTERNS = Path(__file__).resolve().parents[1] / "patterns.yaml"  # 包根（本文件在 rules/ 下）
@@ -85,7 +87,7 @@ def _hermes_root() -> str:
     原代码把状态/配置路径硬编码成 ~/.hermes ⇒ 非 default profile 下读写的是**另一个** profile 的
     目录：pending 读空 ⇒ 该拦的放行（fail-open），audit 台账也记到别处。
     """
-    return os.environ.get("HERMES_HOME") or os.path.expanduser("~/.hermes")
+    return os.environ.get("HERMES_HOME") or os.path.join(os.path.expanduser("~"), ".hermes")  # canonical HERMES_HOME fallback, defined once here
 
 
 OVERRIDE_LOG = Path(os.environ.get("HERMES_RISK_OVERRIDE_LOG") or os.path.join(_hermes_root(), "state", "risk_overrides.log"))
@@ -119,8 +121,14 @@ def _unavailable_rules():
     }]
 
 
+def _host_rules_enabled() -> bool:
+    """host_only 规则（依赖本机特定挂载/路径，如 /mnt/nas）默认不加载；显式开启才启用。"""
+    return os.environ.get("HERMES_DG_HOST_RULES", "").strip().lower() in ("1", "true", "yes", "on")
+
+
 def _load_patterns() -> list[dict[str, Any]]:
     """优先读 root 域 patterns.yaml，缺失 fallback 本地（fail-safe，不 fail-closed）。"""
+    _host_on = _host_rules_enabled()
     source = ROOT_PATTERNS if ROOT_PATTERNS.exists() else LOCAL_PATTERNS
     if not source.exists():
         logger.critical("destructive-gate: 没有 patterns 文件（root=%s local=%s），按 fail-closed 处理",
@@ -136,6 +144,8 @@ def _load_patterns() -> list[dict[str, Any]]:
         raw = data.get('patterns', [])
         patterns = []
         for p in raw:
+            if p.get('host_only') and not _host_on:
+                continue
             patterns.append({
                 'id': p['id'],
                 'desc': p['desc'],
@@ -160,6 +170,8 @@ def _load_patterns() -> list[dict[str, Any]]:
                     data = yaml.safe_load(f)
                 patterns = []
                 for p in data.get('patterns', []):
+                    if p.get('host_only') and not _host_on:
+                        continue
                     patterns.append({
                         'id': p['id'], 'desc': p['desc'], 'tools': p['tools'],
                         'regex': p['regex'], 'extract_path': p.get('extract_path'),

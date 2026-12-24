@@ -79,6 +79,34 @@ def human_can_answer() -> 'tuple[bool, str]':
     return False, "无交互用户、也不在网关会话内"
 
 
+def host_bypass_active() -> 'tuple[bool, str]':
+    """宿主侧是否已由用户开启审批旁路：/yolo、--yolo、approvals.mode=off，或 hermes -z 无人值守轮次。
+
+    这是「用户自己选择脱手」的唯一合法来源（模型改不了这个状态）；插件只读不写。
+    读不到 / 报错 ⇒ (False, ...) fail-closed（#173487 第 1 条）。
+    """
+    try:
+        from approval import gate as _gate
+    except Exception as exc:  # noqa: BLE001  # reason: approval 是可选宿主模块；缺了按「没开旁路」处理
+        logger.debug("destructive-gate: approval.gate 不可导入：%s: %s", type(exc).__name__, exc)
+        return False, "宿主审批模块不可用"
+    fn = getattr(_gate, "is_approval_bypass_active", None)
+    if callable(fn):
+        try:
+            if fn():
+                return True, "宿主审批旁路已开启（yolo / approvals.mode=off）"
+        except Exception as exc:  # noqa: BLE001  # reason: 探测异常按未开启处理，宁可 block
+            logger.debug("destructive-gate: is_approval_bypass_active 异常：%s: %s", type(exc).__name__, exc)
+    try:
+        from gateway import session_finite as _sf
+        ut = getattr(_sf, "unattended_turn", None)
+        if callable(ut) and ut():
+            return True, "宿主无人值守轮次（hermes -z）"
+    except Exception as exc:  # noqa: BLE001  # reason: gateway 模块可能不存在；缺了只少一种旁路
+        logger.debug("destructive-gate: session_finite 不可用：%s: %s", type(exc).__name__, exc)
+    return False, "宿主审批旁路未开启"
+
+
 def should_escalate() -> 'tuple[bool, str]':
     """是否把这次软确认升级到宿主原生审批。"""
     mode = (os.environ.get("HERMES_DG_NATIVE_APPROVAL") or "auto").strip().lower()

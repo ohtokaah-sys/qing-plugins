@@ -1,8 +1,8 @@
 name: destructive-gate
-version: "0.1.2"
-description: "Hard-gate destructive operations before they execute. Scans terminal/execute_code/MCP tool call arguments for unsafe patterns (DELETE FROM, DROP TABLE, FAISS index overwrite, production file overwrite). YOLO-proof for the hard-block set — blocks in pre_tool_call, not terminal-approval flow; the post_tool_call hook has no blocking power, it only cancels matching at-queue jobs (atrm) and logs failures as error. Protection boundary is explicit, not assumed: the §2D backup machinery is an opt-in integration (HERMES_DG_S2D=auto|on|off, script not shipped) that degrades loudly instead of pretending; soft-confirm escalates to host-native approval when a human can answer, and otherwise returns a re-echoable code that only guards against fat fingers (it is NOT human confirmation). Patterns in YAML — add a line per pitfall, no code changes. Phase 1 of two-phase plan (Phase 2: filesystem-aware backup detection)."
+version: "0.1.3"
+description: "Hard-gate destructive operations before they execute. Scans terminal/execute_code/MCP tool call arguments for unsafe patterns (DELETE FROM, DROP TABLE, FAISS index overwrite, production file overwrite). Blocks in pre_tool_call, not the terminal-approval flow; the post_tool_call hook has no blocking power, it only cancels matching at-queue jobs (atrm) and logs failures as error. Soft-confirm escalates to host-native approval when a human can answer. In unattended contexts it passes only when the host's own approval bypass is active (/yolo, --yolo, approvals.mode: off, or a hermes -z unattended turn) and writes a trace record; otherwise it blocks. Confirmation codes are never returned to the model and a model-supplied @confirm token is never accepted. The §2D backup machinery is an opt-in integration (env var HERMES_DG_S2D with values auto, on, off; helper script not shipped); when it is off, backup attribution compares the backup file's SHA-256 with the target inside the package instead of accepting any non-empty fresh file. Patterns live in YAML — add a line per pitfall, no code changes."
 author: "ohtokaah-sys (based on Hermes batch-gate audit 2026-07-30)"
-hooks:
+provides_hooks:
   # pre 有拦截权；post 无拦截权，只做 atrm 补偿，撤销失败写 error 日志
   - pre_tool_call
   - post_tool_call

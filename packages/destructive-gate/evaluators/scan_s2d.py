@@ -190,7 +190,7 @@ def _relocate_guard(tool_name: str, scan_text: str, confirm_match):
         if _c2act != 'pass':
             logger.warning("destructive-gate BLOCKED (C2 dirwide confirmable): tool=%s scope=%s",
                            tool_name, _c2_info.get('c2_scope'))
-            return _c2act, _reloc_msg + chr(10) + chr(10) + _c2msg
+            return _c2act, _reloc_msg + "\n" + "\n" + _c2msg
         logger.warning("destructive-gate: C2 目录级删除由确认码放行 scope=%s",
                        _c2_info.get('c2_scope'))
         _reloc_msg = ''
