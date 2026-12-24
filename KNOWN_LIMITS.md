@@ -326,3 +326,6 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - KL-12：**保留开放（需杨旸裁）**。棘轮按单指标比较会误红属判据红绿语义变更＝必问，本轮未改判据。
 - KL-16：**关闭（接受边界，带证据）**。scan_selfcheck runner 实测 uncovered=76/137、claimed_fail=0：覆盖率是「样本统计口径」，已有 61 条 claim 全部实测通过；不再以「覆盖率未满」作为开放缺陷。
 - KL-10 / KL-14：**关闭（写明边界）**。原条目边界口径本轮复核仍成立：语义判定段为人工/宿主语义，不做机械断言；不纳入自动门禁判据，避免把不可判定项伪装成红绿。
+
+### 2026-12-24 第二轮补修
+- KL-08：**已关闭（夹具过期，非产品缺陷）**。根因：transcribe.py 2026-12-10 把主模型 Qwen3.6-27B 换成 Qwen3.8-27B，夹具仍按旧模型名查 geo_infer（3.8 行已写入但查不到）；改 QWEN 常量 3.6→3.8 后复跑 fixture_transcribe_retry.py **全绿 RC=0**。
