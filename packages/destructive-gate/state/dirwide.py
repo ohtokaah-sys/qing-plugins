@@ -165,10 +165,12 @@ def _dirwide_s2d_block(scan_text: str, exec_text: str = "", _info: Optional[dict
             return _dirwide_orphan_block(scan_text, exec_text, _info)
         return None
 
-    except Exception:  # noqa: BLE001 —— 见 docstring：内部异常 → 放行
-    # reason: 仅记录日志，不改变后续流程（旁路降级）
-        logger.warning("destructive-gate: dirwide-s2d guard internal error, fail-open", exc_info=True)
-        return None
+    except Exception as exc:  # noqa: BLE001 —— P2 2026-12-24：fail-closed（原放行）
+    # reason: 判据内部异常不能当放行：目录级删除风险太高，改 fail-closed 并出声
+        logger.error("destructive-gate: dirwide-s2d guard internal error, fail-closed: %s", exc, exc_info=True)
+        return (f"🚫 破坏性操作门禁 · 目录级删除判据内部异常（fail-closed）\n\n"
+                f"异常：{type(exc).__name__}: {exc}\n"
+                f"处置：先修判据或改用具体文件级删除；异常状态下不放行整目录删除。")
 
 
 def _dirwide_target_hit(c: str, resolved, strict: bool, bak: str, bparent: str) -> bool:
@@ -312,7 +314,12 @@ def _dirwide_c2_one_target(c: str, _m: str, _info: Optional[dict]) -> Optional[s
     """单个目录 _m 下「台账之外、仍可回退」的活回退点 → block 文案；没有则 None。"""
     if not (os.path.isdir(_m) or os.path.isfile(_m)):
         return None
-    _n, _samples = _live_s2d_backs_under(_m)
+    _n, _samples, _trunc = _live_s2d_backs_under(_m)
+    if not _n and _trunc:
+        # P2 #17（2026-12-24）：扫描预算耗尽≠没有活回退点 → fail-closed 拦截
+        return (f"🚫 破坏性操作门禁 · 目录级删除回退点扫描未完成（fail-closed）\n\n"
+                f"目标：{_m}\n判据在 8s 预算/4000 条上限内没扫完，不能断言『没有活回退点』。\n"
+                f"处置：缩小到具体子目录/文件，或先人工清理回退点后再删。")
     if not _n:
         return None
 
@@ -396,10 +403,12 @@ def _relocate_unparsed_block(scan_text: str) -> Optional[str]:
                 "    再按上一条重写命令。\n\n"
                 f"原始命令（截断 300 字）：\n{scan_text[:300]}"
             )
-    except Exception:  # noqa: BLE001 —— 见上方注释：内部异常 → 放行
-    # reason: 仅记录日志，不改变后续流程（旁路降级）
-        logger.warning("destructive-gate: unparsed-prefix guard internal error, fail-open", exc_info=True)
-    return None
+    except Exception as exc:  # noqa: BLE001 —— P2 2026-12-24：fail-closed（原放行）
+    # reason: 判据内部异常不能当放行（原 fail-open）
+        logger.error("destructive-gate: unparsed-prefix guard internal error, fail-closed: %s", exc, exc_info=True)
+        return (f"🚫 破坏性操作门禁 · 目录级删除前缀无法解析且判据内部异常（fail-closed）\n\n"
+                f"异常：{type(exc).__name__}: {exc}\n"
+                f"处置：改写成直白 rm -rf <绝对路径> 重试，或报给用户。")
 
 
 def _relocate_named_block(scan_text: str) -> Optional[str]:
@@ -438,7 +447,9 @@ def _relocate_named_block(scan_text: str) -> Optional[str]:
                 "      （只移不删，隔离区带账本可复核）\n"
             )
         return None
-    except Exception:  # noqa: BLE001 —— 见 docstring：内部异常 → 放行
-    # reason: 仅记录日志，不改变后续流程（旁路降级）
-        logger.warning("destructive-gate: relocate-s2d guard internal error, fail-open", exc_info=True)
-        return None
+    except Exception as exc:  # noqa: BLE001 —— P2 2026-12-24：fail-closed（原放行）
+    # reason: 判据内部异常不能当放行（原 fail-open）
+        logger.error("destructive-gate: relocate-s2d guard internal error, fail-closed: %s", exc, exc_info=True)
+        return (f"🚫 破坏性操作门禁 · 回退点搬迁/删除判据内部异常（fail-closed）\n\n"
+                f"异常：{type(exc).__name__}: {exc}\n"
+                f"处置：先修判据或缩小到具体文件；异常状态下不放行。")

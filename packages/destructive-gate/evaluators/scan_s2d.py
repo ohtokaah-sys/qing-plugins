@@ -3,6 +3,7 @@
 2026-12-13 从 scan.py 逐块下沉（纯搬家）：判定顺序、正则、文案、日志、返回结构一字不改。
 """
 import os
+import re
 from datetime import datetime
 from typing import Any
 
@@ -128,7 +129,9 @@ def _write_target_block(tool_name: str, wp: str, scan_text: str):
     # 2026-10-22：区分「真实写入」与「脚本正文静态命中」——
     #   前者是本条命令真要写这个文件；后者只是被调用脚本的正文里出现了该路径
     #   （夹具/测试里的字面量最典型），本次并不会写。文案不区分会把人带偏。
-    _in_cmd = os.path.basename(wp) in scan_text or wp in scan_text
+    _bn = os.path.basename(wp)
+    # P2 #15（2026-12-24）：原来 `basename in scan_text` 是无边界子串（"profile.py" 也命中 "file.py"）。
+    _in_cmd = bool(re.search(r"(?<![\w.-])" + re.escape(_bn) + r"(?![\w.-])", scan_text)) or wp in scan_text
     _loc = None if _in_cmd else _locate_in_script_bodies(scan_text, os.path.basename(wp))
     # DB-2247（2026-11-28）：命令行里没有、脚本正文里也不是写上下文 ⇒ 静态命中，直接放行
     if not _in_cmd and _loc is None:

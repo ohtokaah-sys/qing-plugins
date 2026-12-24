@@ -321,7 +321,8 @@ def _normalize_write_target(tok: str):
     tok = tok.strip("'\"")
     if not tok or tok in _WRITE_SKIP_EXACT or tok.startswith("-"):
         return None
-    if not (tok.startswith("/") or tok.startswith("~") or tok.startswith("./") or tok.startswith("../")):
+    # P2 #13（2026-12-24）：./ 与 ../ 先被 abspath 按网关进程 cwd 展开＝歧义路径，判错对象；一并跳过。
+    if not (tok.startswith("/") or tok.startswith("~")):
         return None  # 相对路径：歧义太大，不判（文档已声明局限）
     try:
         p = os.path.abspath(os.path.expanduser(tok))

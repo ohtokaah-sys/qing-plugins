@@ -13,6 +13,7 @@ L452-453 `_COST_CACHE`；L457-682 `_cost_scripts_dir` / `_cost_lib` / `_cost_led
 import os
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Any
 from .host_imports import load_host_module
@@ -45,7 +46,7 @@ _COST_DEFAULTS = {
 
 
 _COST_CACHE = {"table": (0.0, None), "table_path": "", "ledger": {}, "lib": None, "lib_err": "",
-               "said": set()}
+               "lib_err_ts": 0.0, "ledger_err_ts": 0.0, "said": set()}
 
 
 def _cost_scripts_dir() -> str:
@@ -60,7 +61,9 @@ def _cost_lib(loud: bool = True):
     if _COST_CACHE["lib"] is not None:
         return _COST_CACHE["lib"]
     if _COST_CACHE["lib_err"]:
-        return None
+        if time.time() - _COST_CACHE.get("lib_err_ts", 0.0) < 30.0:
+            return None
+        _COST_CACHE["lib_err"] = ""   # P2 #24：原永久记住失败不可自愈；改 30s TTL 后重试
     try:
         try:
             import gate_lib as _gl  # noqa: WPS433
@@ -71,6 +74,7 @@ def _cost_lib(loud: bool = True):
     except Exception as exc:  # 出声，不静默
     # reason: gate lib 导入失败记入 _COST_CACHE[lib_err] 供上层展示：错误外露，不吞
         _COST_CACHE["lib_err"] = f"{type(exc).__name__}: {exc}"
+        _COST_CACHE["lib_err_ts"] = time.time()
         if loud:
             sys.stderr.write(f"[COST-001] gate_lib 不可用（支出闸停判，非放行）：{_COST_CACHE['lib_err']}\n")
         return None
@@ -81,7 +85,9 @@ def _cost_ledger_mod():
     if _COST_CACHE.get("ledger_mod") is not None:
         return _COST_CACHE["ledger_mod"]
     if _COST_CACHE.get("ledger_err"):
-        return None
+        if time.time() - _COST_CACHE.get("ledger_err_ts", 0.0) < 30.0:
+            return None
+        _COST_CACHE["ledger_err"] = ""   # P2 #24 同理：TTL 后重试
     try:
         try:
             import cost_ledger as _cl  # noqa: WPS433
@@ -89,9 +95,10 @@ def _cost_ledger_mod():
             _cl = load_host_module("cost_ledger")
         _COST_CACHE["ledger_mod"] = _cl
         return _cl
-    except Exception as exc:
-    # reason: 账本接口失败记入 ledger_err 供上层展示：错误外露，不吞
+    except Exception as exc:  # 出声，不静默
+    # reason: cost_ledger 导入失败记入 _COST_CACHE[ledger_err] 供上层展示：错误外露，不吞
         _COST_CACHE["ledger_err"] = f"{type(exc).__name__}: {exc}"
+        _COST_CACHE["ledger_err_ts"] = time.time()
         sys.stderr.write(f"[COST-001] cost_ledger 不可用（价目不可得 ⇒ 按无法估算处理）："
                          f"{_COST_CACHE['ledger_err']}\n")
         return None

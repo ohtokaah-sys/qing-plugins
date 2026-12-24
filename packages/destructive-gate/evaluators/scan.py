@@ -26,7 +26,7 @@ from ..shell.bodies import (
 )
 from ..shell.expand import expand_text, find_delete_targets
 from ..shell.targets import _S2D_WRITE_ENABLED, _is_write_tool, _tool_name_candidates
-from ..state.atq import _restart_intent
+from ..state.atq import _restart_intent, _at_script_bodies
 from ..state.override import _peek_override
 from ..state.backup import _extract_target_path, _has_recent_backup, _is_backup_artifact
 from ..state.dirwide import _dirwide_s2d_block
@@ -71,6 +71,17 @@ def _scan_tool_call(tool_name: str, args: Any) -> tuple[str, str]:
 
     # 2026-10-21：读被调用脚本的正文（命令模式二次匹配用；补 `bash saved.sh` 侧门）
     _body_text = _script_body_text(scan_text)
+    # P2 #11（2026-12-24）：at -f / at < 投递的正文以前只进 GW-002 补扫，DEV/ENC/NET 正文规则不吃 → 漏扫。
+    # 这里把它并入统一 _body_text（只对 terminal；_at_script_bodies 自身有 5 篇/256KiB 上限）。
+    if tool_name == "terminal":
+        try:
+            _at_txt = "\n".join(_at_script_bodies(scan_text))
+        except Exception as exc:  # noqa: BLE001  # reason: 读不到 at 投递正文不能当干净 → fail-closed 拦截（P2 #11）
+            logger.error("destructive-gate: at 投递正文读取异常（fail-closed）: %s", exc, exc_info=True)
+            return "block", (f"🚫 破坏性操作门禁 · at 投递正文读取异常（fail-closed）\n"
+                             f"异常：{type(exc).__name__}: {exc}")
+        if _at_txt:
+            _body_text = (_body_text + "\n" + _at_txt) if _body_text else _at_txt
 
     v4a_files = _extract_v4a_files(args)
     if v4a_files:
@@ -491,7 +502,8 @@ def _net_supplement_block(tool_name: str, scan_text: str):
     # 「第二个非空 token 形如 user@host」，`scp user@外部:/f 白名单:/tmp`（远端作为源）
     # 根本不进正则，也就轮不到 exempt 逻辑。这里用解析结果兜底：
     # 只要解析出「有远程目标不在允许清单」，就按 NET 违规拦，不依赖 regex 是否恰好命中。
-    if tool_name != "terminal":
+    # P2 #14（2026-12-24）：原来只扫 terminal 通道；execute_code 里的 subprocess/远程命令是同一风险面。
+    if tool_name not in ("terminal", "execute_code"):
         return None
     _off = _net_offenders(scan_text)
     if not _off:

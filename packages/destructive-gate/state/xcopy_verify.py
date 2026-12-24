@@ -247,7 +247,12 @@ def _xcopy_verdict_tail(info: dict, buckets: dict, roots: list, bn: str) -> dict
         info['status'] = 'mismatch'
         info['detail'] = '；'.join(items[:3]) + more
         if mism_f or absent:
-            info['detail'] += f'；另有 {len(mism_f)} 个同名条目内容不同、{len(absent)} 个同名条目不存在'
+            extra = []
+            if mism_f:
+                extra.append(f"{len(mism_f)} 个同名条目内容不同")
+            if absent:
+                extra.append(f"{len(absent)} 个未找到（含声明副本不存在/同名条目不存在；明细见上）")
+            info['detail'] += '；另有 ' + '、'.join(extra)
         return info
     if unknown or failures:
         info['status'] = 'unknown'

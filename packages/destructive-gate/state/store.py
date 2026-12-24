@@ -54,10 +54,12 @@ def _atrm_s2d_block(scan_text: str) -> Optional[str]:
                     f"  python3 {s2d_gate_path()} cancel {target}\n"
                 )
         return None
-    except Exception:  # noqa: BLE001 —— 见 docstring：本规则内部异常 → 放行
-    # reason: 仅记录日志，不改变后续流程（旁路降级）
-        logger.warning("destructive-gate: atrm-s2d guard internal error, fail-open", exc_info=True)
-        return None
+    except Exception as exc:  # noqa: BLE001 —— P2 2026-12-24：fail-closed（原放行）
+    # reason: 判据内部异常不能当放行（原 fail-open）
+        logger.error("destructive-gate: atrm-s2d guard internal error, fail-closed: %s", exc, exc_info=True)
+        return (f"🚫 破坏性操作门禁 · atrm 判据内部异常（fail-closed）\n\n"
+                f"异常：{type(exc).__name__}: {exc}\n"
+                f"处置：先修判据；确认要撤 §2D 任务请走 s2d_gate.py cancel <target>。")
 
 
 # ══ C2（2026-11-19 t_4ce230f8）目录级闸门保护面扩容 ══════════════════════════════
@@ -104,7 +106,7 @@ def _is_live_s2d_bak(full: str) -> 'bool':
         return False
 
 
-def _live_s2d_backs_under(root: str, budget_sec: float = 8.0, limit: int = 4000) -> 'tuple[int, list[str]]':
+def _live_s2d_backs_under(root: str, budget_sec: float = 8.0, limit: int = 4000) -> 'tuple[int, list[str], bool]':
     """root（目录或单个文件）下「会被这条命令一起销毁」的活回退点数量 + 样例。
 
     · root 是目录 ⇒ 走 os.walk(followlinks=False)，逐层找 `*.bak.s2d-<ts>`；
@@ -112,24 +114,26 @@ def _live_s2d_backs_under(root: str, budget_sec: float = 8.0, limit: int = 4000)
     · 中央库 `state/s2d_bak/<绝对路径>.bak.s2d-<ts>` ⇒ target = 去掉库前缀与后缀的真路径
       （删中央库本身时，这些备份的真实 target 仍在，同样属于「删了就丢回退能力」）。
     · 有界：8 秒预算 / 4,000 命中上限（钩子整体上限 30s，见 _s2d_prefetch_exempt 的事故记录）。
-      预算耗尽时返回已找到的部分——找到过就拦，一个没找到就放行（fail-open，已在报告里披露）。
+      第三返回值 truncated=True 表示「没扫完」（预算耗尽/命中上限）——P2 #17 2026-12-24 修：
+      原返回 (0, []) 让调用方把「没扫完」当「没有活回退点」放行（fail-open）；现在调用方见到
+      truncated 必须 fail-closed 拦截（除非已找到 _n>0 照样拦）。
     """
     n, samples = 0, []
     if not root:
-        return 0, samples
+        return 0, samples, False
     if os.path.isfile(root):
         if _is_live_s2d_bak(root):
-            return 1, [root]
-        return 0, samples
+            return 1, [root], False
+        return 0, samples, False
     if not os.path.isdir(root):
-        return 0, samples
+        return 0, samples, False
     deadline = time.monotonic() + budget_sec
     seen = 0
     for dirpath, _dirnames, filenames in os.walk(root, followlinks=False):
         for fn in filenames:
             seen += 1
             if seen % 2000 == 0 and time.monotonic() > deadline:
-                return n, samples
+                return n, samples, True
             if ".bak.s2d-" not in fn:
                 continue
             full = os.path.join(dirpath, fn)
@@ -139,8 +143,8 @@ def _live_s2d_backs_under(root: str, budget_sec: float = 8.0, limit: int = 4000)
             if len(samples) < 3:
                 samples.append(full)
             if n >= limit:
-                return n, samples
-    return n, samples
+                return n, samples, True
+    return n, samples, False
 
 
 def _glob_children(pat: str) -> 'list[str]':

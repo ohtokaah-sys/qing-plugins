@@ -188,7 +188,7 @@
   "id": "W17_rm_and_write",
   "out": [
    "block",
-   "⏸ 破坏性操作已阻断 · 重启 hermes 网关（restart-flag 写入 · 意图检测）\n\n当前上下文无人可答，宿主审批旁路也未开启 ⇒ 不执行。\n要脱手执行，请由用户在宿主侧显式开启旁路（/yolo 或 approvals.mode: off，或 hermes -z 无人值守轮次）后重试。\n命令预览：rm -f <HOME>/.hermes/state/restart-flag && echo x > <HOME>/.hermes/state/restart-flag"
+   "⏸ 破坏性操作已阻断 · 重启 hermes 网关（restart-flag 写入 · 写目标解析）\n\n当前上下文无人可答，宿主审批旁路也未开启 ⇒ 不执行。\n要脱手执行，请由用户在宿主侧显式开启旁路（/yolo 或 approvals.mode: off，或 hermes -z 无人值守轮次）后重试。\n命令预览：rm -f <HOME>/.hermes/state/restart-flag && echo x > <HOME>/.hermes/state/restart-flag"
   ]
  },
  {
