@@ -36,6 +36,19 @@ from ..state.xcopy_verify import _xcopy_backup_verdict
 from .messages import _batch_is_readonly, _build_block_message
 from .scan_s2d import _scan_backup_guards, _scan_v4a_branch, _scan_write_targets
 
+def _merge_at_bodies(body_text: str, scan_text: str):
+    """P2 #11：把 at -f / at < 投递正文并入正文扫描；返回 (merged_text, block_msg_or_None)。"""
+    try:
+        at_txt = "\n".join(_at_script_bodies(scan_text))
+    except Exception as exc:  # noqa: BLE001  # reason: 读不到 at 投递正文不能当干净 → fail-closed 拦截
+        logger.error("destructive-gate: at 投递正文读取异常（fail-closed）: %s", exc, exc_info=True)
+        return body_text, (f"🚫 破坏性操作门禁 · at 投递正文读取异常（fail-closed）\n"
+                           f"异常：{type(exc).__name__}: {exc}")
+    if not at_txt:
+        return body_text, None
+    return ((body_text + "\n" + at_txt) if body_text else at_txt), None
+
+
 def _scan_tool_call(tool_name: str, args: Any) -> tuple[str, str]:
     """返回 (action, message)。action ∈ {'block', 'pass'}。
 
@@ -74,14 +87,9 @@ def _scan_tool_call(tool_name: str, args: Any) -> tuple[str, str]:
     # P2 #11（2026-12-24）：at -f / at < 投递的正文以前只进 GW-002 补扫，DEV/ENC/NET 正文规则不吃 → 漏扫。
     # 这里把它并入统一 _body_text（只对 terminal；_at_script_bodies 自身有 5 篇/256KiB 上限）。
     if tool_name == "terminal":
-        try:
-            _at_txt = "\n".join(_at_script_bodies(scan_text))
-        except Exception as exc:  # noqa: BLE001  # reason: 读不到 at 投递正文不能当干净 → fail-closed 拦截（P2 #11）
-            logger.error("destructive-gate: at 投递正文读取异常（fail-closed）: %s", exc, exc_info=True)
-            return "block", (f"🚫 破坏性操作门禁 · at 投递正文读取异常（fail-closed）\n"
-                             f"异常：{type(exc).__name__}: {exc}")
-        if _at_txt:
-            _body_text = (_body_text + "\n" + _at_txt) if _body_text else _at_txt
+        _body_text, _at_block = _merge_at_bodies(_body_text, scan_text)
+        if _at_block:
+            return "block", _at_block
 
     v4a_files = _extract_v4a_files(args)
     if v4a_files:
