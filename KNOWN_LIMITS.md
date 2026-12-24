@@ -328,4 +328,4 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - KL-10 / KL-14：**关闭（写明边界）**。原条目边界口径本轮复核仍成立：语义判定段为人工/宿主语义，不做机械断言；不纳入自动门禁判据，避免把不可判定项伪装成红绿。
 
 ### 2026-12-24 第二轮补修
-- KL-08：**已关闭（夹具过期，非产品缺陷）**。根因：transcribe.py 2026-12-10 把主模型 Qwen3.6-27B 换成 Qwen3.8-27B，夹具仍按旧模型名查 geo_infer（3.8 行已写入但查不到）；改 QWEN 常量 3.6→3.8 后复跑 fixture_transcribe_retry.py **全绿 RC=0**。
+- KL-08：**已关闭（夹具过期，非产品缺陷）**。根因：私有 transcribe 脚本 2026-12-10 把主视觉模型从旧代名换成新一代（3.8），夹具仍按旧模型名查 geo_infer（新行已写入但查不到）；改夹具模型常量对齐后复跑 fixture_transcribe_retry.py **全绿 RC=0**。（公开仓不写模型供应商名，按 repo_clean 脱敏口径）
