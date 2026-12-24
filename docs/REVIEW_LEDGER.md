@@ -113,6 +113,6 @@ python3 tools/check_ledger.py    # 或 make ledger
 本轮同仓已修并过 make ci 22/22：①claim 夹具正例接受软确认 escalate（#173487 语义，原断言过时）；②quality 基线对齐（DEBT now=7=baseline=7，摘掉 4 条已还清）；③IND-001 确认码绑定校验 _peek_override（commit 4fa4ece）。
 
 ### 2026-12-24 第三轮：pending 2 条定位确认（已修，非另案）
-- #9 `2d4095d75a48`「无条件 PASS 计入通过数」：定位 /home/ohtok/.hermes/scripts/post_restart_verify.sh。该脚本 2026-12-14 已修：row() 增 SKIP 分支（L15-20，SKIP 不计 PASS 不计 FAIL），L77 row SKIP 活体写入，合计行 L117 为 PASS $ok / FAIL $bad / SKIP $skip 动态计数，无 5/6 写死标题 → 已修。
+- #9 `2d4095d75a48`「无条件 PASS 计入通过数」：定位 ~/.hermes/scripts/post_restart_verify.sh。该脚本 2026-12-14 已修：row() 增 SKIP 分支（L15-20，SKIP 不计 PASS 不计 FAIL），L77 row SKIP 活体写入，合计行 L117 为 PASS $ok / FAIL $bad / SKIP $skip 动态计数，无 5/6 写死标题 → 已修。
 - #10 `3dd02456dd4b`「重建失败只打 stdout」：同脚本 L81-89 已改为捕获 rc+输出，rc=0 记 PASS 行、非 0 记 FAIL 行（进报告、计 bad、影响 exit 1），stderr 并入 RB_OUT → 已修。
 - 复核：bash -n post_restart_verify.sh OK；文件 mtime 2026-12-23（含 12-14/12-16/12-23 修复注释）。两条由 pending 转 fixed：pending=0 failopen=0 fixed=22。
