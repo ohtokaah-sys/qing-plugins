@@ -1,7 +1,7 @@
 {
   "_note": "旧代码豁免账本：只许降不许升；新增文件不得入账",
   "debt_totals": {
-    "violations": 12
+    "violations": 7
   },
   "files": {
     "packages/claim-verify-gate/__init__.py": {
@@ -16,41 +16,17 @@
       "func_max": 33,
       "wide_except": 3
     },
-    "packages/destructive-gate/__init__.py": {
-      "debt": "P1-REFACTOR",
-      "file_lines": 403,
-      "func_max": 0,
-      "wide_except": 0
-    },
     "packages/destructive-gate/evaluators/push_guard.py": {
       "debt": "P1-REFACTOR",
       "file_lines": 329,
       "func_max": 50,
       "wide_except": 1
     },
-    "packages/destructive-gate/state/backup.py": {
-      "debt": "P1-REFACTOR",
-      "file_lines": 207,
-      "func_max": 57,
-      "wide_except": 0
-    },
     "packages/destructive-gate/state/dirwide.py": {
       "debt": "P1-REFACTOR",
       "file_lines": 444,
       "func_max": 49,
       "wide_except": 3
-    },
-    "packages/destructive-gate/state/s2d.py": {
-      "debt": "P1-REFACTOR",
-      "file_lines": 325,
-      "func_max": 66,
-      "wide_except": 2
-    },
-    "packages/l0-safety-guard/__init__.py": {
-      "debt": "P1-REFACTOR",
-      "file_lines": 306,
-      "func_max": 10,
-      "wide_except": 1
     },
     "packages/memory_summary_hook/__init__.py": {
       "debt": "P1-REFACTOR",

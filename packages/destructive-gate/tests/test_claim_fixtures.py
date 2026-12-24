@@ -50,71 +50,85 @@ def _pattern_regexes():
     return out
 
 
-def main():
-    # 2026-12-24 修（小D 复跑 59/7）：夹具必须与运行环境无关——
-    #  ① tmp 放在包 tests/ 下，不落 /tmp（/tmp 会撞「产出区重定向」判据）
-    #  ② 在 HERMES_HOME/scripts/ 放一个假 §2D 助手并显式 HERMES_DG_S2D_GATE 指过去，
-    #     否则「HERMES_DG_S2D=on + 助手缺失」的 fail-closed 会把 FILE-* 负例也拦成 block
+def _prepare_env() -> str:
+    """夹具与运行环境隔离：tmp 落包内 tests/、放 §2D 助手占位并开 host 规则。"""
     tmp = tempfile.mkdtemp(prefix="claimfix-", dir=HERE)
     os.environ["HERMES_HOME"] = tmp
-    _helper_dir = os.path.join(tmp, "scripts")
-    os.makedirs(_helper_dir, exist_ok=True)
-    _helper = os.path.join(_helper_dir, "s2d_gate.py")
-    with open(_helper, "w", encoding="utf-8") as f:
+    helper_dir = os.path.join(tmp, "scripts")
+    os.makedirs(helper_dir, exist_ok=True)
+    helper = os.path.join(helper_dir, "s2d_gate.py")
+    with open(helper, "w", encoding="utf-8") as f:
         f.write("# 夹具用 §2D 助手占位（只证明助手存在；判据走包内 ledger）\n")
     os.environ["HERMES_DG_HOST_RULES"] = "1"   # NAS-001/002 host_only 规则夹具显式开启
     os.environ["HERMES_DG_S2D"] = "on"
-    os.environ["HERMES_DG_S2D_GATE"] = _helper
+    os.environ["HERMES_DG_S2D_GATE"] = helper
     os.environ.pop("HERMES_DG_NATIVE_APPROVAL", None)
-    fixtures = json.load(open(FIX, encoding="utf-8"))
-    want = set(RULE_ID.findall(open(os.path.join(PKG_DIR, "README.md"), encoding="utf-8").read()))
-    have = set(fixtures)
-    regs = _pattern_regexes()
-    m = _load()
+    return tmp
 
-    checks = []
-    checks.append(("README 声明 ⊆ 夹具", want <= have, "missing=%s" % sorted(want - have)))
-    checks.append(("夹具 ⊆ patterns.yaml", have <= set(regs), "extra=%s" % sorted(have - set(regs))))
-    checks.append(("双向一致 README==夹具==patterns", want == have == set(regs),
-                   "readme-have=%s have-readme=%s patterns-have=%s have-patterns=%s" % (
-                       sorted(want - have), sorted(have - want),
-                       sorted(set(regs) - have), sorted(have - set(regs)))))
 
-    for rid in sorted(have & set(regs)):
+def _seed_path(item, args):
+    if item.get("setup") == "touch_path":
+        p = args.get("path")
+        if p:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            if not os.path.exists(p):
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write("seed\n")
+
+
+def _judge_case(m, rx, rid, side, item, tmp):
+    args = json.loads(json.dumps(item["args"]).replace("{TMP}", tmp))
+    _seed_path(item, args)
+    text = args.get("command") or args.get("path") or args.get("code") or ""
+    matched = bool(rx.search(text))
+    try:
+        verdict = m._scan_tool_call(item["tool"], args)
+        dec = verdict[0] if isinstance(verdict, (list, tuple)) and verdict else str(verdict)
+    except Exception as e:  # noqa: BLE001  # reason: 用例异常记红继续跑，不许整份静默绿
+        dec = "EXC:%r" % (e,)
+    if side == "positive":
+        # 软确认规则（block:false）在有人可答的宿主里升级原生审批（escalate）也算拦住，
+        # 只要不是 pass。#173487 第 2 条起确认码不再由模型自答，block/escalate 均为未授权。
+        ok = matched and (dec == "block" or dec == "escalate")
+    else:
+        # FILE-004 regex 是 catch-all（.+），负例放行靠 §2D 豁免判据，不靠正则不命中
+        ok = dec == "pass" and (not matched or rid == "FILE-004")
+    return ("%s %s match=%s dec=%s" % (rid, side, matched, dec), ok, "")
+
+
+def _run_fixtures(m, fixtures, regs, tmp, checks):
+    for rid in sorted(set(fixtures) & set(regs)):
         ent = fixtures[rid]
         rx = re.compile(regs[rid])
-        for side, want_dec in (("positive", "block"), ("negative", "pass")):
-            item = ent[side]
-            args = json.loads(json.dumps(item["args"]).replace("{TMP}", tmp))
-            if item.get("setup") == "touch_path":
-                p = args.get("path")
-                if p:
-                    os.makedirs(os.path.dirname(p), exist_ok=True)
-                    if not os.path.exists(p):
-                        with open(p, "w", encoding="utf-8") as f:
-                            f.write("seed\n")
-            text = args.get("command") or args.get("path") or args.get("code") or ""
-            matched = bool(rx.search(text))
-            try:
-                verdict = m._scan_tool_call(item["tool"], args)
-                dec = verdict[0] if isinstance(verdict, (list, tuple)) and verdict else str(verdict)
-            except Exception as e:  # noqa: BLE001  # reason: 用例调用异常必须记红继续跑其余用例（不许整份静默绿）
-                dec = "EXC:%r" % (e,)
-            if side == "positive":
-                ok = matched and dec == want_dec
-            else:
-                # FILE-004 regex 是 catch-all（.+"），负例是否放行由 §2D 豁免判据决定，不靠正则不命中
-                ok = dec == want_dec and (not matched or rid == "FILE-004")
-            checks.append(("%s %s match=%s dec=%s" % (rid, side, matched, dec), ok, ""))
+        for side in ("positive", "negative"):
+            checks.append(_judge_case(m, rx, rid, side, ent[side], tmp))
 
+
+def main():
+    tmp = _prepare_env()
+    try:
+        fixtures = json.load(open(FIX, encoding="utf-8"))
+        want = set(RULE_ID.findall(open(os.path.join(PKG_DIR, "README.md"), encoding="utf-8").read()))
+        have = set(fixtures)
+        regs = _pattern_regexes()
+        m = _load()
+        checks = [
+            ("README 声明 ⊆ 夹具", want <= have, "missing=%s" % sorted(want - have)),
+            ("夹具 ⊆ patterns.yaml", have <= set(regs), "extra=%s" % sorted(have - set(regs))),
+            ("双向一致 README==夹具==patterns", want == have == set(regs),
+             "r/h=%s h/r=%s p/h=%s h/p=%s" % (sorted(want - have), sorted(have - want),
+                                               sorted(set(regs) - have), sorted(have - set(regs)))),
+        ]
+        _run_fixtures(m, fixtures, regs, tmp, checks)
+    finally:
+        import shutil
+        shutil.rmtree(tmp, ignore_errors=True)
     bad = [l for l, ok, _ in checks if not ok]
     for l, ok, note in checks:
         if not ok:
             print("FAIL " + l + (" " + note if note else ""))
     print("SUMMARY claim_fixtures pass=%d fail=%d rules=%d readme_claims=%d" % (
         len(checks) - len(bad), len(bad), len(have), len(want)))
-    import shutil
-    shutil.rmtree(tmp, ignore_errors=True)
     return 1 if bad else 0
 
 

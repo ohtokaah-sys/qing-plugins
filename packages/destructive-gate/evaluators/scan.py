@@ -27,6 +27,7 @@ from ..shell.bodies import (
 from ..shell.expand import expand_text, find_delete_targets
 from ..shell.targets import _S2D_WRITE_ENABLED, _is_write_tool, _tool_name_candidates
 from ..state.atq import _restart_intent
+from ..state.override import _peek_override
 from ..state.backup import _extract_target_path, _has_recent_backup, _is_backup_artifact
 from ..state.dirwide import _dirwide_s2d_block
 from ..state.handoff import _soft_confirm_gate
@@ -475,7 +476,8 @@ def _shell_expand_stage(tool_name: str, scan_text: str, args: Any, confirm_match
     if tool_name not in _SHELL_TOOLS:
         return scan_text, args, None
     xp = expand_text(scan_text)
-    if xp.unresolved and not confirm_match:
+    _confirmed = bool(confirm_match) and _peek_override(confirm_match.group(1), scan_text)
+    if xp.unresolved and not _confirmed:
         return scan_text, args, _indirect_unresolved_block(xp.unresolved)
     if not xp.rewritten:
         return scan_text, args, None

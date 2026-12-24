@@ -126,68 +126,59 @@ def _host_rules_enabled() -> bool:
     return os.environ.get("HERMES_DG_HOST_RULES", "").strip().lower() in ("1", "true", "yes", "on")
 
 
+def _read_patterns_source(source, host_on: bool) -> tuple[list[dict[str, Any]], str]:
+    """读一个 patterns 源并构造规则表；返回 (规则表, 实际来源)。"""
+    if yaml is None:  # 零依赖环境：随仓 JSON 镜像（与 patterns.yaml 同源，由 CI 校验一致）
+        data = json.loads(LOCAL_PATTERNS.with_suffix('.json').read_text(encoding='utf-8'))
+        source = str(LOCAL_PATTERNS.with_suffix('.json'))
+    else:
+        with open(source, encoding='utf-8') as f:
+            data = yaml.safe_load(f)
+    patterns = []
+    for p in (data or {}).get('patterns', []):
+        if p.get('host_only') and not host_on:
+            continue
+        patterns.append({
+            'id': p['id'],
+            'desc': p['desc'],
+            'tools': p['tools'],
+            'regex': p['regex'],
+            'extract_path': p.get('extract_path'),
+            'block': p.get('block', True),
+            'guide': p.get('guide', '联系用户确认操作后再执行。'),
+            'compiled': re.compile(p['regex'], re.IGNORECASE | re.DOTALL),
+        })
+    return patterns, str(source)
+
+
 def _load_patterns() -> list[dict[str, Any]]:
     """优先读 root 域 patterns.yaml，缺失 fallback 本地（fail-safe，不 fail-closed）。"""
-    _host_on = _host_rules_enabled()
+    host_on = _host_rules_enabled()
     source = ROOT_PATTERNS if ROOT_PATTERNS.exists() else LOCAL_PATTERNS
     if not source.exists():
         logger.critical("destructive-gate: 没有 patterns 文件（root=%s local=%s），按 fail-closed 处理",
                         ROOT_PATTERNS, LOCAL_PATTERNS)
         return _unavailable_rules()
     try:
-        if yaml is None:  # 零依赖环境：随仓 JSON 镜像（与 patterns.yaml 同源，由 CI 校验一致）
-            data = json.loads(LOCAL_PATTERNS.with_suffix('.json').read_text(encoding='utf-8'))
-            source = str(LOCAL_PATTERNS.with_suffix('.json'))
-        else:
-            with open(source, encoding='utf-8') as f:
-                data = yaml.safe_load(f)
-        raw = data.get('patterns', [])
-        patterns = []
-        for p in raw:
-            if p.get('host_only') and not _host_on:
-                continue
-            patterns.append({
-                'id': p['id'],
-                'desc': p['desc'],
-                'tools': p['tools'],
-                'regex': p['regex'],
-                'extract_path': p.get('extract_path'),
-                'block': p.get('block', True),
-                'guide': p.get('guide', '联系用户确认操作后再执行。'),
-                'compiled': re.compile(p['regex'], re.IGNORECASE | re.DOTALL),
-            })
+        patterns, used = _read_patterns_source(source, host_on)
         logger.info("destructive-gate v3: loaded %d patterns from %s (FS check %s)",
-                    len(patterns), source, "OFF" if _FS_CHECK_OFF else "ON")
+                    len(patterns), used, "OFF" if _FS_CHECK_OFF else "ON")
         return patterns
     except Exception as e:
-    # reason: 主源（/etc 或仓内）加载失败时先记 error 并尝试另一源；两源都失败时走下面的 fail-closed 兜底规则，不放行
+        # reason: 主源加载失败先记 error 并尝试另一源；两源都失败走下方 fail-closed 兜底规则
         logger.error("destructive-gate: failed to load patterns from %s: %s", source, e)
-        # fallback 到另一个源
-        alt = LOCAL_PATTERNS if source == ROOT_PATTERNS else ROOT_PATTERNS
-        if alt.exists() and alt != source:
-            try:
-                with open(alt, encoding='utf-8') as f:
-                    data = yaml.safe_load(f)
-                patterns = []
-                for p in data.get('patterns', []):
-                    if p.get('host_only') and not _host_on:
-                        continue
-                    patterns.append({
-                        'id': p['id'], 'desc': p['desc'], 'tools': p['tools'],
-                        'regex': p['regex'], 'extract_path': p.get('extract_path'),
-                        'block': p.get('block', True), 'guide': p.get('guide', ''),
-                        'compiled': re.compile(p['regex'], re.IGNORECASE | re.DOTALL),
-                    })
-                logger.warning("destructive-gate: fallback to %s (%d patterns)", alt, len(patterns))
-                return patterns
-            except Exception as e2:
-            # reason: 兜底源也失败：不再 return []（那等于全部放行），改为返回 LIB-UNAVAILABLE 规则，只对写入/执行类工具 block
-                logger.error("destructive-gate: fallback also failed: %s", e2)
-        # reason: 两个来源都读不到＝判据库不可用。原来这里 return [] 会让「没有任何规则」
-        # 等同于「什么都不拦」＝真 fail-open（评审 Q2 挖出的最危险一处）。
-        # 现在改为返回一条兜底规则：只针对写入/执行类工具，一律 block，直到判据库修好。
-        logger.critical("destructive-gate: 判据库不可用（两源皆失败），按 fail-closed 拒绝写入/执行类工具")
-        return _unavailable_rules()
+    alt = LOCAL_PATTERNS if source == ROOT_PATTERNS else ROOT_PATTERNS
+    if alt.exists() and alt != source:
+        try:
+            patterns, _ = _read_patterns_source(alt, host_on)
+            logger.warning("destructive-gate: fallback to %s (%d patterns)", alt, len(patterns))
+            return patterns
+        except Exception as e2:
+            # reason: 兜底源也失败：不再 return []（那等于全部放行），改为返回兜底规则
+            logger.error("destructive-gate: fallback also failed: %s", e2)
+    # 两源都失败＝判据库不可用 ⇒ fail-closed：只针对写入/执行类工具一律 block。
+    logger.critical("destructive-gate: 判据库不可用（两源皆失败），按 fail-closed 拒绝写入/执行类工具")
+    return _unavailable_rules()
 
 
 def _is_enabled() -> tuple[bool, str]:
