@@ -234,7 +234,7 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 
 - **复跑命令**：`grep -n "N5\|N5b" legacy/destructive-gate/legacy_xcopy_backup_20261122.py && HOME=$(mktemp -d) python3 legacy/destructive-gate/legacy_xcopy_backup_20261122.py; echo "RC=$?"`（隔离 HOME 下应全绿；若见 N5/N5b 被 block 说明该限制复现）
 
-## KL-12 quality 棘轮按单指标比较，正向重构会误红（未改判据）
+## KL-12 quality 棘轮按单指标比较，正向重构会误红（2026-12-24 关闭·窄修，杨旸 22:52 授权）
 
 - **现象**：`tools/quality_checks.py` 的红线是逐指标比的——`:220-227` 里 `file_lines` 或 `func_max` 任一大于基线就记 `WORSE`。拆分长函数会让 `func_max` 下降、`file_lines` 上升，整体变好的改动照样判红；合并小函数则反向误红。
 - **风险**：把「拆函数 / 合并函数」这类正确重构挡在门外，诱发「为了过闸不改」的反向激励。
@@ -242,6 +242,50 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 - **处置**：本轮不改判据（红绿语义＝须先问）。遇到这类误红，在 PR 里贴 `make quality` 原文与两个指标的前后值，按 KNOWN_LIMITS 记账（基线 `tools/quality_baseline.json` 只在人工确认后由 `python3 tools/quality_checks.py --write-baseline tools/quality_baseline.json` 重生成，不手改）；判据改成复合债分属独立提案，须配夹具验收。
 复跑（2026-12-14 增补，①档）：`make quality; echo "RC=$?"` ⇒ 末两行实测 `SUMMARY files=88 grandfathered=10 hard_fail=0` 与
   `THRESHOLD-OK v1.0.0 …`、`RC=0`。本条至今未改口径；谁改动 `tools/quality_checks.py` 的指标定义，必须同时贴改动前后两次完整输出，不得只报结论。
+
+### KL-12 关闭记录（2026-12-24，窄修口径）
+- **新口径**：tools/quality_checks.py 的 _compare_file——当 func_max 下降 且 wide_except 不上升 且 全仓 debt_totals 不上升 ⇒ file_lines 上升不算 WORSE，记 WARN(lenient)；其余原样红（只 file_lines 升无其他改善仍红；func_max 或 wide_except 任一涨仍红；debt_totals 升仍红且不豁免）。
+- **4 个双向夹具**：tools/selftest_quality_checks.py ① 拆函数（func_max 95→86、file_lines 升、debt 不升）→ 绿+WARN(lenient)；② 只 file_lines 升 → 红 WORSE file_lines；③ 全仓 debt_totals 升 → 红 debt-increased；④ func_max 升 → 红 WORSE func_max。实测：
+```
+PASS [kl12-split-func-down-file-up-ok] rc=0 expect=0 | WARN(lenient) packages/demo-pkg/c.py: file_lines=105>100 但 func_max=86<95 且 wide_except 未升、debt_totals 未升 → 允许（KL-12 窄修） ; SUMMARY files=5 grandfathered=1 hard_fail=0
+PASS [kl12-only-file-lines-up-red] rc=1 expect=1 | FAIL packages/demo-pkg/c.py: WORSE file_lines=105>100 ; SUMMARY files=5 grandfathered=1 hard_fail=1
+PASS [kl12-debt-totals-up-red] rc=1 expect=1 | FAIL packages/demo-pkg/c.py: WORSE file_lines=105>100 ; FAIL debt-increased: 1 > 0（全仓债总量只降不升） ; SUMMARY files=5 grandfathered=1 hard_fail=2
+PASS [kl12-func-max-up-red] rc=1 expect=1 | FAIL packages/demo-pkg/c.py: WORSE func_max=86>80 ; SUMMARY files=5 grandfathered=1 hard_fail=1
+SELFTEST pass=12 fail=0
+```
+- **改动前 make quality 完整输出**：
+```
+python3 tools/quality_checks.py --root . --baseline tools/quality_baseline.json --thresholds tools/quality_thresholds.json --assert-debt
+THRESHOLDS {'max_file_lines': 600, 'max_func_lines': 80, 'max_nesting': 4, 'max_ccn': 15, 'min_pkg_modules': 3}
+WARN(grandfathered) packages/claim-verify-gate/__init__.py | 1 处 {'file_lines': 60, 'func_max': 19, 'wide_except': 1}
+WARN(grandfathered) packages/memory_summary_hook/__init__.py | 2 处 {'file_lines': 398, 'func_max': 40, 'wide_except': 7}
+WARN(grandfathered) packages/destructive-gate/state/dirwide.py | 1 处 {'file_lines': 432, 'func_max': 49, 'wide_except': 3}
+WARN(grandfathered) packages/destructive-gate/evaluators/push_guard.py | 1 处 {'file_lines': 329, 'func_max': 50, 'wide_except': 1}
+WARN(grandfathered) packages/system_prompt_stability/__init__.py | 1 处 {'file_lines': 68, 'func_max': 22, 'wide_except': 1}
+WARN(grandfathered) packages/cron-create-gate/__init__.py | 1 处 {'file_lines': 180, 'func_max': 33, 'wide_except': 3}
+INFO debt-reduced packages/destructive-gate/state/dirwide.py: now {'file_lines': 432, 'func_max': 49, 'wide_except': 3} vs baseline {'debt': 'P1-REFACTOR', 'file_lines': 444, 'func_max': 49, 'wide_except': 3}
+DEBT now=7 baseline=7
+SUMMARY files=99 grandfathered=6 hard_fail=0
+python3 tools/threshold_audit.py --file tools/quality_thresholds.json --root .
+THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_nesting': 4, 'max_ccn': 15, 'min_pkg_modules': 3} history=1 条
+```
+- **改动后 make quality 完整输出**：
+```
+python3 tools/quality_checks.py --root . --baseline tools/quality_baseline.json --thresholds tools/quality_thresholds.json --assert-debt
+THRESHOLDS {'max_file_lines': 600, 'max_func_lines': 80, 'max_nesting': 4, 'max_ccn': 15, 'min_pkg_modules': 3}
+WARN(grandfathered) packages/claim-verify-gate/__init__.py | 1 处 {'file_lines': 60, 'func_max': 19, 'wide_except': 1}
+WARN(grandfathered) packages/memory_summary_hook/__init__.py | 2 处 {'file_lines': 398, 'func_max': 40, 'wide_except': 7}
+WARN(grandfathered) packages/destructive-gate/state/dirwide.py | 1 处 {'file_lines': 432, 'func_max': 49, 'wide_except': 3}
+WARN(grandfathered) packages/destructive-gate/evaluators/push_guard.py | 1 处 {'file_lines': 329, 'func_max': 50, 'wide_except': 1}
+WARN(grandfathered) packages/system_prompt_stability/__init__.py | 1 处 {'file_lines': 68, 'func_max': 22, 'wide_except': 1}
+WARN(grandfathered) packages/cron-create-gate/__init__.py | 1 处 {'file_lines': 180, 'func_max': 33, 'wide_except': 3}
+INFO debt-reduced packages/destructive-gate/state/dirwide.py: now {'file_lines': 432, 'func_max': 49, 'wide_except': 3} vs baseline {'debt': 'P1-REFACTOR', 'file_lines': 444, 'func_max': 49, 'wide_except': 3}
+DEBT now=7 baseline=7
+SUMMARY files=99 grandfathered=6 hard_fail=0
+python3 tools/threshold_audit.py --file tools/quality_thresholds.json --root .
+THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_nesting': 4, 'max_ccn': 15, 'min_pkg_modules': 3} history=1 条
+```
+- **复核**：make ci 22/22 rc=0；git status 干净。
 
 ## KL-13 缺 PyYAML 时 NAS 闸门静默回落兜底规则（2026-12-13 定位）
 

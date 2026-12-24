@@ -34,13 +34,13 @@ def build(root, files, with_tests=True):
         open(os.path.join(pkg, "tests", "test_smoke.py"), "w").write("assert True\n")
 
 
-def run(gate, root, *extra):
-    r = subprocess.run([sys.executable, gate, "--root", root, "--quiet", *extra],
-                       capture_output=True, text=True)
+def run(gate, root, *extra, quiet=True):
+    cmd = [sys.executable, gate, "--root", root] + (["--quiet"] if quiet else []) + list(extra)
+    r = subprocess.run(cmd, capture_output=True, text=True)
     return r.returncode, (r.stdout or "") + (r.stderr or "")
 
 
-def case(gate, name, files, expect_rc, extra=(), baseline=None, with_tests=True):
+def case(gate, name, files, expect_rc, extra=(), baseline=None, with_tests=True, expect_sub=None):
     tmp = tempfile.mkdtemp(prefix="qc_")
     try:
         build(tmp, files, with_tests)
@@ -49,14 +49,23 @@ def case(gate, name, files, expect_rc, extra=(), baseline=None, with_tests=True)
             bp = os.path.join(tmp, "baseline.json")
             json.dump(baseline, open(bp, "w"))
             args += ["--baseline", bp]
-        rc, out = run(gate, tmp, *args)
-        ok = rc == expect_rc
-        hit = [l for l in out.splitlines() if l.startswith(("FAIL", "SUMMARY"))]
+        rc, out = run(gate, tmp, *args, quiet=(expect_sub is None))
+        ok = rc == expect_rc and (expect_sub is None or expect_sub in out)
+        hit = [l for l in out.splitlines() if l.startswith(("FAIL", "SUMMARY", "WARN(lenient)"))]
         print(f"{'PASS' if ok else 'FAIL'} [{name}] rc={rc} expect={expect_rc} | "
-              f"{' ; '.join(hit)[:220]}")
+              f"{' ; '.join(hit)[:260]}")
         return ok
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def split_body(stmts=84, extra_funcs=4):
+    """KL-12 夹具用：一个 86 行大函数（func_max=86>80 仍违规）+ 若干小函数撑 file_lines。"""
+    s = '"""split."""\n\n\ndef big():\n' + "".join(
+        f"    x{i} = {i}\n" for i in range(stmts)) + "    return x0\n"
+    for j in range(extra_funcs):
+        s += f"\n\ndef f{j}():\n    return {j}\n"
+    return s
 
 
 def main():
@@ -92,6 +101,28 @@ def main():
         # 8 无夹具且未登记 → 红
         case(g, "fixture-missing-unlisted",
              {"a.py": GOOD_MOD, "b.py": GOOD_MOD, "c.py": GOOD_MOD}, 1, with_tests=False),
+    ]
+    # KL-12 窄修 4 个双向夹具（杨旸 2026-12-24 22:52 授权）
+    split = split_body(84, 4)
+    _L = len(split.splitlines())  # 当前 file_lines；func_max=86（>80 仍违规）
+    _fm = 86
+    _base = lambda fl, fm, debt: {
+        "files": {"packages/demo-pkg/c.py": {"file_lines": fl, "func_max": fm, "wide_except": 0}},
+        "fixtures_exempt": {}, "debt_totals": {"violations": debt}}
+    files_split = {"a.py": GOOD_MOD, "b.py": GOOD_MOD, "c.py": split}
+    results += [
+        # ① 阴性绿：func_max 下降(95→86) + file_lines 小升 + wide_except 不升 + 全仓 debt 不升 → 绿 + WARN(lenient)
+        case(g, "kl12-split-func-down-file-up-ok", files_split, 0,
+             baseline=_base(_L - 5, 95, 1), expect_sub="WARN(lenient)"),
+        # ② 阳性红：只有 file_lines↑（func_max 不变）→ 红 WORSE file_lines
+        case(g, "kl12-only-file-lines-up-red", files_split, 1,
+             baseline=_base(_L - 5, _fm, 1), expect_sub="WORSE file_lines="),
+        # ③ 阳性红：全仓 debt_totals 上升（0→1）→ 红 debt-increased（且 file_lines 升不再豁免）
+        case(g, "kl12-debt-totals-up-red", files_split, 1,
+             baseline=_base(_L - 5, 95, 0), expect_sub="debt-increased"),
+        # ④ 阳性红：func_max 上升（80→86）→ 红 WORSE func_max
+        case(g, "kl12-func-max-up-red", files_split, 1,
+             baseline=_base(_L, 80, 1), expect_sub="WORSE func_max="),
     ]
     bad = [i for i, ok in enumerate(results) if not ok]
     print(f"SELFTEST pass={len(results) - len(bad)} fail={len(bad)}")
