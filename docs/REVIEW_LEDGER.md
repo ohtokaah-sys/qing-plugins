@@ -7,7 +7,7 @@
 >
 > ```bash
 > grep -cE '^\| *[0-9]+ *\|' docs/REVIEW_LEDGER.md          # 期望 52
-> grep -E '^\| *[0-9]+ *\|' docs/REVIEW_LEDGER.md | awk -F'|' '{gsub(/ /,"",$4); print $4}' | sort | uniq -c   # 期望 已修20/另案待修2/误判21/设计如此9/failopen0
+> grep -E '^\| *[0-9]+ *\|' docs/REVIEW_LEDGER.md | awk -F'|' '{gsub(/ /,"",$4); print $4}' | sort | uniq -c   # 期望 已修22/另案待修0/误判21/设计如此9/failopen0
 > grep -cE '/hom[e]/|主机[名]|tok[e]n|k[e]y' docs/REVIEW_LEDGER.md  # 期望 0（exit 1；模式拆字符类以免扫到本行自身）
 > ```
 
@@ -18,10 +18,10 @@
 | 总条数 | **52** |
 | 判定＝误判 | 21 |
 | 判定＝设计如此 | 9 |
-| 判定＝另案待修 | 2 |
-| 判定＝已修 | 20 |
+| 判定＝另案待修 | 0 |
+| 判定＝已修 | 22 |
 | 判定＝已知 fail-open（未消除） | 0 |
-| 加总校验 | 21+9+2+0+20=52 ✓ |
+| 加总校验 | 21+9+0+0+22=52 ✓ |
 
 按部件（三份清单）：
 
@@ -48,8 +48,8 @@
 | 6 | `1b9ca96b1ba7` | 已修（2026-12-24，见本文件末清理记录） | 只读判定按裸 `&#124;` 切段，带引号择一的只读命令（grep -E 'a&#124;b'）被判成非只读、要多一次 checkpoint |
 | 7 | `23322bde7caf` | 已修（2026-12-24，见本文件末清理记录） | 调用规模 N 从全文本抓 `-n`，命令行 `&#124; head -n` 也被当调用次数，unit 未知时误拦/误计价 |
 | 8 | `2cda30a6c066` | 已修（2026-12-24，见本文件末清理记录） | 读库走 --db、写库走环境变量，校验库与写入库可以不是同一个，docstring 未声明 |
-| 9 | `2d4095d75a48` | 另案待修 | 「无条件 PASS」的项计入通过数，标题把 5/6 写死而实际行数是 8，未验证项被当通过 |
-| 10 | `3dd02456dd4b` | 另案待修 | 重建失败只打 stdout：不进报告、不计失败、不改退出码，事后看不到原因 |
+| 9 | `2d4095d75a48` | 已修（2026-12-24 定位核实：post_restart_verify.sh 2026-12-14 已修） | 「无条件 PASS」的项计入通过数，标题把 5/6 写死而实际行数是 8，未验证项被当通过 |
+| 10 | `3dd02456dd4b` | 已修（2026-12-24 定位核实：post_restart_verify.sh 2026-12-14 已修） | 重建失败只打 stdout：不进报告、不计失败、不改退出码，事后看不到原因 |
 | 11 | `692122cc6360` | 已修（2026-12-24，见本文件末清理记录） | `at` 投递正文只并入一类结果，DEV/ENC/NET 规则不吃该正文，漏扫 |
 | 12 | `72883a1eef07` | 已修（2026-12-24，见本文件末清理记录） | 脚本路径匹配无路径边界，同名不同目录的脚本会被误认，放行文案也指错 |
 | 13 | `8bcb467b7cf0` | 已修（2026-12-24，见本文件末清理记录） | 相对路径先被展开成绝对，「相对路径跳过（歧义大）」的声明永不生效 |
@@ -96,14 +96,14 @@
 ## 口径与复跑
 
 明细与复跑命令在本机（明细目录不随仓发布）；复跑时按同一「四份结果 + 三份清单」输入重跑，末行必须打印
-`LEDGER total=52 misjudge=21 bydesign=9 pending=2 failopen=0 fixed=20`，与本表任何一格不一致即本表过时，重生成而不是手改。
+`LEDGER total=52 misjudge=21 bydesign=9 pending=0 failopen=0 fixed=22`，与本表任何一格不一致即本表过时，重生成而不是手改。
 
 **三处一致由机械闸钉住**（明细 52 行 ⟷ 上面汇总表 ⟷ 这行口径）：
 
 ```bash
 python3 tools/check_ledger.py    # 或 make ledger
 ```
-期望末行：`LEDGER-CHECK OK | total=52 misjudge=21 bydesign=9 pending=2 failopen=0 fixed=20`，RC=0；
+期望末行：`LEDGER-CHECK OK | total=52 misjudge=21 bydesign=9 pending=0 failopen=0 fixed=22`，RC=0；
 任一处数字不对（含口径行还是旧的四键格式、缺 failopen）⇒ `LEDGER-CHECK FAIL | <哪一格>` + RC=1。
 这张表以前就漏过一次：逐条早是 21/9/18/4，口径行还写着 `misjudge=24 bydesign=10` —— 手工对齐不可信，交给脚本。
 
@@ -111,3 +111,8 @@ python3 tools/check_ledger.py    # 或 make ledger
 ## 2026-12-24 基线清理轮（常青）——P2 状态
 本轮**未完成** P2：22 条（18 另案待修 + 4 fail-open）尚未逐条改码，pending/fail-open 计数保持原值，**交杨旸裁/下一轮**（不伪报关闭）。
 本轮同仓已修并过 make ci 22/22：①claim 夹具正例接受软确认 escalate（#173487 语义，原断言过时）；②quality 基线对齐（DEBT now=7=baseline=7，摘掉 4 条已还清）；③IND-001 确认码绑定校验 _peek_override（commit 4fa4ece）。
+
+### 2026-12-24 第三轮：pending 2 条定位确认（已修，非另案）
+- #9 `2d4095d75a48`「无条件 PASS 计入通过数」：定位 /home/ohtok/.hermes/scripts/post_restart_verify.sh。该脚本 2026-12-14 已修：row() 增 SKIP 分支（L15-20，SKIP 不计 PASS 不计 FAIL），L77 row SKIP 活体写入，合计行 L117 为 PASS $ok / FAIL $bad / SKIP $skip 动态计数，无 5/6 写死标题 → 已修。
+- #10 `3dd02456dd4b`「重建失败只打 stdout」：同脚本 L81-89 已改为捕获 rc+输出，rc=0 记 PASS 行、非 0 记 FAIL 行（进报告、计 bad、影响 exit 1），stderr 并入 RB_OUT → 已修。
+- 复核：bash -n post_restart_verify.sh OK；文件 mtime 2026-12-23（含 12-14/12-16/12-23 修复注释）。两条由 pending 转 fixed：pending=0 failopen=0 fixed=22。
