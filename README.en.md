@@ -141,8 +141,8 @@ and packages load normally without them). Every number below is produced on the 
 |:--|:--|
 | `python3 tools/ci_checks.py` | `SUMMARY pass=… fail=0 of N checks` (**N as printed by the command**) |
 | `python3 -S tools/ci_checks.py` (an interpreter without PyYAML; under `-S`, `import yaml` was measured to raise `ModuleNotFoundError`) | `SUMMARY pass=… fail=0 of N checks` (**N as printed by the command**) | |
-| `python3 tools/run_golden_all.py` | `SUMMARY golden packages=9 ran=9 skip_env=0 cases=77 fail=0` |
-| `python3 -S tools/run_golden_all.py` (no PyYAML) | same as above |
+| `python3 tools/run_golden_all.py` | `SUMMARY golden packages=… ran=… skip_env=… cases=… fail=0` (**numbers as printed by the command**) |
+| `python3 -S tools/run_golden_all.py` (no PyYAML) | same as above (as printed by the command) |
 
 **These three places are not the same number**: the per-item check count of `ci_checks` (real output in the table above), the count merged by the nine-step chain (an observed value, not a formula — read the final line of `make ci`), and `cases=` is the 9-package golden matrix.
 The four counts (legacy 34 cases / package contract 9 / package smoke 35 functions / golden 77 cases) **cover the same batch of 9 packages and must not be added together**;

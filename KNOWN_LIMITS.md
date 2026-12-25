@@ -373,3 +373,16 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
 
 ### 2026-12-24 第二轮补修
 - KL-08：**已关闭（夹具过期，非产品缺陷）**。根因：私有 transcribe 脚本 2026-12-10 把主视觉模型从旧代名换成新一代（3.8），夹具仍按旧模型名查 geo_infer（新行已写入但查不到）；改夹具模型常量对齐后复跑 fixture_transcribe_retry.py **全绿 RC=0**。（公开仓不写模型供应商名，按 repo_clean 脱敏口径）
+
+## 2026-12-26 提交身份（迭代6-Q S5 · 如实披露，不写邮箱字面）
+- **现状**：当前及后续提交 author 与 committer 均用 noreply 身份（`*@users.noreply.github.com`；
+  GitHub 网页合并产生的 committer 为 `noreply@github.com`）。
+- **历史例外（1 笔 merge commit `aab117d`）**：作者为个人邮箱（个人账号的 gmail 邮箱），**未重写历史**
+  （公开 sha 已冻结，重写会改 sha）。该笔在身份检查里按 hash + 理由显式 allowlist，只放行这一笔；
+  **新的个人邮箱提交（哪怕同一邮箱）一律判红**。
+- **旧口径为什么假干净**：`tools/evidence.py` 的 `git-meta-identity` 与提交身份检查此前带 `--no-merges`
+  （为排除 GitHub PR 合成 merge），把全部 merge 提交的身份一起跳过 ⇒ 历史那笔个人邮箱 merge 从未被测到，
+  检查一直是 PASS。现已去掉 `--no-merges`（覆盖 merge），并加 `pr_gate_checks.py identity <root>`
+  子命令 + 变异夹具（noreply 绿 / gmail 红 / merge 带 gmail 红）。
+- 复跑：`python3 tools/pr_gate_checks.py identity .; echo "RC=$?"` ⇒ `PRGATE_IDENTITY PASS rc=0`；
+  正向夹具：`python3 tools/pr_gate_checks.py --selftest` 里 `identity *-good/bad` 三行。

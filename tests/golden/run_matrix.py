@@ -20,6 +20,9 @@ import hashlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
+_TOOLS = os.path.join(REPO, "tools")
+if _TOOLS not in sys.path:
+    sys.path.append(_TOOLS)  # 迭代6-Q S1：沙箱选基与 tools/evidence.py 共用 tools/sandbox_base.py
 
 S2D_STUB = '''#!/usr/bin/env python3
 """golden 夹具 s2d_gate.py 桩：只回答 is-ephemeral / is-valid-backup。"""
@@ -28,7 +31,14 @@ cmd = sys.argv[1] if len(sys.argv) > 1 else ""
 paths = sys.argv[2:]
 EXEMPT = ("/tmp/golden-exempt/", "/home/user/.hermes/state/guard_failures/")
 if cmd == "is-ephemeral":
-    sys.exit(0 if paths and paths[0].startswith(EXEMPT) else 1)
+    p = paths[0] if paths else ""
+    if p.startswith(EXEMPT):
+        print(f"S2D-EPHEMERAL {p} 判定依据：桩豁免前缀")
+        sys.exit(0)
+    # 迭代6-Q S1：桩契约必须与真 gate 一致——「不放行」也要带 S2D-NOT-EPHEMERAL 前缀出声。
+    # 旧桩 rc=1 且 stdout 空 ⇒ eph 归因成「§2D helper 不可用」的 fail-closed 分支（错误归因）。
+    print(f"S2D-NOT-EPHEMERAL {p} 判定依据：桩默认不豁免")
+    sys.exit(1)
 if cmd == "is-ephemeral-many":
     for p in paths:
         print("1" if p.startswith(EXEMPT) else "0")
@@ -93,24 +103,13 @@ def _link_hermes_into_home(home, sandbox_home):
 
 
 def _sandbox_base():
-    """沙箱父目录：优先 /var/tmp（Linux/macOS 均有、不随 TMPDIR 漂），显式排除 /tmp。
+    """沙箱父目录（迭代6-Q S1/AUD-09）：与 tools/evidence.py 的 SCRATCH 共用 tools/sandbox_base.py。
 
-    落在 /tmp 下会让「临时目录」判据重新接管沙箱内的用例路径 ⇒ 判定随环境反向，
-    这正是 2026-12-13 CI 红的根因。GOLDEN_SANDBOX_BASE 留给非常规 runner（只读根等）。
+    优先 /var/tmp（Linux/macOS 均有、不随 TMPDIR 漂），显式排除 /tmp。GOLDEN_SANDBOX_BASE
+    留给非常规 runner（只读根等）。
     """
-    for base in (os.environ.get("GOLDEN_SANDBOX_BASE", "").strip(), "/var/tmp", tempfile.gettempdir()):
-        if not base:
-            continue
-        try:
-            real = os.path.realpath(base)
-        except OSError:
-            continue
-        if not os.path.isdir(real) or not os.access(real, os.W_OK | os.X_OK):
-            continue
-        if real == "/tmp" or real.startswith("/tmp/"):
-            continue
-        return real
-    return None
+    import sandbox_base as _sb  # 仓根 tools/ 已在 sys.path（由各 runner 注入）
+    return _sb.sandbox_base()
 
 
 def prepare_sandbox():

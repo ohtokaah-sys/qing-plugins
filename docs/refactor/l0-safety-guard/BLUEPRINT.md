@@ -79,8 +79,8 @@ golden 基线：`tools/golden/l0-safety-guard/`（manifest.json 每例 sha）；
 
 ## 5 批准
 
-- 批准人: 小D（代负责人，2026-12-25）
+- 批准人: 项目负责人（2026-12-25）
 - 批准日期: 2026-12-25
-- 蓝图sha256: 4c1ee2084623a8525baf47ea0e417038519c93869dd12a02b3ccaa6439ee8863
+- 蓝图sha256: af0040febbda8e0c53191ac7a509c26057a78742dfbdb516aeaba897290aa49d
 本版：切片已执行完毕，行区间按当前源文件顶层语句边界回写，蓝图sha256 按正文重算（旧版 sha 作废）。
 

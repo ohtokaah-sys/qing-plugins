@@ -45,7 +45,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PY = sys.executable or "python3"
-SCRATCH = Path(os.environ.get("TMPDIR") or tempfile.gettempdir())
+# 迭代6-Q S1/AUD-09：SCRATCH 与 tests/golden/run_matrix.py::_sandbox_base() 共用同一选基逻辑
+#   （旧写法 TMPDIR or gettempdir ⇒ CI 上 TMPDIR=/tmp ⇒ 临时树落在 /tmp 下，基线/豁免判定随环境漂移）。
+_sb_spec = importlib.util.spec_from_file_location("_sandbox_base", ROOT / "tools" / "sandbox_base.py")
+_sandbox_base = importlib.util.module_from_spec(_sb_spec)
+_sb_spec.loader.exec_module(_sandbox_base)
+_SB = _sandbox_base.sandbox_base()
+if _SB is None:
+    print("WARN 找不到非 /tmp 的沙箱父目录（/var/tmp 不可写？）：SCRATCH 退回 gettempdir，判定可能漂移",
+          file=sys.stderr)
+SCRATCH = Path(_SB or tempfile.gettempdir())
 # 按文件路径加载扫描器（不走 sys.path：不给自己加同名模块劫持面）。
 # 与扫描器共用同一套通用规则：规则只写一处，证据与门禁不会漂移。
 _spec = importlib.util.spec_from_file_location("_privacy_scan", ROOT / "tools" / "privacy_scan.py")
@@ -290,14 +299,27 @@ def git_log(root, fmt):
     return p.returncode, p.stdout
 
 
-def git_identity_log(root):
-    """身份检查口径（2026-12-25 修）：排除 merge 提交。
+# 身份白名单的历史例外（迭代6-Q S5）：只有这一个 hash，且写死「为什么」。
+# 历史里 1 笔 GitHub merge commit 的作者是个人邮箱——不重写历史（已公开的 sha 不能变），
+# 所以按 hash 精确放行；任何**新**个人邮箱提交（哪怕同一邮箱）都会被判红。
+ALLOWED_IDENT_HASHES = {
+    "aab117d0fb7d95982bd08d1fb031d97f5bda4d84":
+        "历史 merge commit（作者为个人邮箱，未重写历史；见 KNOWN_LIMITS「提交身份」）",
+}
 
-    PR 事件下 actions/checkout 会带 GitHub 合成的 refs/pull/N/merge 提交，其作者是
-    PR 作者账号显示名（实测 CI 上出现一个非白名单身份 ×1）——不是代码作者，
-    不该按身份白名单判红。--no-merges 后只剩真实代码提交。
+
+def git_identity_log(root):
+    """身份检查口径（2026-12-26，迭代6-Q S5）：**覆盖 merge 提交（不再 --no-merges）**。
+
+    旧口径 `--no-merges` 的理由是「PR 事件下 actions/checkout 会带 GitHub 合成的
+    refs/pull/N/merge，作者是 PR 账号显示名，不该按代码作者判红」——但同一刀切掉的是**全部**
+    merge 提交的实际作者身份：历史里 aab117d 的作者是个人邮箱，这条检查一直 PASS（假干净）。
+    现在口径：看全部提交（含 merge）；邮箱只认 noreply（`*@users.noreply.github.com`
+    与 GitHub 合并 committer `noreply@github.com`）；历史那 1 笔走 ALLOWED_IDENT_HASHES。
+    PR 合成 merge 若只在 CI 侧出现，其身份同样会被这条检查看到（要绿就靠 CI 的合成身份
+    本身是 GitHub noreply——实测 12 笔 GitHub committer 均为 noreply@github.com）。
     """
-    p, _ = run(["git", "log", "--all", "--no-merges", "--format=%an <%ae>|%cn <%ce>"], root)
+    p, _ = run(["git", "log", "--all", "--format=%H|%an <%ae>|%cn <%ce>"], root)
     return p.returncode, p.stdout
 
 
@@ -307,14 +329,23 @@ def evaluate_identity(rc, out):
         return False, f"git log 失败 rc={rc}"
     if not rows:
         return False, "0 条提交 —— 空历史不可信"
-    bad = [r for r in rows if r.split("|")[0].strip() not in ALLOWED_IDENTS or r.split("|")[1].strip() not in ALLOWED_IDENTS]
+    allowed = set(ALLOWED_IDENTS)
+    bad = []
+    for r in rows:
+        parts = [x.strip() for x in r.split("|")]
+        sha = parts[0] if parts else ""
+        idents = parts[1:3]
+        if sha in ALLOWED_IDENT_HASHES:
+            continue
+        if len(idents) < 2 or any(x not in allowed for x in idents):
+            bad.append(r)
     if not bad:
-        return True, f"{len(rows)} 行身份均在白名单（{IDENT} / GitHub 合并提交）"
+        return True, f"{len(rows)} 行身份均合规（含 merge；白名单 {IDENT} / GitHub noreply，例外 hash {len(ALLOWED_IDENT_HASHES)} 笔）"
     tally = {}
     for r in bad:
-        for part in r.split("|"):
+        for part in r.split("|")[1:]:
             part = part.strip()
-            if part not in ALLOWED_IDENTS:
+            if part not in allowed:
                 tally[part] = tally.get(part, 0) + 1
     top = ", ".join(f"{k}×{v}" for k, v in sorted(tally.items(), key=lambda kv: -kv[1])[:3])
     return False, f"{len(bad)}/{len(rows)} 行身份不符；非白名单身份：{top}"

@@ -17,13 +17,13 @@
 ## 1. 检查项计数：`SUMMARY pass=… of N checks` 的 N
 
 - **是什么**：两个不同的 N 都长这个样子，别混。
-  - `tools/ci_checks.py` 的 N = 该文件 `CHECKS` 列表的长度（一项一条 PASS/FAIL 明细），当前 14。
-  - `tools/ci_entry.py` 的 N = 九步链合并后的条数（14 个检查项 + 隐私扫描 1 + 基线比对 1 + 退化/入口契约夹具 1 + adopt 冒烟 1 + git_meta 1 + cross_engine 1 + demo 1 + 30 分钟切片 1），当前 22。
-    这个 22 是**观测值**，不是 14+8 的恒等式；以末行为准。
-- **怎么算**：`N = len(CHECKS)`；`MIN_CHECKS = 14`（`tools/ci_checks.py:46`）只是**下限**，用来拦「检查项被删」。
+  - `tools/ci_checks.py` 的 N = 该文件 `CHECKS` 列表的长度（一项一条 PASS/FAIL/SKIP 明细），当前 15（2026-12-26 起加 `patterns_mirror`）。
+  - `tools/ci_entry.py` 的 N = 九步链合并后的条数（15 个检查项 + 隐私扫描 1 + 基线比对 1 + 退化/入口契约夹具 1 + adopt 冒烟 1 + git_meta 1 + cross_engine 1 + demo 1 + 30 分钟切片 1），当前 23。
+    这个数**是观测值**，不是恒等式；以末行为准。
+- **怎么算**：`N = len(CHECKS)`；`MIN_CHECKS = 15`（`tools/ci_checks.py` 的 `MIN_CHECKS`）只是**下限**，用来拦「检查项被删」。
 - **复跑**：`python3 tools/ci_checks.py`、`python3 tools/ci_entry.py`
-- **末行**（2026-12-16 快照口径，**仅作当日留档；引用请以命令现读为准**）：`SUMMARY pass=… fail=… of N checks`（两条链各取自己的末行，N 现读，不抄本文件）
-- **已知边界**：KL-01 反证项落在下限之外——`tools/ci_checks.py:45` 的注释写明「删掉它 runs=13 >= MIN_CHECKS 仍然全绿」。
+- **末行**（2026-12-16 快照口径，**仅作当日留档；引用请以命令现读为准**）：`SUMMARY pass=… fail=… skip=… of N checks`（两条链各取自己的末行，N 现读，不抄本文件）
+- **已知边界**：2026-12-26 起 `MIN_CHECKS` 已对齐到注册表全量（15 项，含 `kl01_counterproof`），删任一 entry 都会破下限；
   所以「条数没掉」不等于「检查项没少」，要判少了什么看运行输出里的逐项名单，不看 N。
 
 ## 2. SKIP 语义：SKIP 永远不计 PASS

@@ -5,6 +5,7 @@ import subprocess
 import time
 
 from ..rules.patterns import _hermes_root, logger
+from ..rules.repotree import in_repo_tree
 from .backup import _is_backup_artifact
 from .eph import (_EPH_STATE, _S2D_EPH_BATCH_MAX, _S2D_EPH_BATCH_TIMEOUT, _S2D_EPH_CACHE_TTL,
                   _eph_cache_fresh, _s2d_batch_budget, _s2d_ephemeral_check, _s2d_prefetch_exempt)
@@ -45,14 +46,9 @@ _S2D_EXEMPT_PREFIXES = (
 
 
 
-# 2026-12-25（CI baseline-degenerate-control 红）：仓被 clone 在 /tmp 下时（GH runner 的
-#   SCRATCH=/tmp 上 evidence 的 temp_tree 副本），'/tmp/' 豁免会放行整棵仓 ⇒
-#   tests/test_claim_fixtures 的 FILE-001..004 期望 block 却拿到 pass → 基线 rc=1。
-#   仓在 /tmp 下 ⇒ 撤掉 '/tmp/' 前缀（其余豁免照旧）。
-_REPO_TREE = os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__))))) + os.sep
-if _REPO_TREE.startswith("/tmp/"):
-    _S2D_EXEMPT_PREFIXES = tuple(p for p in _S2D_EXEMPT_PREFIXES if p != "/tmp/")
+# 2026-12-25（迭代6-Q S1 环境不变性）：删掉上一版「仓在 /tmp 下就整体撤掉 '/tmp/' 前缀」的位置特判
+#   ——那是模块级一刀切。现改为逐路径判定：仓树内路径不走 '/tmp/' 豁免（即使仓 clone 在 /tmp 下），
+#   仓外 /tmp 豁免保持原语义。仓树边界由 rules/repotree.py 单一来源提供（含 realpath 防符号链接绕过）。
 
 
 def _s2d_exempt(path: str) -> bool:
@@ -82,7 +78,10 @@ def _s2d_exempt(path: str) -> bool:
     """
     if _is_backup_artifact(path):
         return True
-    if any(path.startswith(prefix) for prefix in _S2D_EXEMPT_PREFIXES):
+    # 迭代6-Q S1：仓树内路径永不被 '/tmp/' 豁免（raw 或 realpath 落在仓内都算）
+    _in_repo = in_repo_tree(path)
+    if any(path.startswith(prefix) for prefix in _S2D_EXEMPT_PREFIXES
+           if not (prefix == "/tmp/" and _in_repo)):
         return True
     # E21：先看本次调用批量预取的结果；批量判据失败时**不补跑**（有界 + fail-closed）。
     _hit = _EPH_STATE["cache"].get(path)

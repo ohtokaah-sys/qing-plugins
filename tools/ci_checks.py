@@ -43,7 +43,12 @@ JSON_MODE = "--json" in sys.argv[1:]
 # 导致后面的检查没跑，都会让下面的两道守卫报红 ——「剩 3 项都 PASS 所以绿」是纸门。
 # 原判据为什么错（2026-12-14）：下限写的是 13 而注册表实际 14 项，第 14 项
 # kl01_counterproof 落在下限之外，删掉它 runs=13 >= MIN_CHECKS 仍然全绿。
-MIN_CHECKS = 14
+# 2026-12-26（迭代6-Q S4）：加 patterns_mirror（patterns.yaml↔json 语义一致 + 变异夹具）→ 15。
+MIN_CHECKS = 15
+
+
+class SkipCheck(Exception):
+    """检查项诚实 SKIP（判据不可用，例如缺可选依赖）——不算 pass、不算 fail，计数进 skip。"""
 
 
 def check(name, fn):
@@ -53,6 +58,10 @@ def check(name, fn):
         RECORDS.append({"name": name, "status": "pass", "detail": str(detail or "")})
         if not JSON_MODE:
             print(f"PASS {name}" + (f" | {detail}" if detail else ""))
+    except SkipCheck as e:
+        RECORDS.append({"name": name, "status": "skip", "detail": str(e)})
+        if not JSON_MODE:
+            print(f"SKIP {name} | {e}")
     except AssertionError as e:
         fails.append(name)
         RECORDS.append({"name": name, "status": "fail", "detail": str(e)})
@@ -205,6 +214,18 @@ def declarations():
     return "ok"
 
 
+def patterns_mirror():
+    """S4：patterns.yaml ↔ patterns.json 语义一致（无 PyYAML 时诚实 SKIP，不计 pass）。"""
+    p = os.path.join(ROOT, "tools", "check_patterns_mirror.py")
+    r = subprocess.run([sys.executable, p], cwd=ROOT, capture_output=True, text=True)
+    out = ((r.stdout or "") + (r.stderr or "")).strip()
+    tail = out.splitlines()[-1] if out else ""
+    if r.returncode == 77:
+        raise SkipCheck(tail)
+    assert r.returncode == 0, f"rc={r.returncode}: {tail}"
+    return tail
+
+
 CHECKS = [
     ("syntax", syntax),
     ("structure", structure),
@@ -219,6 +240,7 @@ CHECKS = [
     ("conformance", lambda: _run("tools/conformance_guard.py")),
     ("degraded_channel", lambda: _run("tools/check_degraded_channel.py")),
     ("except_policy", lambda: _run("tools/check_except_policy.py")),
+    ("patterns_mirror", patterns_mirror),
     # KL-01 可执行反证：两套 wide_except 口径的计数差异 + X 类样例文件:行 + 协议锚点。
     # 它不判代码好坏——它判「KL-01 这个取舍还成不成立」，失效即 rc=2，迫使 KL 重新评估。
     ("kl01_counterproof", lambda: _run("tools/kl01_wide_except_diff.py")),
@@ -265,7 +287,9 @@ def main():
     for name, fn in CHECKS:
         check(name, fn)
     if not JSON_MODE:
-        print(f"SUMMARY pass={len(runs) - len(fails)} fail={len(fails)} of {len(runs)} checks")
+        n_pass = sum(1 for r in RECORDS if r["status"] == "pass")
+        n_skip = sum(1 for r in RECORDS if r["status"] == "skip")
+        print(f"SUMMARY pass={n_pass} fail={len(fails)} skip={n_skip} of {len(runs)} checks")
     if len(runs) != len(CHECKS):
         truncated = f"只跑了 {len(runs)}/{len(CHECKS)} 项 —— 检查表在运行中被截断"
         RECORDS.append({"name": "check-runs", "status": "fail", "detail": truncated})

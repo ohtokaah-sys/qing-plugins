@@ -114,6 +114,7 @@ def render_json(metrics: Metrics, checks: Sequence[Check],
 def render_reads(report: ReadReport, repo_root: Path) -> str:
     """--selftest-paths 的证据：三类路径全列，仓外路径单独点名。"""
     lines = [f"仓库根：{repo_root}",
+             f"审计记录 open 次数：{report.records}",
              f"仓内读取 {len(report.repo)} 条："]
     lines.extend("  " + path for path in report.repo)
     lines.append(f"解释器安装内读取 {len(report.interpreter)} 条（标准库/站点包，与数据依赖无关）")
@@ -121,7 +122,8 @@ def render_reads(report: ReadReport, repo_root: Path) -> str:
     lines.append(f"仓外读取 {len(report.outside)} 条：")
     lines.extend("  " + path for path in report.outside)
     lines.extend(f"该读却没读：{path}" for path in report.expected_missing)
-    verdict = "OK 全部读取都在仓库或解释器内" if report.ok else "FAIL 存在仓外读取或漏读"
+    verdict = ("FAIL 审计记录 0 条（空记录不算通过）" if report.records == 0 else
+               "OK 全部读取都在仓库或解释器内" if report.ok else "FAIL 存在仓外读取或漏读")
     lines.append(f"PATHS {verdict}")
     return "\n".join(lines)
 

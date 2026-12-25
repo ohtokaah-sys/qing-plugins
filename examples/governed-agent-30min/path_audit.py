@@ -19,16 +19,22 @@ OUTSIDE = "outside"
 
 @dataclass(frozen=True)
 class ReadReport:
-    """读取路径分类结果：三类各自有序去重，expected_missing 是「该读却没读」。"""
+    """读取路径分类结果：三类各自有序去重，expected_missing 是「该读却没读到」。
+
+    迭代6-Q S2：`records` = 审计 hook 实际记到的 open 次数（去重前）。**0 条记录 ⇒ ok=False**
+    ——旧实现空记录时 missing=[]（`is_file()` 全为真就算过），PATHS 会假绿。
+    expected_missing 也改判「期望路径 ⊆ 实际观测到的读取」，不再只看文件存在。
+    """
 
     repo: tuple[str, ...]
     interpreter: tuple[str, ...]
     outside: tuple[str, ...]
     expected_missing: tuple[str, ...]
+    records: int = 0
 
     @property
     def ok(self) -> bool:
-        return not self.outside and not self.expected_missing
+        return self.records > 0 and not self.outside and not self.expected_missing
 
 
 class ReadAudit:
@@ -74,7 +80,11 @@ def _absolute(raw: str) -> str:
 
 def classify(paths: Sequence[str], repo_root: Path,
              expected: Sequence[Path]) -> ReadReport:
-    """把记录的路径分到 repo / interpreter / outside，并检查该读的文件读没读到。"""
+    """把记录的路径分到 repo / interpreter / outside，并检查期望路径是否都真被读到。
+
+    VACUITY 下限（迭代6-Q S2）：期望路径集合必须 ⊆ 实际观测到的读取集合（按 realpath 比），
+    且 `records>0`；旧实现只查 `Path(path).is_file()` —— 文件在盘上但根本没读也算过。
+    """
     repo = os.path.realpath(str(repo_root))
     roots = interpreter_roots()
     buckets: dict[str, list[str]] = {REPO: [], INTERPRETER: [], OUTSIDE: []}
@@ -85,9 +95,11 @@ def classify(paths: Sequence[str], repo_root: Path,
             continue
         seen.add(path)
         buckets[_bucket(path, repo, roots)].append(path)
-    missing = tuple(str(path) for path in expected if not Path(path).is_file())
+    observed = set(seen) | {_absolute(raw) for raw in paths}
+    missing = tuple(sorted(str(path) for path in expected
+                           if os.path.realpath(str(path)) not in observed))
     return ReadReport(tuple(sorted(buckets[REPO])), tuple(sorted(buckets[INTERPRETER])),
-                      tuple(sorted(buckets[OUTSIDE])), missing)
+                      tuple(sorted(buckets[OUTSIDE])), missing, len(paths))
 
 
 def _bucket(path: str, repo: str, roots: Sequence[str]) -> str:

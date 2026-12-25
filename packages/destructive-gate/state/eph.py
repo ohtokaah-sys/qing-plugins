@@ -7,6 +7,7 @@
 判据仍是**单一来源**：目录名单与三档判据只在 scripts/s2d_gate.py::_ephemeral_verdict，
 这里只消费 `is-ephemeral` / `is-ephemeral-many` 的退出码，绝不另抄一份名单。
 """
+import os
 import subprocess
 import sys
 import time
@@ -63,9 +64,11 @@ def _s2d_ephemeral_check(path: str) -> 'tuple[bool, str]':
     `scripts/s2d_gate.py::_ephemeral_verdict`，这里只消费 `is-ephemeral` 的退出码，
     **绝不另抄一份目录名单**——抄一份就必然与 prepare 侧漂移（本卡修的正是这个缺陷）。
 
-    fail-closed：路径不存在/不可执行/超时/异常/输出不认识 ⇒ **(False, 失败说明)**，
-    保持「宁可拦」方向，并且**必须出声**（logger.warning + stderr 一行
-    `S2D-EXEMPT-CHECK-FAILED …`）。静默降级成放行是绝对不允许的。
+    判据不可用（helper 缺失 / 返回 rc=1 且无可识别输出 / 输出不合协议）⇒ **(False, 说明)**：
+    方向是 fail-closed（**不得放行**），但文案**不再误报「§2D helper 不可用」并按 FAIL 计**——
+    出声一行 `S2D-EXEMPT-CHECK-SKIPPED …`（带分档原因；KL-11：可选 helper 不在场 = 豁免
+    判定显式 SKIP，golden/夹具层可据该前缀计入 skip，插件层不静默 pass）。子命令调用异常/超时
+    仍 fail-closed `S2D-EXEMPT-CHECK-FAILED …`。静默降级成放行是绝对不允许的。
     """
     if not s2d_enabled():
         # 上游评审 #171163 第 1 条：助手脚本不在包内 ⇒ 不再假装能判定，也不再引导用户去跑
@@ -102,12 +105,20 @@ def _s2d_ephemeral_check(path: str) -> 'tuple[bool, str]':
         #   长得一模一样，等于把一次安全决策藏起来了。这里只转述，不改判据（判据仍在 gate）。
         _eph_relay_refusals(lines, _eph_lines(proc.stderr))
         return False, ""
-    # 用户可见文案稳定、与机器相关：异常码/输出只进日志（上游评审 #171163 之后的自审计结论：
-    # 把 rc=/err= 写进文案会让同一份黄金基线随环境漂移，且对用户毫无行动价值）。
-    msg = (f"S2D-EXEMPT-CHECK-FAILED {path} —— §2D helper 不可用，"
-           f"本次不豁免（判据按保守方向处理：仍要求 prepare）")
-    logger.debug("%s | detail rc=%s out=%r err=%r", msg, proc.returncode,
-                 head[:120], (proc.stderr or "").strip()[:160])
+    # 迭代6-Q S1（KL-11 合同）：判据不可用 ⇒ **显式 SKIP**（带分档原因、出声，不静默 pass、不算 FAIL）。
+    #   旧文案把「rc=1 且 stdout 空/无前缀」一律归因为「§2D helper 不可用」并按 fail-closed 拦下：
+    #   归因错（helper 在场、只是返回空/异常 rc 也会走到这里），且空白 HOME（缺可选 helper）下翻红。
+    #   用户可见文案仍不带 rc=/err=（稳定、不随环境漂移），机器细节只进日志。
+    if not os.path.exists(s2d_gate_path()):
+        _why = "helper 缺失（可选外部脚本不在场）"
+    elif proc.returncode == 1 and not head:
+        _why = "helper 返回 rc=1 且无可识别输出"
+    else:
+        _why = "helper 输出不符合 is-ephemeral 协议"
+    msg = (f"S2D-EXEMPT-CHECK-SKIPPED {path} —— §2D {_why}，判据不可用 ⇒ 显式 SKIP"
+           "（本次不豁免：仍按原规则要求 §2D）")
+    logger.warning("%s | detail rc=%s out=%r err=%r", msg, proc.returncode,
+                   head[:120], (proc.stderr or "").strip()[:160])
     print(msg, file=sys.stderr)
     return False, msg
 

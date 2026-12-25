@@ -141,11 +141,11 @@ flowchart LR
 |:--|:--|
 | `python3 tools/ci_checks.py` | `SUMMARY pass=… fail=0 of N checks`（**N 以命令现读为准**） |
 | `python3 -S tools/ci_checks.py`（无 PyYAML 的解释器；`-S` 下实测 `import yaml` 抛 `ModuleNotFoundError`） | `SUMMARY pass=… fail=0 of N checks`（**N 以命令现读为准**） | |
-| `python3 tools/run_golden_all.py` | `SUMMARY golden packages=9 ran=9 skip_env=0 cases=77 fail=0` |
-| `python3 -S tools/run_golden_all.py`（无 PyYAML） | 同上 |
+| `python3 tools/run_golden_all.py` | `SUMMARY golden packages=… ran=… skip_env=… cases=… fail=0`（**数字以命令现读为准**） |
+| `python3 -S tools/run_golden_all.py`（无 PyYAML） | 同上（以命令现读为准） |
 
 **这三处不是同一个数**：`ci_checks` 的单项检查数（上表回显）、九步链合并后的条数（观测值，非算式，以 `make ci` 末行现读为准）、`cases=` 是 9 包 golden 矩阵。
-四套计数（legacy 34 例 / 包契约 9 / 包冒烟 35 函数 / golden 77 例）**覆盖同一批 9 包，禁止相加**；
+四套计数（legacy 34 例 / 包契约 9 / 包冒烟 35 函数 / golden 77 例；数值以 docs/METRICS.md §4 的复跑命令现读为准）**覆盖同一批 9 包，禁止相加**；
 粒度与分母、逐条复跑命令、为什么不能相加，全部见 [`docs/METRICS.md`](docs/METRICS.md) §4。
 无 PyYAML 时的 SKIP 与影响见 `KNOWN_LIMITS.md` KL-13。
 

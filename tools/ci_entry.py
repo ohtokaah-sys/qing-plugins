@@ -74,7 +74,9 @@ STEPS = (
     # 目录被移走 ⇒ 子进程起不来 ⇒ 本步记 fail（不是「目录在仓里没人跑」）。
     ("governed-demo",
      [(["examples/governed-agent-30min/run.py", "--check"], 0),
-      (["examples/governed-agent-30min/run.py", "--selftest-paths"], 0)], False),
+      (["examples/governed-agent-30min/run.py", "--selftest-paths"], 0),
+      # S2 VACUITY 下限夹具（空 expect / 0 记录必须红，正常全绿）
+      (["examples/governed-agent-30min/test_vacuity.py"], 0)], False),
 )
 
 # 可点名的扩展步骤（不在默认链里）：`test` = 老 `make test` 的那四段，实现只在

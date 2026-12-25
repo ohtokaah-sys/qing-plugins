@@ -6,6 +6,7 @@ import sys
 from typing import Any, Optional
 
 from ..rules.patterns import _hermes_root, logger
+from ..rules.repotree import in_repo_tree
 from ..shell.targets import _is_write_tool
 
 # ---- 以下为自 __init__.py 逐字节搬移的原文（不含任何改写）----
@@ -29,9 +30,8 @@ def _load_output_extensions() -> set[str]:
 #   （2026-09-28 实证：Flash 复测时重建 9-27 prep 踩到，靠"写 staging → cp → §2D"绕过）。
 #   移除后 daily/ 的写入回归 §2D 管辖 —— 对既有文件而言是**更严**的一档，不是弱化。
 #   保留 `/tmp/` 与 `cache/`：它们确实是可丢弃的中转区。
-# 2026-10-10 审查 7b0dbccc #6：原硬编码 ~/.hermes ⇒ 非 default profile 下临时区判定用的是
-# 另一个 profile 的目录（该拦的形态可能被当临时区放行）。统一走 _hermes_root()。
-_TMP_PREFIXES = tuple(p for p in ("/tmp/", os.path.join(_hermes_root(), "cache") + os.sep) if not (p == "/tmp/" and os.path.abspath(__file__).startswith("/tmp/")))
+# 2026-10-10 审查 7b0dbccc #6：原硬编码 ~/.hermes ⇒ 非 default profile 下临时区判定用的是另一个 profile 的目录（该拦的形态可能被当临时区放行）。统一走 _hermes_root()。
+_TMP_PREFIXES = ("/tmp/", os.path.join(_hermes_root(), "cache") + os.sep)
 
 
 def _output_slug() -> str:
@@ -308,7 +308,7 @@ def _output_redirect(tool_name: str, args: Any) -> tuple[Optional[str], Optional
     if not path:
         return None, None
     resolved = os.path.abspath(os.path.expanduser(path))
-    if not any(resolved.startswith(p) for p in _TMP_PREFIXES):
+    if in_repo_tree(resolved) or not any(resolved.startswith(p) for p in _TMP_PREFIXES):
         return None, None
     ext = os.path.splitext(resolved)[1].lstrip(".").lower()
     if ext not in _load_output_extensions():

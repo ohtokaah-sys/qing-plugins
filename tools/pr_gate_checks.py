@@ -161,6 +161,47 @@ def check_reply(path: Path):
     return fails, 1 if fails else 0
 
 
+IDENT_ALLOW_HASHES = {
+    "aab117d0fb7d95982bd08d1fb031d97f5bda4d84":
+        "历史 merge commit 作者为个人邮箱（未重写历史，见 KNOWN_LIMITS「提交身份」）",
+}
+
+
+def _is_noreply(ident: str) -> bool:
+    m = re.search(r"<([^>]+)>", ident or "")
+    mail = (m.group(1) if m else ident or "").strip().lower()
+    return mail.endswith("@users.noreply.github.com") or mail == "noreply@github.com"
+
+
+def check_identity(root: Path):
+    """S5：提交身份守卫——author+committer 邮箱必须 noreply，**覆盖 merge 提交**。
+
+    只看 `--no-merges` 会让历史 merge commit 的个人邮箱作者永远看不见（假干净）。
+
+    例外：IDENT_ALLOW_HASHES 里的 hash（必须带理由）；新提交即使同邮箱也必红。
+    """
+    import subprocess
+    r = subprocess.run(["git", "-C", str(root), "log", "--all", "--format=%H%x1f%an <%ae>%x1f%cn <%ce>"],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        return [f"git log 失败 rc={r.returncode} {r.stderr.strip()[:120]}"], 2
+    rows = [ln for ln in r.stdout.splitlines() if ln.strip()]
+    if not rows:
+        return ["0 条提交 —— 空历史不可信"], 1
+    fails = []
+    for row in rows:
+        parts = row.split("\x1f")
+        if len(parts) < 3:
+            fails.append(f"无法解析行: {row[:60]}")
+            continue
+        sha, author, committer = parts
+        if sha in IDENT_ALLOW_HASHES:
+            continue
+        if not _is_noreply(author) or not _is_noreply(committer):
+            fails.append(f"{sha[:10]} author={author} committer={committer} 非 noreply")
+    return fails, (0 if not fails else 1)
+
+
 def selftest():
     import tempfile
     ok = True
@@ -220,6 +261,49 @@ def selftest():
     f, rc = check_reply(rp2)
     print("SELFTEST reply bad rc=%d %s" % (rc, f)); ok &= rc == 1
 
+    # identity guard（S5）：noreply 绿 / 个人邮箱红 / **merge 提交带个人邮箱作者也必须红**
+    import subprocess as _sp
+    def _git(repo, *args):
+        return _sp.run(["git", "-C", str(repo)] + list(args), capture_output=True, text=True)
+    gd = d / "ident_good"; gd.mkdir()
+    _git(gd, "init", "-q", "-b", "main")
+    (gd / "a.txt").write_text("x\n", encoding="utf-8")
+    _git(gd, "add", "a.txt")
+    _git(gd, "-c", "user.name=ohtokaah-sys", "-c", "user.email=ohtok@users.noreply.github.com",
+         "commit", "-qm", "good")
+    f, rc = check_identity(gd)
+    print("SELFTEST identity noreply-good rc=%d %s" % (rc, f)); ok &= rc == 0
+    bd = d / "ident_bad"; bd.mkdir()
+    _git(bd, "init", "-q", "-b", "main")
+    (bd / "a.txt").write_text("x\n", encoding="utf-8")
+    _git(bd, "add", "a.txt")
+    _git(bd, "-c", "user.name=outsider", "-c", "user.email=outside@gmail.com", "commit", "-qm", "gmail")
+    f, rc = check_identity(bd)
+    print("SELFTEST identity gmail-bad rc=%d %s" % (rc, f)); ok &= rc == 1
+    md = d / "ident_merge_bad"; md.mkdir()
+    _git(md, "init", "-q", "-b", "main")
+    (md / "a.txt").write_text("x\n", encoding="utf-8")
+    _git(md, "add", "a.txt")
+    _git(md, "-c", "user.name=ohtokaah-sys", "-c", "user.email=ohtok@users.noreply.github.com",
+         "commit", "-qm", "base")
+    _git(md, "checkout", "-q", "-b", "feat")
+    (md / "b.txt").write_text("y\n", encoding="utf-8")
+    _git(md, "add", "b.txt")
+    _git(md, "-c", "user.name=ohtokaah-sys", "-c", "user.email=ohtok@users.noreply.github.com",
+         "commit", "-qm", "feat")
+    _git(md, "checkout", "-q", "main")
+    _git(md, "merge", "--no-ff", "--no-edit", "-q", "feat",
+         "-c", "user.name=outsider", "-c", "user.email=outside@gmail.com")
+    # merge 提交的 author 取的是当前 repo config；单命令 -c 只在 commit 生效，这里补写 config
+    _git(md, "config", "user.email", "outside@gmail.com"); _git(md, "config", "user.name", "outsider")
+    _git(md, "checkout", "-q", "feat")
+    (md / "c.txt").write_text("z\n", encoding="utf-8"); _git(md, "add", "c.txt")
+    _git(md, "commit", "-qm", "feat2")
+    _git(md, "checkout", "-q", "main")
+    _git(md, "merge", "--no-ff", "--no-edit", "-q", "feat")
+    f, rc = check_identity(md)
+    print("SELFTEST identity merge-gmail-bad rc=%d %s" % (rc, f)); ok &= rc == 1
+
     print("PRGATE SELFTEST " + ("ALL PASS" if ok else "FAIL"))
     return 0 if ok else 1
 
@@ -238,7 +322,8 @@ def main() -> int:
         fails, rc = check_claims(p, Path(a.extra) if a.extra else None)
     else:
         fn = {"english": check_english, "pr-body": check_pr_body,
-              "review10": check_review10, "reply": check_reply}.get(a.cmd)
+              "review10": check_review10, "reply": check_reply,
+              "identity": check_identity}.get(a.cmd)
         if fn is None:
             print("未知子命令: " + str(a.cmd), file=sys.stderr); return 2
         fails, rc = fn(p)
