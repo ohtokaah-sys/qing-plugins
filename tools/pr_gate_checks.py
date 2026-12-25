@@ -181,7 +181,9 @@ def check_identity(root: Path):
     例外：IDENT_ALLOW_HASHES 里的 hash（必须带理由）；新提交即使同邮箱也必红。
     """
     import subprocess
-    r = subprocess.run(["git", "-C", str(root), "log", "--all", "--format=%H%x1f%an <%ae>%x1f%cn <%ce>"],
+    r = subprocess.run(["git", "-C", str(root), "log",
+                        "--exclude=refs/pull/*", "--exclude=refs/remotes/pull/*",
+                        "--all", "--format=%H%x1f%an <%ae>%x1f%cn <%ce>"],
                        capture_output=True, text=True)
     if r.returncode != 0:
         return [f"git log 失败 rc={r.returncode} {r.stderr.strip()[:120]}"], 2
@@ -273,6 +275,17 @@ def selftest():
          "commit", "-qm", "good")
     f, rc = check_identity(gd)
     print("SELFTEST identity noreply-good rc=%d %s" % (rc, f)); ok &= rc == 0
+    # 模拟 GitHub 的 PR 临时 merge 引用：gmail 作者，只挂在 refs/pull/21/merge ⇒ 必须仍 PASS
+    _git(gd, "checkout", "-q", "-b", "pull-tmp")
+    (gd / "p.txt").write_text("p\n", encoding="utf-8")
+    _git(gd, "add", "p.txt")
+    _git(gd, "-c", "user.name=yang", "-c", "user.email=ohtokaah@gmail.com", "commit", "-qm", "pr merge")
+    psha = _git(gd, "rev-parse", "HEAD").stdout.strip()
+    _git(gd, "checkout", "-q", "main")
+    _git(gd, "update-ref", "refs/pull/21/merge", psha)
+    _git(gd, "branch", "-q", "-D", "pull-tmp")
+    f, rc = check_identity(gd)
+    print("SELFTEST identity pull-ref-excluded rc=%d %s" % (rc, f)); ok &= rc == 0
     bd = d / "ident_bad"; bd.mkdir()
     _git(bd, "init", "-q", "-b", "main")
     (bd / "a.txt").write_text("x\n", encoding="utf-8")

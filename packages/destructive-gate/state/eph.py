@@ -65,10 +65,10 @@ def _s2d_ephemeral_check(path: str) -> 'tuple[bool, str]':
     **绝不另抄一份目录名单**——抄一份就必然与 prepare 侧漂移（本卡修的正是这个缺陷）。
 
     判据不可用（helper 缺失 / 返回 rc=1 且无可识别输出 / 输出不合协议）⇒ **(False, 说明)**：
-    方向是 fail-closed（**不得放行**），但文案**不再误报「§2D helper 不可用」并按 FAIL 计**——
-    出声一行 `S2D-EXEMPT-CHECK-SKIPPED …`（带分档原因；KL-11：可选 helper 不在场 = 豁免
-    判定显式 SKIP，golden/夹具层可据该前缀计入 skip，插件层不静默 pass）。子命令调用异常/超时
-    仍 fail-closed `S2D-EXEMPT-CHECK-FAILED …`。静默降级成放行是绝对不允许的。
+    方向是 fail-closed（**不得放行**），文案前缀 `S2D-EXEMPT-CHECK-UNAVAILABLE …`（带分档原因；
+    与 `s2d_enabled()==False` 的真 SKIP 前缀 `S2D-EXEMPT-CHECK-SKIPPED` 区分开，免得读日志的
+    人把「不可用」误当「跳过/放行」）。子命令调用异常/超时仍 `S2D-EXEMPT-CHECK-FAILED …`。
+    静默降级成放行是绝对不允许的。
     """
     if not s2d_enabled():
         # 上游评审 #171163 第 1 条：助手脚本不在包内 ⇒ 不再假装能判定，也不再引导用户去跑
@@ -115,8 +115,8 @@ def _s2d_ephemeral_check(path: str) -> 'tuple[bool, str]':
         _why = "helper 返回 rc=1 且无可识别输出"
     else:
         _why = "helper 输出不符合 is-ephemeral 协议"
-    msg = (f"S2D-EXEMPT-CHECK-SKIPPED {path} —— §2D {_why}，判据不可用 ⇒ 显式 SKIP"
-           "（本次不豁免：仍按原规则要求 §2D）")
+    msg = (f"S2D-EXEMPT-CHECK-UNAVAILABLE {path} —— §2D {_why}，判据不可用 ⇒ 不豁免"
+           "（fail-closed：仍按原规则要求 §2D）")
     logger.warning("%s | detail rc=%s out=%r err=%r", msg, proc.returncode,
                    head[:120], (proc.stderr or "").strip()[:160])
     print(msg, file=sys.stderr)

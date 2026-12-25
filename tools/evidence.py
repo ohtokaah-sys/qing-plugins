@@ -316,10 +316,13 @@ def git_identity_log(root):
     merge 提交的实际作者身份：历史里 aab117d 的作者是个人邮箱，这条检查一直 PASS（假干净）。
     现在口径：看全部提交（含 merge）；邮箱只认 noreply（`*@users.noreply.github.com`
     与 GitHub 合并 committer `noreply@github.com`）；历史那 1 笔走 ALLOWED_IDENT_HASHES。
-    PR 合成 merge 若只在 CI 侧出现，其身份同样会被这条检查看到（要绿就靠 CI 的合成身份
-    本身是 GitHub noreply——实测 12 笔 GitHub committer 均为 noreply@github.com）。
+    覆盖范围：真实分支 / tag / remotes 与真实 merge 提交（含历史 aab117d）。
+    排除 GitHub 为 PR 测试生成的**临时** merge 引用 `refs/pull/*/merge`（与 `refs/remotes/pull/*`）：
+    那笔 commit 的作者是 PR 账号身份（实测 `yang <ohtokaah@gmail.com>`）、只活在 PR ref 里，
+    不在仓库真实历史——纳入它会把每张 PR 的 evidence 打红（`--exclude` 必须在 `--all` 之前）。
     """
-    p, _ = run(["git", "log", "--all", "--format=%H|%an <%ae>|%cn <%ce>"], root)
+    p, _ = run(["git", "log", "--exclude=refs/pull/*", "--exclude=refs/remotes/pull/*",
+                "--all", "--format=%H|%an <%ae>|%cn <%ce>"], root)
     return p.returncode, p.stdout
 
 
