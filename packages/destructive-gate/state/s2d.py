@@ -45,6 +45,16 @@ _S2D_EXEMPT_PREFIXES = (
 
 
 
+# 2026-12-25（CI baseline-degenerate-control 红）：仓被 clone 在 /tmp 下时（GH runner 的
+#   SCRATCH=/tmp 上 evidence 的 temp_tree 副本），'/tmp/' 豁免会放行整棵仓 ⇒
+#   tests/test_claim_fixtures 的 FILE-001..004 期望 block 却拿到 pass → 基线 rc=1。
+#   仓在 /tmp 下 ⇒ 撤掉 '/tmp/' 前缀（其余豁免照旧）。
+_REPO_TREE = os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__))))) + os.sep
+if _REPO_TREE.startswith("/tmp/"):
+    _S2D_EXEMPT_PREFIXES = tuple(p for p in _S2D_EXEMPT_PREFIXES if p != "/tmp/")
+
+
 def _s2d_exempt(path: str) -> bool:
     """v3.1: 路径命中豁免前缀 → 自动流程产出，跳过 §2D（免 prepare）
 

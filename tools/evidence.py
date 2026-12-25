@@ -53,10 +53,16 @@ privacy_scan = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(privacy_scan)
 
 # 2026-12-20 公开仓隐私清理：身份串不写死邮箱，改读本机 git config（缺失则用 noreply 占位）。
+# 2026-12-25 修 CI git-meta-identity：CI runner 没有 git config → 旧默认 name@users.noreply
+#   与仓内提交身份不符（ohtok@users.noreply…），git-meta-identity 全红。
+#   顺序：本机 git config → 仓 HEAD 提交作者邮箱（仓自己的公开身份，CI checkout 也有）→ noreply 占位。
 def _git_ident():
     import subprocess as _sp
     name = _sp.run(["git", "config", "user.name"], capture_output=True, text=True).stdout.strip()
     mail = _sp.run(["git", "config", "user.email"], capture_output=True, text=True).stdout.strip()
+    if not mail:
+        mail = _sp.run(["git", "log", "-1", "--format=%ae"], capture_output=True, text=True,
+                       cwd=str(ROOT)).stdout.strip()
     name = name or "ohtokaah-sys"
     mail = mail or (name + "@users.noreply.github.com")
     return f"{name} <{mail}>"
@@ -284,6 +290,17 @@ def git_log(root, fmt):
     return p.returncode, p.stdout
 
 
+def git_identity_log(root):
+    """身份检查口径（2026-12-25 修）：排除 merge 提交。
+
+    PR 事件下 actions/checkout 会带 GitHub 合成的 refs/pull/N/merge 提交，其作者是
+    PR 作者账号显示名（实测 CI 上出现一个非白名单身份 ×1）——不是代码作者，
+    不该按身份白名单判红。--no-merges 后只剩真实代码提交。
+    """
+    p, _ = run(["git", "log", "--all", "--no-merges", "--format=%an <%ae>|%cn <%ce>"], root)
+    return p.returncode, p.stdout
+
+
 def evaluate_identity(rc, out):
     rows = [ln for ln in (out or "").splitlines() if ln.strip()]
     if rc != 0:
@@ -484,7 +501,7 @@ def evaluate_message(rc, out):
 
 
 def check_git():
-    rc, out = git_log(ROOT, "%an <%ae>|%cn <%ce>")
+    rc, out = git_identity_log(ROOT)
     ok, ev = evaluate_identity(rc, out)
     record("git-meta-identity", ok, ev)
 
@@ -497,12 +514,12 @@ def check_git():
     # A/B 对照走同一条生产逻辑：植入的泄漏是**空提交**（无删除行），
     # 一旦有人把判定改成「命中即放过」，这里的「植入后」会由红变绿 ⇒ 本项判红。
     dst = temp_tree(with_git=True)
-    clean_ok = evaluate_identity(*git_log(dst, "%an <%ae>|%cn <%ce>"))[0] \
+    clean_ok = evaluate_identity(*git_identity_log(dst))[0] \
         and evaluate_message_history(dst)[0]
     run(["git", "-c", "user.name=outsider", "-c", "user.email=outsider@example.com",
          "commit", "--allow-empty", "-qm",
          f"fixture {privacy_scan.PROBE_PATH} {privacy_scan.PROBE_HOST}"], dst)
-    id_red = not evaluate_identity(*git_log(dst, "%an <%ae>|%cn <%ce>"))[0]
+    id_red = not evaluate_identity(*git_identity_log(dst))[0]
     msg_red = not evaluate_message_history(dst)[0]
     record("git-meta-degenerate-author", clean_ok and id_red,
            f"植入前={'绿' if clean_ok else '红(对照无效)'} 植入后={'红(对)' if id_red else '绿(纸门!)'}")

@@ -375,6 +375,9 @@ def main() -> int:
             for r in runs:
                 print(f"  {r['mode']}: rc={r['rc']} legacy={r['legacy']} "
                       f"contracts={r['contracts']} pkg={r['pkgtests']} cases={r['cases']}")
+                # 2026-12-25：rc 非零时把子进程的 FAIL 明细打出来（不然 CI 只看到"漂移"看不到哪条挂）
+                for fl in (r.get("fails") or [])[:10]:
+                    print(f"    {fl[:300]}")
         return rc
 
     # 生成器自查 0：四类数字必须全抓到。抓不到就不写 —— 否则会写出一张永远 --check 红的表

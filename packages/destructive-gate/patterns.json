@@ -254,6 +254,7 @@
   },
   {
    "id": "NAS-002",
+   "host_only": true,
    "desc": "写入 NAS 非备份路径（写工具：路径或正文命中即拦）",
    "tools": [
     "write_file",
@@ -322,7 +323,7 @@
    ],
    "regex": "\\b(?:systemctl\\s+(?:restart|stop)\\s+hermes)",
    "block": true,
-   "guide": "网关重启需用户明确授权——禁止自动触发。Agent 请改用 flag 通道：touch ~/.hermes/state/restart-flag（保和：~/.hermes/profiles/baohe/state/restart-flag），由 timer 在 10s 内完成重启。"
+   "guide": "网关重启需用户明确授权——禁止自动触发。Agent 请改用 flag 通道：touch ~/.hermes/state/restart-flag（非 default profile：~/.hermes/profiles/<profile>/state/restart-flag），由 timer 在 10s 内完成重启。"
   },
   {
    "id": "GW-002",
@@ -336,7 +337,7 @@
   },
   {
    "id": "FILE-004",
-   "desc": "修改既有文件未经 §2D 流程（无 prepare 记录）。豁免：自动流程产出目录（~/.hermes/cron/output/、~/.hermes/cache/、/tmp/、~/kaah/_hermes_产出/）——生成物回退无意义",
+   "desc": "修改既有文件未经 §2D 流程（无 prepare 记录）。豁免：自动流程产出目录（~/.hermes/cron/output/、~/.hermes/cache/、/tmp/、产出区目录）——生成物回退无意义",
    "tools": [
     "write_file",
     "patch",

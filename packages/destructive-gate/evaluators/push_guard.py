@@ -32,6 +32,12 @@ def _load_output_extensions() -> set[str]:
 # 2026-10-10 审查 7b0dbccc #6：原硬编码 ~/.hermes ⇒ 非 default profile 下临时区判定用的是
 # 另一个 profile 的目录（该拦的形态可能被当临时区放行）。统一走 _hermes_root()。
 _TMP_PREFIXES = ("/tmp/", os.path.join(_hermes_root(), "cache") + os.sep)
+# 2026-12-25（同 s2d.py 的 CI 修）：仓自己 clone 在 /tmp 下时撤掉 '/tmp/' 前缀——
+#   否则整棵仓被当成临时区（产出重定向/S1/S2/S3 翻转）；仓在 /tmp 下只保留 cache。
+_REPO_TREE = os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.dirname(os.path.abspath(__file__))))) + os.sep
+if _REPO_TREE.startswith("/tmp/"):
+    _TMP_PREFIXES = tuple(p for p in _TMP_PREFIXES if p != "/tmp/")
 
 
 def _output_slug() -> str:
