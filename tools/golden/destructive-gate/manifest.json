@@ -190,7 +190,9 @@
  ],
  "baseline": {
   "file": "tools/golden/destructive-gate/baseline.json",
-  "sha256": "42906264721b977d07d0bef8760dbabee0e4aef60fd05b86edfc2ab32b0e4c2d"
+  "sha256": "d2a40f8a42cdc177a8ddeb6037aad60afccd3252da60917a8675bbfc6c88f434",
+  "sha256_updated_at": "2026-12-25",
+  "sha256_basis": "sha256sum tools/golden/destructive-gate/baseline.json @2026-12-25 (size=12152B, mtime=2026-12-24 19:15:38 +0800)；旧值 42906264… 记于 2026-12-10 建 manifest 时，12-24 上午查账记的 e8639d42… 亦已过期；baseline 在 commit e777d78 (2026-12-24 19:27) 被更新后实测为本值。回写依据=20261224 两周查账报告 §4 (b)"
  },
  "portability": {
   "hermetic": true,

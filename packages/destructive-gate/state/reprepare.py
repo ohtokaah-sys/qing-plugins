@@ -6,6 +6,7 @@ import sys
 from datetime import datetime
 
 from ..rules.patterns import _hermes_root, logger
+from .s2d_bridge import s2d_enabled, s2d_gate_path
 
 # ---- 以下为自 __init__.py 逐字节搬移的原文（不含任何改写）----
 
@@ -131,7 +132,7 @@ def _can_auto_reprepare(path: str) -> bool:
         return False
     if not _recently_prepared(path):
         return False
-    script = os.path.join(_hermes_root(), "scripts", "s2d_gate.py")
+    script = s2d_gate_path()
     return os.path.exists(script)
 
 
@@ -139,7 +140,9 @@ def _auto_reprepare(path: str) -> bool:
     """同会话重复修改时自动跑一次 prepare（保留回退点，不拦人）。"""
     if not _can_auto_reprepare(path):
         return False
-    script = os.path.join(_hermes_root(), "scripts", "s2d_gate.py")
+    if not s2d_enabled():
+        return False
+    script = s2d_gate_path()
     try:
         proc = subprocess.run(
             [sys.executable, script, "prepare", path,

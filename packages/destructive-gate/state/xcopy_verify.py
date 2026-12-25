@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from ..rules.patterns import _S2D_GATE_SCRIPT
+from .s2d_bridge import s2d_disabled_note, s2d_enabled, s2d_gate_path
 from .xcopy import _XCOPY_VERIFY_BUDGET, _xcopy_kind, _xcopy_shape
 from .xcopy import _xcopy_declared_copies, _xcopy_roots, _xcopy_search, _xcopy_volatile_note
 
@@ -35,7 +35,9 @@ def _xcopy_deep_judge(target: str, cand: str):
     返回 ('valid'|'invalid'|'unavailable', 输出)。判据取不到时返回 unavailable，
     调用方退回「条目数 + 字节数」判定并在放行文案里留痕（不假装做过二次判定）。
     """
-    gate = _S2D_GATE_SCRIPT
+    gate = s2d_gate_path()
+    if not s2d_enabled():
+        return 'unavailable', f'§2D 集成未启用（{s2d_disabled_note()}）'
     if not gate or not os.path.exists(gate):
         return 'unavailable', f's2d_gate 不存在：{gate}'
     try:
@@ -245,7 +247,12 @@ def _xcopy_verdict_tail(info: dict, buckets: dict, roots: list, bn: str) -> dict
         info['status'] = 'mismatch'
         info['detail'] = '；'.join(items[:3]) + more
         if mism_f or absent:
-            info['detail'] += f'；另有 {len(mism_f)} 个同名条目内容不同、{len(absent)} 个同名条目不存在'
+            extra = []
+            if mism_f:
+                extra.append(f"{len(mism_f)} 个同名条目内容不同")
+            if absent:
+                extra.append(f"{len(absent)} 个未找到（含声明副本不存在/同名条目不存在；明细见上）")
+            info['detail'] += '；另有 ' + '、'.join(extra)
         return info
     if unknown or failures:
         info['status'] = 'unknown'

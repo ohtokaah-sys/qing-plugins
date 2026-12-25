@@ -1,11 +1,19 @@
-# destructive-gate 拆分蓝图（P1）
+# destructive-gate 拆分蓝图（P1 · 已完成切片回写版）
 
 包名: destructive-gate
 源文件: packages/destructive-gate/__init__.py
 
-## 0 结论
+## 0 结论（切片已执行完，本版为回写重批）
 
-按「确定性 AST 物理搬移 + 指定范围最小补丁」执行，不重写逻辑。libcst 1.9.0 已装 dev venv（运行期零新增依赖）。
+原蓝图（2026-12-10 批准，源 5157 行）的 S1–S21 已全部执行完：逻辑已物理搬入子包，
+入口 `__init__.py` 现为 399 行的 re-export + hooks 入口。
+本版把「模块职责 / 切片清单」改写成**当前源文件（399 行）已执行形态**的行区间：
+源文件 = 现在的 `__init__.py`，行区间 = 当前顶层语句边界（`ast` 校验起点）。
+原 5157 行口径的切片与符号清单留档于 §4.1（行号随切片漂移，仅作追溯）。
+本轮重批触发：20261224 两周查账报告 §4 遗留（a 蓝图回写重批）。
+
+原蓝图（2026-12-10）执行口径保留：按「确定性 AST 物理搬移 + 指定范围最小补丁」执行，不重写逻辑。
+libcst 1.9.0 已装 dev venv（运行期零新增依赖）。
 加载链实测见 `docs/refactor/loader-evidence.md`：顶层 `.py` 会被预执行，故入口采用 `hooks/` 子包。
 golden 基线：`tools/golden/destructive-gate/`（manifest.json 每例 sha）；diff 必须 0。
 
@@ -13,29 +21,29 @@ golden 基线：`tools/golden/destructive-gate/`（manifest.json 每例 sha）�
 
 | 模块 | 职责 | 源行区间 |
 |---|---|---|
-| `rules/patterns.py` | 根目录解析、判据表加载、启用开关（最底层） | 1-201 |
-| `rules/net.py` | SSH/网络外联判据与豁免（纯函数） | 202-438 |
-| `state/backup.py` | 备份归属判定、最近备份识别 | 439-631 |
-| `state/s2d.py` | §2D 判定主体：豁免/预算/pending/ledger | 632-973 |
-| `state/reprepare.py` | 自动准备与历史取证 | 974-1099 |
-| `evaluators/push_guard.py` | 产出重定向 + 受保护仓库 push 拦截 | 1100-1404 |
-| `shell/targets.py` | 写目标解析（tool 参数层） | 1405-1679 |
-| `shell/tokens.py` | 命令行分词与剥离：引号/sudo/前缀/heredoc | 1680-1999 |
-| `state/dirwide.py` | 目录级删除拦截 + C2 确认范围 | 2000-2362 |
-| `shell/bodies.py` | 脚本正文/批处理正文取证 | 2363-2714 |
-| `state/override.py` | 确认码生成/存储/校验/日志 | 2715-2934 |
-| `state/atq.py` | at 队列补偿、重启用意 | 2935-3108 |
-| `state/handoff.py` | 交接全权、软确认握手 | 3109-3283 |
-| `evaluators/scan.py` | 主管线 _scan_tool_call（顺序即语义） | 3284-3674 |
-| `state/xcopy.py` | 跨盘拷贝：形态/挂载/搜索 | 3675-3897 |
-| `state/xcopy_verify.py` | 跨盘拷贝：哈希核验与判定 | 3898-4141 |
-| `evaluators/messages.py` | 拦截文案拼装 + 批处理辅助 | 4142-4415 |
-| `rules/cost_table.py` | 价目表/标记词/策略读取 | 4416-4599 |
-| `evaluators/cost.py` | 支出闸运行时：命中/探测/记账 | 4600-4856 |
-| `evaluators/cost_verify.py` | 支出闸：授权链与闸门主体 | 4857-5104 |
-| `hooks/__init__.py` | 插件入口：register + pre/post（只 import 子模块） | 5105-5157 |
+| `__init__.py`（入口头部） | docstring + 标准库 import + PyYAML 可选导入 | 1-32 |
+| `rules/patterns.py` + `shell/tokens.py` | 判据表/根目录解析 + `_shlex_tokens` re-export | 33-61 |
+| `rules/net.py` | SSH/网络外联判据与豁免（纯函数） | 62-71 |
+| `rules/cost_table.py` | 价目表/标记词/策略读取 | 72-91 |
+| `evaluators/cost.py` | 支出闸运行时：命中/探测/记账 | 92-103 |
+| `evaluators/cost_verify.py` | 支出闸：授权链与闸门主体 | 104-117 |
+| `shell/tokens.py` | 命令行分词与剥离：引号/sudo/前缀/heredoc | 118-146 |
+| `state/backup.py` | 备份归属判定、最近备份识别 | 147-157 |
+| `state/s2d.py` + `rules/patterns.py` | §2D 判定主体 re-export + `_S2D_GATE_SCRIPT` | 158-182 |
+| `state/reprepare.py` | 自动准备与历史取证 | 183-189 |
+| `evaluators/push_guard.py` | 产出重定向 + 受保护仓库 push 拦截 | 190-211 |
+| `shell/targets.py` | 写目标解析（tool 参数层） | 212-224 |
+| `shell/bodies.py` | 脚本正文/批处理正文取证 | 225-256 |
+| `state/store.py` | 状态存储 | 257-273 |
+| `state/dirwide.py` | 目录级删除拦截 + C2 确认范围 | 274-309 |
+| `state/override.py` | 确认码生成/存储/校验/日志 | 310-327 |
+| `state/atq.py` | at 队列补偿、重启用意 | 328-345 |
+| `state/handoff.py` | 交接全权、软确认握手 | 346-353 |
+| `evaluators/messages.py` + `evaluators/scan.py` | 拦截文案拼装 + `_scan_tool_call` re-export | 354-368 |
+| `state/xcopy.py` | 跨盘拷贝：形态/挂载/搜索 | 369-388 |
+| `state/xcopy_verify.py` + `hooks/__init__.py` | 哈希核验 re-export + 插件入口 register | 389-399 |
 
-覆盖：L1 到末行、首尾相接、无缝、无重叠；每段落在顶层语句边界。
+覆盖：L1 到末行（399）、首尾相接、无缝、无重叠；每段起点均落在当前源文件的顶层语句边界。
 
 ## 2 接口签名
 
@@ -63,31 +71,60 @@ golden 基线：`tools/golden/destructive-gate/`（manifest.json 每例 sha）�
 
 | 切片 | 源行区间 | 产出模块 | 验证命令 |
 |------|---------|---------|---------|
-| S1 | 1-201 | `rules/patterns.py` | `python3 tools/verify_slice.py destructive-gate` |
-| S2 | 202-438 | `rules/net.py` | `python3 tools/verify_slice.py destructive-gate` |
-| S3 | 439-631 | `state/backup.py` | `python3 tools/verify_slice.py destructive-gate` |
-| S4 | 632-973 | `state/s2d.py` | `python3 tools/verify_slice.py destructive-gate` |
-| S5 | 974-1099 | `state/reprepare.py` | `python3 tools/verify_slice.py destructive-gate` |
-| S6 | 1100-1404 | `evaluators/push_guard.py` | `python3 tools/verify_slice.py destructive-gate` |
-| S7 | 1405-1679 | `shell/targets.py` | `python3 tools/verify_slice.py destructive-gate` |
-| S8 | 1680-1999 | `shell/tokens.py` | `python3 tools/verify_slice.py destructive-gate` |
-| S9 | 2000-2362 | `state/dirwide.py` | `python3 tools/verify_slice.py destructive-gate` |
-| S10 | 2363-2714 | `shell/bodies.py` | `python3 tools/verify_slice.py destructive-gate` |
-| S11 | 2715-2934 | `state/override.py` | `python3 tools/verify_slice.py destructive-gate` |
-| S12 | 2935-3108 | `state/atq.py` | `python3 tools/verify_slice.py destructive-gate` |
-| S13 | 3109-3283 | `state/handoff.py` | `python3 tools/verify_slice.py destructive-gate` |
-| S14 | 3284-3674 | `evaluators/scan.py` | `python3 tools/verify_slice.py destructive-gate` |
-| S15 | 3675-3897 | `state/xcopy.py` | `python3 tools/verify_slice.py destructive-gate` |
-| S16 | 3898-4141 | `state/xcopy_verify.py` | `python3 tools/verify_slice.py destructive-gate` |
-| S17 | 4142-4415 | `evaluators/messages.py` | `python3 tools/verify_slice.py destructive-gate` |
-| S18 | 4416-4599 | `rules/cost_table.py` | `python3 tools/verify_slice.py destructive-gate` |
-| S19 | 4600-4856 | `evaluators/cost.py` | `python3 tools/verify_slice.py destructive-gate` |
-| S20 | 4857-5104 | `evaluators/cost_verify.py` | `python3 tools/verify_slice.py destructive-gate` |
-| S21 | 5105-5157 | `hooks/__init__.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S1 | 1-32 | `__init__.py`（入口头部） | `python3 tools/verify_slice.py destructive-gate` |
+| S2 | 33-61 | `rules/patterns.py` + `shell/tokens.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S3 | 62-71 | `rules/net.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S4 | 72-91 | `rules/cost_table.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S5 | 92-103 | `evaluators/cost.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S6 | 104-117 | `evaluators/cost_verify.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S7 | 118-146 | `shell/tokens.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S8 | 147-157 | `state/backup.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S9 | 158-182 | `state/s2d.py` + `rules/patterns.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S10 | 183-189 | `state/reprepare.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S11 | 190-211 | `evaluators/push_guard.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S12 | 212-224 | `shell/targets.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S13 | 225-256 | `shell/bodies.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S14 | 257-273 | `state/store.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S15 | 274-309 | `state/dirwide.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S16 | 310-327 | `state/override.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S17 | 328-345 | `state/atq.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S18 | 346-353 | `state/handoff.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S19 | 354-368 | `evaluators/messages.py` + `evaluators/scan.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S20 | 369-388 | `state/xcopy.py` | `python3 tools/verify_slice.py destructive-gate` |
+| S21 | 389-399 | `state/xcopy_verify.py` + `hooks/__init__.py` | `python3 tools/verify_slice.py destructive-gate` |
 
-每片一 commit；compile / golden diff=0 / 隔离 import 全过才提交；任何一片不过就停在该片。
+口径说明：S1–S21 是**切片执行完之后**对当前入口文件（399 行 re-export 分块）的重新编号，
+每块对应入口里 `from .<subpkg> import ...` 的 re-export 段；原 2026-12-10 蓝图的 S1–S21
+（5157 行源）已执行完，留档见 §4.1。每片一 commit；compile / golden diff=0 / 隔离 import 全过才提交。
 
-## 4.1 切片符号清单（行号仅参考，按符号名搬移）
+## 4.1 历史切片留档（原 5157 行源，已执行完，行号仅参考）
+
+| 切片 | 原源行区间 | 产出模块 |
+|------|---------|---------|
+| S1 | 1-201 | `rules/patterns.py` |
+| S2 | 202-438 | `rules/net.py` |
+| S3 | 439-631 | `state/backup.py` |
+| S4 | 632-973 | `state/s2d.py` |
+| S5 | 974-1099 | `state/reprepare.py` |
+| S6 | 1100-1404 | `evaluators/push_guard.py` |
+| S7 | 1405-1679 | `shell/targets.py` |
+| S8 | 1680-1999 | `shell/tokens.py` |
+| S9 | 2000-2362 | `state/dirwide.py` |
+| S10 | 2363-2714 | `shell/bodies.py` |
+| S11 | 2715-2934 | `state/override.py` |
+| S12 | 2935-3108 | `state/atq.py` |
+| S13 | 3109-3283 | `state/handoff.py` |
+| S14 | 3284-3674 | `evaluators/scan.py` |
+| S15 | 3675-3897 | `state/xcopy.py` |
+| S16 | 3898-4141 | `state/xcopy_verify.py` |
+| S17 | 4142-4415 | `evaluators/messages.py` |
+| S18 | 4416-4599 | `rules/cost_table.py` |
+| S19 | 4600-4856 | `evaluators/cost.py` |
+| S20 | 4857-5104 | `evaluators/cost_verify.py` |
+| S21 | 5105-5157 | `hooks/__init__.py` |
+
+
+### 4.1.1 切片符号清单（行号仅参考，按符号名搬移）
 
 | 切片 | 符号名 | 产出模块 | 状态 |
 |---|---|---|---|
@@ -98,6 +135,11 @@ golden 基线：`tools/golden/destructive-gate/`（manifest.json 每例 sha）�
 
 ## 5 批准
 
-- 批准人: 审计协作方（代用户）
-- 批准日期: 2026-12-10
-- 蓝图sha256: e53d8d2df18ad972f7d417b63ac36dad598d223aea3adcace54cab548e6e4731
+- 批准人: 小D（代杨旸，2026-12-25）
+- 批准日期: 2026-12-25
+- 蓝图sha256: ed016a15268cf5d09277b77a80f7f2f7728d4deaf39224fc4f579732993e8314
+
+本轮重批说明（2026-12-25）：蓝图改写为「已完成切片」形态后重算 sha；批准人=小D（代杨旸，2026-12-25），
+经小D 独立核验后于 2026-12-25 代杨旸确认，写者常青不自签。原 2026-12-10 批准记录（审计协作方（代用户）代批，
+sha=e53d8d2df18ad972f7d417b63ac36dad598d223aea3adcace54cab548e6e4731）随本版改写作废。
+

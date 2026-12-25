@@ -24,8 +24,10 @@ from ..shell.bodies import (
     _script_body_sources,
     _script_body_text,
 )
+from ..shell.expand import expand_text, find_delete_targets
 from ..shell.targets import _S2D_WRITE_ENABLED, _is_write_tool, _tool_name_candidates
-from ..state.atq import _restart_intent
+from ..state.atq import _restart_intent, _at_script_bodies
+from ..state.override import _peek_override
 from ..state.backup import _extract_target_path, _has_recent_backup, _is_backup_artifact
 from ..state.dirwide import _dirwide_s2d_block
 from ..state.handoff import _soft_confirm_gate
@@ -33,6 +35,19 @@ from ..state.s2d import _S2D_FILE_RULES, _s2d_ok
 from ..state.xcopy_verify import _xcopy_backup_verdict
 from .messages import _batch_is_readonly, _build_block_message
 from .scan_s2d import _scan_backup_guards, _scan_v4a_branch, _scan_write_targets
+
+def _merge_at_bodies(body_text: str, scan_text: str):
+    """P2 #11：把 at -f / at < 投递正文并入正文扫描；返回 (merged_text, block_msg_or_None)。"""
+    try:
+        at_txt = "\n".join(_at_script_bodies(scan_text))
+    except Exception as exc:  # noqa: BLE001  # reason: 读不到 at 投递正文不能当干净 → fail-closed 拦截
+        logger.error("destructive-gate: at 投递正文读取异常（fail-closed）: %s", exc, exc_info=True)
+        return body_text, (f"🚫 破坏性操作门禁 · at 投递正文读取异常（fail-closed）\n"
+                           f"异常：{type(exc).__name__}: {exc}")
+    if not at_txt:
+        return body_text, None
+    return ((body_text + "\n" + at_txt) if body_text else at_txt), None
+
 
 def _scan_tool_call(tool_name: str, args: Any) -> tuple[str, str]:
     """返回 (action, message)。action ∈ {'block', 'pass'}。
@@ -60,8 +75,21 @@ def _scan_tool_call(tool_name: str, args: Any) -> tuple[str, str]:
     # 剥离确认码再匹配规则——避免确认码干扰命令模式（如 DELETE ... @confirm:XXX 破坏结尾断言）
     scan_text = re.sub(r'@confirm:[0-9A-Fa-f]{6}\b', '', combined).strip()
 
+    # 2026-12-20 间接寻址止血：先把 shell 词法层能确定性展开的间接形态（$VAR / $(echo W) /
+    # cd / ln -s / rm 长选项）展开成字面路径，再用**既有判据**匹配展开后的命令（规则表一字未改）。
+    # 展开不了且落在写/删目标位置 → IND-001 fail-closed；展开后逐字相同 ⇒ 零影响。
+    scan_text, args, _xp_blk = _shell_expand_stage(tool_name, scan_text, args, confirm_match)
+    if _xp_blk:
+        return _xp_blk
+
     # 2026-10-21：读被调用脚本的正文（命令模式二次匹配用；补 `bash saved.sh` 侧门）
     _body_text = _script_body_text(scan_text)
+    # P2 #11（2026-12-24）：at -f / at < 投递的正文以前只进 GW-002 补扫，DEV/ENC/NET 正文规则不吃 → 漏扫。
+    # 这里把它并入统一 _body_text（只对 terminal；_at_script_bodies 自身有 5 篇/256KiB 上限）。
+    if tool_name == "terminal":
+        _body_text, _at_block = _merge_at_bodies(_body_text, scan_text)
+        if _at_block:
+            return "block", _at_block
 
     v4a_files = _extract_v4a_files(args)
     if v4a_files:
@@ -93,6 +121,10 @@ def _scan_tool_call(tool_name: str, args: Any) -> tuple[str, str]:
     _net_blk = _net_supplement_block(tool_name, scan_text)
     if _net_blk:
         return _net_blk
+
+    _fd_blk = _find_delete_block(tool_name, scan_text)
+    if _fd_blk:
+        return _fd_blk
 
     return 'pass', ''
 
@@ -283,6 +315,8 @@ def _locate_body_hit(match, scan_text: str):
     """
 
     _off = 0
+    _body_src = None
+    _body_line = 0
     for _sp, _bd in _script_body_sources(scan_text):
         _seg_end = _off + len(_bd)
         if _off <= match.start() < _seg_end:
@@ -292,16 +326,20 @@ def _locate_body_hit(match, scan_text: str):
             break
         _off = _seg_end + 1        # +1 = 拼接时插入的那个 "\n"
 
-    return None, 0
+    # 上游评审 #171163 第 3 条的同一族缺陷：这里原先**恒定** `return None, 0`，
+    #   上面算出的 _body_src/_body_line 全被丢掉 ⇒ 文案永远走「未能定位」分支（假信号）。
+    return _body_src, _body_line
 
 
 
 def _body_hit_message(tool_name: str, p: dict, _found: dict) -> str:
     """设备级不可逆操作藏在脚本里：不给 override、不走路径提取，直接硬拦。"""
-    _body_src = _found['body_src']
-    _body_line = _found['body_line']
+    _body_src = _found.get('body_src')
+    _body_line = _found.get('body_line')
 
-    if _body_hit:
+    # 上游评审 #171163 第 3 条：这里原先引用 `_body_hit` —— 它既不是参数、也不是模块级变量
+    #   （只是 _find_pattern_match 的局部量）⇒ 命中脚本正文时必然 NameError。改成读 _found。
+    if _found.get('body_hit'):
         # 设备级不可逆操作藏在脚本里：不给 override、不走路径提取，直接硬拦。
         # 2026-10-22：文案必须说清「命令行里没有、是脚本正文第 N 行」——
         #   否则用户会以为自己的命令写错了（整夜误拦的真因就是这句没说清）。
@@ -309,14 +347,20 @@ def _body_hit_message(tool_name: str, p: dict, _found: dict) -> str:
         _bsrc = _body_src or "(未定位到脚本)"
         # 定位不到时不再印「第 0 行」：那是无效信息，会把排查引到不存在的行上
         if _body_src and _body_line:
-            _loc_desc = f"是脚本 {_body_src} 的第 {_body_line} 行含该操作"
+            # 行号口径（审计发现，2026-12-20）：_script_body_sources 交给匹配的是**去注释后**的正文
+            #   （shebang / 整行注释已被剥掉），所以这里是「正文第 N 行」，文件真实行号 ≥ N。
+            #   定位修好后第一次有真值给用户看，若仍写「第 N 行」会被当成文件行号 ⇒ 用户以为门禁误拦。
+            _loc_desc = (f"是脚本 {_body_src} 的正文第 {_body_line} 行含该操作"
+                         f"（按去注释后的正文计；文件真实行号不小于 {_body_line}）")
         else:
             _loc_desc = "来自被调用脚本的正文（未能定位到具体脚本/行号：命中的是拼接后的正文）"
         logger.warning("destructive-gate BLOCKED (script body): tool=%s pattern=%s script=%s line=%s",
                        tool_name, p['id'], _bsrc, _bpos)
         _bguide = p['guide'].replace('{date}', datetime.now().strftime('%Y%m%d_%H%M'))
         _bguide = _bguide.replace('{filename}', '<?>').replace('{path}', '<?>')
-        return 'block', (
+        # 上游评审 #171163 第 4 条：这里原先 `return 'block', (...)`，调用方（scan.py:199）
+        #   又包一层 `('block', _body_hit_message(...))` ⇒ 拦截文案变成嵌套 tuple。只回文案。
+        return (
             f"🚫 破坏性操作门禁 · 被调用脚本正文命中硬拦截规则\n\n"
             f"规则号：{p['id']}（{p['desc']}）\n"
             f"命令行里没有该操作 —— {_loc_desc}\n\n"
@@ -324,6 +368,12 @@ def _body_hit_message(tool_name: str, p: dict, _found: dict) -> str:
             f"若这只是夹具/测试里的字面量、本次并不会真执行，请把该字面量改成不对应真实设备的写法。\n"
             f"如确需执行，请直接给出操作对象并按下列引导处理。\n\n{_bguide}"
         )
+    # 防御：调用方只在 body_hit 命中时进本函数。走到这里说明传参错了 ——
+    #   给一条**可用**的拦截文案，而不是隐式 None（上游第 4 条要的就是“usable block message”）。
+    logger.warning("destructive-gate BLOCKED (script body, no body_hit flag): tool=%s pattern=%s",
+                   tool_name, p['id'])
+    return (f"🚫 破坏性操作门禁 · 规则 {p['id']}（{p['desc']}）命中了被调用脚本的正文，已阻断。\n"
+            f"（内部标记异常：_found 未带 body_hit；请把这条连同命令一起报给维护者。）")
 
 
 def _fs_verdict(p: dict, match, args: Any, tool_name: str, scan_text: str, now_str: str):
@@ -400,15 +450,68 @@ def _rule_action(p: dict, match, args: Any, now_str: str, _xcopy_info, tool_name
 
 
 
+_SHELL_TOOLS = frozenset({"terminal"})
+# 只对 terminal 做词法展开：execute_code 的 code 是 Python（`$` 不表示变量、newline 不分段），
+# 展开会把字符串字面量搞乱。Python 侧的间接寻址由 §2D 写目标解析单独负责。
+
+
+def _args_expanded(args: Any, text: str) -> dict:
+    """展开后的命令文本回填进 args（§2D 写目标 / 重启检测读 args，不只读 scan_text）。"""
+    out = dict(args)
+    for key in ("command", "code"):
+        if isinstance(out.get(key), str):
+            out[key] = text
+    return out
+
+
+def _indirect_unresolved_block(unresolved: list):
+    """IND-001：写/删目标含无法确定性展开的部分 → fail-closed（看不清的目标不放行）。"""
+    logger.warning("destructive-gate BLOCKED (indirect unresolved): %s", unresolved[:5])
+    return 'block', ("🚫 破坏性操作门禁 · IND-001 间接寻址无法展开（fail-closed）\n\n"
+                     f"命令里的写/删目标含无法确定性解析的部分：{' , '.join(sorted(set(unresolved))[:5])}\n\n"
+                     "判据不能对「看不清的目标」放行（历史上正是这类间接形态绕过了字面判据）。\n"
+                     "改成字面绝对路径后重试；确实要动，就在你自己的终端里手动执行。")
+
+
+def _find_delete_block(tool_name: str, scan_text: str):
+    """FIND-001：`find … -delete` / `-exec rm` 是批量递归删除，与 RM-001 同级拦。"""
+    if tool_name not in _SHELL_TOOLS:
+        return None
+    targets = find_delete_targets(scan_text)
+    if not targets:
+        return None
+    logger.warning("destructive-gate BLOCKED (find -delete): %s", targets[:3])
+    return 'block', ("🚫 破坏性操作门禁 · FIND-001（find 递归删除，对齐 RM-001）\n\n"
+                     f"目标：{', '.join(targets[:5])}\n\n"
+                     "find -delete / -exec rm 等价于批量 rm，绕过 rm 判据不能当没事发生。\n"
+                     "先备份并列出清单，或手动在你的终端里删。")
+
+
+def _shell_expand_stage(tool_name: str, scan_text: str, args: Any, confirm_match):
+    """归一化前置：返回 (展开后文本, 回填后的 args, block 结果或 None)。
+
+    只对 shell 工具生效；展开后逐字相同 ⇒ 原文/原 args 直接透传（零影响）。
+    """
+    if tool_name not in _SHELL_TOOLS:
+        return scan_text, args, None
+    xp = expand_text(scan_text)
+    _confirmed = bool(confirm_match) and _peek_override(confirm_match.group(1), scan_text)
+    if xp.unresolved and not _confirmed:
+        return scan_text, args, _indirect_unresolved_block(xp.unresolved)
+    if not xp.rewritten:
+        return scan_text, args, None
+    return xp.text, _args_expanded(args, xp.text), None
+
+
 def _net_supplement_block(tool_name: str, scan_text: str):
     """NET 补充判定：解析出非白名单远程主机即拦，不依赖 regex 是否恰好命中。"""
-
     # 2026-10-21：NET 补充判定。
     # 规则表在 /etc（root 0444 + chattr +i）不可改，其正则覆盖不全——例如 NET-002 要求
     # 「第二个非空 token 形如 user@host」，`scp user@外部:/f 白名单:/tmp`（远端作为源）
     # 根本不进正则，也就轮不到 exempt 逻辑。这里用解析结果兜底：
     # 只要解析出「有远程目标不在允许清单」，就按 NET 违规拦，不依赖 regex 是否恰好命中。
-    if tool_name != "terminal":
+    # P2 #14（2026-12-24）：原来只扫 terminal 通道；execute_code 里的 subprocess/远程命令是同一风险面。
+    if tool_name not in ("terminal", "execute_code"):
         return None
     _off = _net_offenders(scan_text)
     if not _off:

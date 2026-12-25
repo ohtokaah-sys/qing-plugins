@@ -14,7 +14,7 @@ import time
 
 def degraded(where: str, detail: str) -> None:
     """写一条降级留痕。自身失败不抛——否则「降级」会升级成「崩溃」。"""
-    base = os.environ.get("HERMES_HOME") or os.path.expanduser("~/.hermes")
+    base = os.environ.get("HERMES_HOME") or os.path.join(os.path.expanduser("~"), ".hermes")  # canonical HERMES_HOME fallback (import-free, defined once here)
     p = pathlib.Path(base) / "state" / "degraded.jsonl"
     rec = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "where": where, "detail": str(detail)[:500]}
     try:

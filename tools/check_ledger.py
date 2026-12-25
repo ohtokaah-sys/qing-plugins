@@ -29,13 +29,14 @@ KEYS = {
     "设计如此": "bydesign",
     "另案待修": "pending",
     "已知 fail-open": "failopen",
+    "已修": "fixed",
 }
 
 ROW = re.compile(r"^\|\s*(\d+)\s*\|")          # 明细行：首列是纯数字序号
 COL = re.compile(r"^\|\s*判定＝([^|]+?)\s*\|\s*\**(\d+)\**\s*\|")  # 汇总表：| 判定＝X | N |
 TOTAL = re.compile(r"^\|\s*总条数\s*\|\s*\**(\d+)\**\s*\|")
 SUMCHECK = re.compile(r"^\|\s*加总校验\s*\|")
-LINE = re.compile(r"`?LEDGER\s+total=(\d+)\s+misjudge=(\d+)\s+bydesign=(\d+)\s+pending=(\d+)\s+failopen=(\d+)")
+LINE = re.compile(r"`?LEDGER\s+total=(\d+)\s+misjudge=(\d+)\s+bydesign=(\d+)\s+pending=(\d+)\s+failopen=(\d+)(?:\s+fixed=(\d+))?")
 
 
 def main(argv=None):
@@ -105,8 +106,10 @@ def main(argv=None):
         else:
             print("LEDGER-CHECK FAIL | 文末没找到 `LEDGER total=… misjudge=… bydesign=… pending=… failopen=…` 口径行")
         return 1
+    # fixed= 为 2026-12-24 新增键（缺省 0 兼容旧行）；总条数仍=明细行数
     canon: dict = dict(zip(("total", "misjudge", "bydesign", "pending", "failopen"),
                            (int(m.group(i)) for i in range(1, 6))))
+    canon["fixed"] = int(m.group(6) or 0)
 
     bad = []
     if table_total != n_rows:

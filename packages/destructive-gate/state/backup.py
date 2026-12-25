@@ -9,8 +9,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
-from ..rules.patterns import _S2D_GATE_SCRIPT, _hermes_root, logger
+from ..rules.patterns import _hermes_root, logger
 from ..shell.tokens import _strip_shell_tail
+from .s2d_bridge import s2d_disabled_note, s2d_enabled, s2d_gate_path
 
 # ---- 以下为自 __init__.py 逐字节搬移的原文（不含任何改写）----
 
@@ -65,6 +66,45 @@ def _is_backup_artifact(path: str) -> bool:
 
 
 _BACKUP_JUDGE_TIMEOUT = 20
+# 归因判据停用的「只出声一次」标志（§2D 集成未启用时；见 _backup_attributable）
+_ATTRIB_DOWN = {"logged": False}
+
+
+def _inpkg_content_same(target: str, bak: Path) -> bool:
+    """包内自带的备份内容比对（s2d_gate 助手不在时用）：文件比 sha256，目录比相对路径+内容摘要。
+
+    任一边不存在 / 读不了 ⇒ False（fail-closed：无法证明「这份备份就是目标当前内容」就不当备份用）。
+    """
+    try:
+        tp = Path(target)
+        if not tp.exists() or not bak.exists():
+            return False
+        if tp.is_dir() or bak.is_dir():
+            if not (tp.is_dir() and bak.is_dir()):
+                return False
+
+            def _digest(root):
+                out = []
+                for dirpath, dirnames, filenames in os.walk(root):
+                    dirnames.sort()
+                    rel = os.path.relpath(dirpath, root)
+                    for fn in sorted(filenames):
+                        p = os.path.join(dirpath, fn)
+                        key = os.path.join(rel, fn)
+                        if os.path.islink(p):
+                            out.append((key, "l:" + os.readlink(p)))
+                        else:
+                            with open(p, "rb") as fh:
+                                out.append((key, hashlib.sha256(fh.read()).hexdigest()))
+                return out
+
+            return _digest(tp) == _digest(bak)
+        if tp.stat().st_size != bak.stat().st_size:
+            return False
+        with open(tp, "rb") as a, open(bak, "rb") as b:
+            return hashlib.sha256(a.read()).hexdigest() == hashlib.sha256(b.read()).hexdigest()
+    except OSError:
+        return False
 
 
 def _backup_attributable(target: str, bak: Path) -> bool:
@@ -72,12 +112,22 @@ def _backup_attributable(target: str, bak: Path) -> bool:
 
     病灶：`_has_recent_backup` 原来只判「有文件 + 非空 + 时间戳新鲜」⇒ 同目录放一个
     7 字节垃圾 `<目标>.bak.<当前秒>` 就能拿到「先备份再删」的通行证（探针实测 True）。
-    判据不在这里另写一份：直接问 §2D 的执法者 `s2d_gate.py is-valid-backup`
-    （内部 `_content_same`，与 verify/cancel/verify-all 同口径）。两份各写一份必然漂移。
+    判据优先问 §2D 的执法者 `s2d_gate.py is-valid-backup`（内部 `_content_same`，与 verify 同口径）；
+    s2d 助手不在时改走**包内自带的内容比对** `_inpkg_content_same`（#173487 第 3 条：空壳+新鲜不算备份）。
     取不到判据（脚本缺失/超时/异常）⇒ 按无效处理并出声（fail-closed）。
     """
+    if not s2d_enabled():
+        # 上游评审 #171163 第 1 条让这里「直接放行」，被 #173487 第 3 条驳回：
+        #   「只要非空+新鲜就认」= 空壳备份可通行。改为包内自己比内容，不再依赖外部助手。
+        same = _inpkg_content_same(target, Path(bak))
+        if not _ATTRIB_DOWN["logged"]:
+            logger.warning("destructive-gate: §2D 集成未启用 ⇒ 备份归因改用包内内容比对（%s）", s2d_disabled_note())
+            _ATTRIB_DOWN["logged"] = True
+        if not same:
+            logger.warning("destructive-gate: backup %s 与目标当前内容不一致（包内比对）⇒ 不算有效备份", bak.name)
+        return same
     try:
-        r = subprocess.run([sys.executable, _S2D_GATE_SCRIPT, "is-valid-backup",
+        r = subprocess.run([sys.executable, s2d_gate_path(), "is-valid-backup",
                             str(target), str(bak)],
                            capture_output=True, text=True, timeout=_BACKUP_JUDGE_TIMEOUT)
     except (OSError, subprocess.SubprocessError) as e:
@@ -123,9 +173,10 @@ def _backup_usable(path: str, bak, cutoff: float) -> bool:
     """单个候选 .bak：非空 → 名字里时间戳（或退回 mtime）→ 未过期且内容可归因。"""
 
     try:
-        if bak.stat().st_size == 0:
-            return False
+        st = bak.stat()            # 2026-11-01 补审：文件刚被删/无权限不能把异常抛穿
     except OSError:
+        return False
+    if st.st_size == 0:             # 空文件不算备份
         return False
 
     # 2026-09-11: 格式无关解析——兼容 4 位分钟级（历史）与 6 位秒级（s2d_gate 现用），
@@ -143,40 +194,24 @@ def _backup_usable(path: str, bak, cutoff: float) -> bool:
         raw_ts = ts_match.group(1)
         fmt = '%Y%m%d_%H%M%S' if len(raw_ts) == 15 else '%Y%m%d_%H%M'
         try:
-            bak_time = datetime.strptime(raw_ts, fmt).timestamp()
-            # 2026-11-01 修（独立审查 D-3）：原来只有下界，写一个未来时间戳
-            # （29991231_2359）就能拿到永不过期的通行证。加上界。
-            if bak_time > time.time() + 60:
-                logger.warning("destructive-gate: backup %s 时间戳在未来，视为伪造，忽略", bak.name)
-                return False
-            try:
-                _size_ok = bak.stat().st_size > 0
-            except OSError:            # 2026-11-01 补审：文件刚被删/无权限不能把异常抛穿
-                _size_ok = False
-            if bak_time > cutoff and _size_ok:
-                # 2026-11-12（D4）：时间戳/非空只是「像备份」，还要内容可归因才算数。
-                if not _backup_attributable(path, bak):
-                    return False
-                logger.info("destructive-gate: backup %s (timestamp=%s) accepted",
-                            bak.name, raw_ts)
-                return True
+            bak_time, _label = datetime.strptime(raw_ts, fmt).timestamp(), f"timestamp={raw_ts}"
         except (ValueError, OSError):
-            pass
+            return False                              # 名字带时间戳却解析不了 ⇒ 不算备份
     else:
-        try:
-            if bak.stat().st_mtime > time.time() + 60:
-                logger.warning("destructive-gate: backup %s mtime 在未来，视为伪造，忽略", bak.name)
-                return False
-            if bak.stat().st_mtime > cutoff and bak.stat().st_size > 0:
-                if not _backup_attributable(path, bak):
-                    return False
-                logger.info("destructive-gate: backup %s (mtime, no timestamp) accepted", bak.name)
-                return True
-        except OSError:
-            pass
+        bak_time, _label = st.st_mtime, "mtime, no timestamp"
 
-    return False
-
+    # 2026-11-01 修（独立审查 D-3）：原来只有下界，写一个未来时间戳
+    # （29991231_2359）就能拿到永不过期的通行证。加上界。
+    if bak_time > time.time() + 60:
+        logger.warning("destructive-gate: backup %s %s 在未来，视为伪造，忽略", bak.name, _label)
+        return False
+    if bak_time <= cutoff:
+        return False
+    # 2026-11-12（D4）：时间戳/非空只是「像备份」，还要内容可归因才算数。
+    if not _backup_attributable(path, bak):
+        return False
+    logger.info("destructive-gate: backup %s (%s) accepted", bak.name, _label)
+    return True
 
 
 def _cmd_hash(command: str) -> str:

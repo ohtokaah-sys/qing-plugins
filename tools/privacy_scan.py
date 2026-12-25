@@ -54,7 +54,9 @@ TERMS_ENV = "PRIVACY_TERMS"          # evidence.py 用它把私有清单递进�
 # 匹配前先把这个字面量遮掉——遮的是这串字，不是整行，所以同一行上的别的泄漏照样报。
 ALLOW_LITERALS = (
     "ohtokaah-sys",
-    "ohtok@users.noreply.github.com",
+    # GitHub noreply 地址不指向个人邮箱（形如 <id>+<user>@users.noreply.github.com），
+    # 2026-12-20 起按域名后缀放行，避免把本文件名写进白名单而自命中。
+    "@users.noreply.github.com",
 )
 
 # 家目录根后面那一段如果落在这些「标准目录名 / 通用占位」里，就不当用户名：

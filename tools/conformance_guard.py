@@ -14,6 +14,7 @@
 """
 
 import contextlib
+import os
 import importlib
 import importlib.util
 import json
@@ -248,6 +249,8 @@ def injected_hooks(plan):
 
 
 def main():
+    # C5 夹具是「NAS 写重叠面」（host_only 规则）：显式开启，否则 destructive-gate 默认不加载 NAS-001/002
+    os.environ["HERMES_DG_HOST_RULES"] = "1"
     load("destructive_gate", PKGS / "destructive-gate")
     load("l0_safety_guard", PKGS / "l0-safety-guard")
     dg = importlib.import_module("destructive_gate.guard_protocol")

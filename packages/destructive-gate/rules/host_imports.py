@@ -11,8 +11,22 @@ from pathlib import Path
 
 
 def _scripts_dir() -> str:
-    # 本文件在 <pkg>/rules/，与 cost_table._cost_scripts_dir 同深度
-    return os.path.join(str(Path(__file__).resolve().parents[3]), "scripts")
+    """宿主脚本目录解析顺序（2026-12-24 可移植性 G3）：
+    1) 显式 env DG_SCRIPTS_DIR（跨机器/跨布局推荐，不依赖本机路径）
+    2) <repo>/scripts（仓内开发/CI 布局：<repo>/packages/<pkg>/rules/ 上溯 3 层）
+    3) $HERMES_HOME/scripts（缺省 ~/.hermes/scripts，host 安装布局）
+    只取第一个确实含 gate_lib.py 的候选；都不含则返回最后一个（$HERMES_HOME 系），调用方报缺。
+    """
+    env = os.environ.get("DG_SCRIPTS_DIR", "").strip()
+    if env:
+        return env
+    home = os.environ.get("HERMES_HOME") or os.path.join(os.path.expanduser("~"), ".hermes")  # canonical HERMES_HOME fallback
+    repo_scripts = os.path.join(str(Path(__file__).resolve().parents[3]), "scripts")  # repo-dev candidate (external exemption: portability_exemptions.yaml)
+    cands = [repo_scripts, os.path.join(home, "scripts")]
+    for c in cands:
+        if os.path.isfile(os.path.join(c, "gate_lib.py")):
+            return c
+    return cands[-1]
 
 
 def load_host_module(mod_name: str):

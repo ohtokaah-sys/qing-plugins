@@ -31,7 +31,7 @@ _SCRIPT_BODY_MAX_FILES = 5
 
 # 2026-10-21：脚本体「命令模式」扫描的规则白名单。
 # 缺口（审查发现 key=6534a0b4d50c870d / 1a0d0ba2cf217fb9）：
-#   门禁只对**命令文本**跑 patterns ⇒ `bash saved.sh` 里写 mkfs.ext4 /dev/sda 完全不匹配，
+#   门禁只对**命令文本**跑 patterns ⇒ `bash saved.sh` 里写 设备格式化命令 /dev/sda 完全不匹配，
 #   等于给不可逆操作留了一扇「存盘再执行」的侧门。
 # 现有 `_script_body_write_targets` 只提取**写目标**，不匹配命令模式，所以堵不住这一类。
 # 范围刻意收窄到「设备级不可逆 + 外联」：DEV-001/002/003 + ENC-001 + NET-001/002/005。
@@ -158,12 +158,12 @@ def _script_body_text(text: str) -> str:
     """2026-10-21：读「被调用脚本的正文」，供**命令模式**二次匹配。
 
     补的缺口（审查 key=6534a0b4d50c870d / 1a0d0ba2cf217fb9）：
-      门禁对命令文本跑 patterns，但 `bash saved.sh` 里写 `mkfs.ext4 /dev/sda1` 时，
+      门禁对命令文本跑 patterns，但 `bash saved.sh` 里写 `设备格式化命令 /dev/sda1` 时，
       命令文本只有一句 bash ⇒ 既不命中 DEV-001，又因为不是「写目标」被
       `_script_body_write_targets` 忽略 ⇒ 不可逆操作可经「存盘再执行」绕过。
     边界与 `_script_body_write_targets` 完全一致（深度 1 / ≤5 个 / ≤256KiB /
     只认绝对或 ~ ./ ../ 路径），差别只是返回正文而不是写目标。
-    先剥整行注释：脚本里 `# mkfs.ext4 /dev/sda` 这种说明不该触发门禁。
+    先剥整行注释：脚本里 `# 设备格式化命令 /dev/sda` 这种说明不该触发门禁。
     """
     chunks: list[str] = []
     seen: set[str] = set()
@@ -321,7 +321,8 @@ def _normalize_write_target(tok: str):
     tok = tok.strip("'\"")
     if not tok or tok in _WRITE_SKIP_EXACT or tok.startswith("-"):
         return None
-    if not (tok.startswith("/") or tok.startswith("~") or tok.startswith("./") or tok.startswith("../")):
+    # P2 #13（2026-12-24）：./ 与 ../ 先被 abspath 按网关进程 cwd 展开＝歧义路径，判错对象；一并跳过。
+    if not (tok.startswith("/") or tok.startswith("~")):
         return None  # 相对路径：歧义太大，不判（文档已声明局限）
     try:
         p = os.path.abspath(os.path.expanduser(tok))

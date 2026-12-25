@@ -5,10 +5,10 @@ import re
 import time
 from typing import Optional
 
-from ..rules.patterns import _pending_override, logger
+from ..rules.patterns import _hermes_root, logger
 from ..shell.tokens import _atrm_job_ids, _strip_comment_lines, _strip_doc_mentions, _strip_heredoc_bodies
 from .backup import _cmd_hash
-from .override import _gen_override_code, _log_override, _verify_override
+from .s2d_bridge import s2d_gate_path
 from . import s2d as _s2d
 from .s2d import _ledger_closed
 
@@ -51,13 +51,15 @@ def _atrm_s2d_block(scan_text: str) -> Optional[str]:
                     f"at job {rec.get('at_id')} 属于未结案的 §2D pending 记录：\n  {target}\n\n"
                     "atrm 只撤 at、**不结案 pending**——会留下悬空记录（s2d_audit 每 30 分钟报警，\n"
                     "reconcile 判 🔴 DANGER）。改用（撤 at + 结案，一步到位）：\n"
-                    f"  python3 ~/.hermes/scripts/s2d_gate.py cancel {target}\n"
+                    f"  python3 {s2d_gate_path()} cancel {target}\n"
                 )
         return None
-    except Exception:  # noqa: BLE001 —— 见 docstring：本规则内部异常 → 放行
-    # reason: 仅记录日志，不改变后续流程（旁路降级）
-        logger.warning("destructive-gate: atrm-s2d guard internal error, fail-open", exc_info=True)
-        return None
+    except Exception as exc:  # noqa: BLE001 —— P2 2026-12-24：fail-closed（原放行）
+    # reason: 判据内部异常不能当放行（原 fail-open）
+        logger.error("destructive-gate: atrm-s2d guard internal error, fail-closed: %s", exc, exc_info=True)
+        return (f"🚫 破坏性操作门禁 · atrm 判据内部异常（fail-closed）\n\n"
+                f"异常：{type(exc).__name__}: {exc}\n"
+                f"处置：先修判据；确认要撤 §2D 任务请走 s2d_gate.py cancel <target>。")
 
 
 # ══ C2（2026-11-19 t_4ce230f8）目录级闸门保护面扩容 ══════════════════════════════
@@ -84,7 +86,7 @@ def _atrm_s2d_block(scan_text: str) -> Optional[str]:
 _S2D_BAK_TS_RE = re.compile(r"\.bak\.s2d-\d{8}_\d{6}$")
 
 
-_S2D_STORE_ROOT = os.path.join(os.path.expanduser("~"), ".hermes", "state", "s2d_bak")
+_S2D_STORE_ROOT = os.path.join(_hermes_root(), "state", "s2d_bak")
 
 
 def _is_live_s2d_bak(full: str) -> 'bool':
@@ -104,7 +106,7 @@ def _is_live_s2d_bak(full: str) -> 'bool':
         return False
 
 
-def _live_s2d_backs_under(root: str, budget_sec: float = 8.0, limit: int = 4000) -> 'tuple[int, list[str]]':
+def _live_s2d_backs_under(root: str, budget_sec: float = 8.0, limit: int = 4000) -> 'tuple[int, list[str], bool]':
     """root（目录或单个文件）下「会被这条命令一起销毁」的活回退点数量 + 样例。
 
     · root 是目录 ⇒ 走 os.walk(followlinks=False)，逐层找 `*.bak.s2d-<ts>`；
@@ -112,24 +114,26 @@ def _live_s2d_backs_under(root: str, budget_sec: float = 8.0, limit: int = 4000)
     · 中央库 `state/s2d_bak/<绝对路径>.bak.s2d-<ts>` ⇒ target = 去掉库前缀与后缀的真路径
       （删中央库本身时，这些备份的真实 target 仍在，同样属于「删了就丢回退能力」）。
     · 有界：8 秒预算 / 4,000 命中上限（钩子整体上限 30s，见 _s2d_prefetch_exempt 的事故记录）。
-      预算耗尽时返回已找到的部分——找到过就拦，一个没找到就放行（fail-open，已在报告里披露）。
+      第三返回值 truncated=True 表示「没扫完」（预算耗尽/命中上限）——P2 #17 2026-12-24 修：
+      原返回 (0, []) 让调用方把「没扫完」当「没有活回退点」放行（fail-open）；现在调用方见到
+      truncated 必须 fail-closed 拦截（除非已找到 _n>0 照样拦）。
     """
     n, samples = 0, []
     if not root:
-        return 0, samples
+        return 0, samples, False
     if os.path.isfile(root):
         if _is_live_s2d_bak(root):
-            return 1, [root]
-        return 0, samples
+            return 1, [root], False
+        return 0, samples, False
     if not os.path.isdir(root):
-        return 0, samples
+        return 0, samples, False
     deadline = time.monotonic() + budget_sec
     seen = 0
     for dirpath, _dirnames, filenames in os.walk(root, followlinks=False):
         for fn in filenames:
             seen += 1
             if seen % 2000 == 0 and time.monotonic() > deadline:
-                return n, samples
+                return n, samples, True
             if ".bak.s2d-" not in fn:
                 continue
             full = os.path.join(dirpath, fn)
@@ -139,8 +143,8 @@ def _live_s2d_backs_under(root: str, budget_sec: float = 8.0, limit: int = 4000)
             if len(samples) < 3:
                 samples.append(full)
             if n >= limit:
-                return n, samples
-    return n, samples
+                return n, samples, True
+    return n, samples, False
 
 
 def _glob_children(pat: str) -> 'list[str]':
@@ -184,8 +188,8 @@ def _exec_only_text(text: str) -> str:
 #     与 GW-002 同一条通道 ⇒ 放行必留痕（OVERRIDE_LOG + logger.warning）。
 #   口径：只有这两个根（含其子目录）走确认码；其余 9 条目录维持硬拦。
 _C2_CONFIRM_PATHS = tuple(
-    os.path.realpath(os.path.expanduser(p))
-    for p in ("~/.hermes/kanban/workspaces", "~/.hermes/scripts/fixtures")
+    os.path.realpath(os.path.join(_hermes_root(), p))
+    for p in ("kanban/workspaces", "scripts/fixtures")
 )
 
 
@@ -193,7 +197,7 @@ def _is_s2d_store_related(scope: str) -> bool:
     """scope 是中央备份库本身 / 其子目录 / 它的祖先 ⇒ 一次性区豁免**不适用**。
 
     为什么（2026-11-19 本卡自查，探针 R3 拍到）：`_s2d_exempt()` 会靠**目录名**判「备份产物」，
-    而中央库根名恰好是 `s2d_bak` ⇒ 命中 `_is_backup_artifact` ⇒ `rm -rf ~/.hermes/state/s2d_bak`
+    而中央库根名恰好是 `s2d_bak` ⇒ 命中 `_is_backup_artifact` ⇒ 递归删除 ~/.hermes/state/s2d_bak 目录
     在 C2 里被当成一次性区 `continue` 掉。旧版只是「台账里恰好有一条未结案记录」才拦住，
     台账一空就放行（实测 dirwide=pass）。删库 = 一次性销毁 621 份活回退点，必须硬拦。
     """
@@ -236,31 +240,32 @@ def _c2_detect_text(raw: str) -> str:
 
 
 def _c2_confirm_gate(desc: str, cmd_text: str, confirm_match: Optional[re.Match]) -> tuple[str, str]:
-    """C2 专用确认码通道：**不认全权令牌**（用户 2026-11-19：运维面只给确认码，不开永久豁免）。
+    """C2 软通道（#173487 第 1/2 条之后与 handoff._soft_confirm_gate 同语义）。
 
-    与 `_soft_confirm_gate` 的唯一差别：armed 令牌在这里不放行。实测依据（2026-11-19）：
-    令牌自 2026-11-14 开令、关令 None，若走软通道则 A7/A11 等于永久免码 —— 与裁决不符。
-    其余同一套码语义：绑定命令哈希 / 10 分钟 / 一次性消费 / 5 次错作废 / 留痕写不进不放行。
+    · 只认宿主审批旁路（/yolo、approvals.mode=off、hermes -z 轮次，用户自己开，模型改不了）；
+    · 有人可答 → escalate（宿主原生审批）；无人可答 → block；
+    · 确认码不再生成/回传，`@confirm` 一律不接受（码回给的是同一个模型，不算人工确认）。
     """
-    if confirm_match:
-        ok, msg = _verify_override(confirm_match.group(1), cmd_text)
-        if not ok:
-            return 'block', "🚫 " + desc + chr(10) + chr(10) + msg
-        if not _log_override(confirm_match.group(1), cmd_text):
-            return 'block', ("🚨 override 留痕写入失败 ⇒ 按未授权处理（fail-closed）。"
-                             "修好 state 目录权限/空间后重试。")
-        logger.info("destructive-gate: C2 override OK (%s)", desc)
-        return 'pass', ''
-    _existing = None
-    for _c, _e in _pending_override.items():
-        if _e['cmd_hash'] == _cmd_hash(cmd_text) and time.time() < _e['expires_at']:
-            _existing = _c
-            break
-    _code = _existing or _gen_override_code(cmd_text)
+    from . import approval_bridge
+    from .handoff import _log_host_bypass
+
+    _bypass, _why = approval_bridge.host_bypass_active()
+    if _bypass:
+        if _log_host_bypass(desc, cmd_text, 'C2', _why):
+            logger.warning("destructive-gate: C2 由宿主旁路放行（已留痕）: %s（%s）", desc, _why)
+            return 'pass', ''
+        return 'block', ("🚨 宿主旁路放行留痕写入失败 ⇒ 按未授权处理（fail-closed）。"
+                         "修好 state 目录权限/空间后重试。")
+    _can, _why = approval_bridge.should_escalate()
+    if _can:
+        logger.info("destructive-gate: C2 升级到宿主原生审批（%s）", _why)
+        return 'escalate', (
+            "⏸ 破坏性操作待确认 · " + desc + "\n" + "\n"
+            + "已交给宿主的人工审批通道（原生审批 · " + _why + "）—— 批准后本命令才会执行。" + "\n"
+            + "命令预览：" + cmd_text[:80])
+    logger.warning("destructive-gate: C2 无人可答且宿主旁路未开 ⇒ block: %s", desc)
     return 'block', (
-        "⏸ 破坏性操作待确认 · " + desc + chr(10) + chr(10)
-        + "已生成确认码：**" + _code + "**（10 分钟一次性）" + chr(10) + chr(10)
-        + "怎么用：把 `@confirm:" + _code + "` 写进【命令文本本身】，再原样重发这条命令。" + chr(10)
-        + "  · 不要单独发聊天消息 —— 门禁只扫工具参数。" + chr(10)
-        + "  · 全权令牌在这里不适用（运维面只认这个码；防「长期未关的令牌=永久豁免」）。" + chr(10) + chr(10)
+        "⏸ 破坏性操作已阻断 · " + desc + "\n" + "\n"
+        + "当前上下文无人可答，宿主审批旁路也未开启 ⇒ 不执行。" + "\n"
+        + "要脱手执行，请由用户在宿主侧显式开启旁路（/yolo 或 approvals.mode: off，或 hermes -z 无人值守轮次）后重试。" + "\n"
         + "命令预览：" + cmd_text[:80])

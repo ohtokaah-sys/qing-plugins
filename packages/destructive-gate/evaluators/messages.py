@@ -83,6 +83,34 @@ _BATCH_SQL_WRITE_RE = re.compile(
     r"\b(insert|update|delete|drop|alter|create|attach|detach|vacuum|replace|reindex)\b",
     re.I)
 _BATCH_REDIR_RE = re.compile(r"(?<![0-9&=\-])>(?![&=])|>>")
+# 2026-12-24（P2 #4/#16）：标记词按「词边界+空白」匹配（原裸子串："confirm " 里含 "rm " → 只读误判写）。
+_BATCH_WRITE_RES = tuple(
+    (re.compile(r"(?<![\w.-])" + re.escape(mk.strip()) + r"(?=\s|$)"), mk) if mk.endswith(" ")
+    else (re.compile(re.escape(mk)), mk) for mk in _BATCH_WRITE_MARKERS)
+_QUOTED_LIT_RE = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"")
+
+
+def _split_segs_quoted(text: str) -> list[str]:
+    """按命令分隔符切段，但引号内的 `| ; &` 不算分隔（P2 #6：原 re.split 把 grep -E "a|b" 切碎）。"""
+    out, buf, q, i, n = [], [], None, 0, len(text)
+    while i < n:
+        ch = text[i]
+        if q:
+            buf.append(ch)
+            if ch == "\\" and q == '"' and i + 1 < n:
+                buf.append(text[i + 1]); i += 2; continue
+            if ch == q:
+                q = None
+            i += 1; continue
+        if ch in "'\"":
+            q = ch; buf.append(ch); i += 1; continue
+        if text.startswith(("&&", "||"), i):
+            out.append("".join(buf)); buf = []; i += 2; continue
+        if ch in ";|\n":
+            out.append("".join(buf)); buf = []; i += 1; continue
+        buf.append(ch); i += 1
+    out.append("".join(buf))
+    return [s.strip() for s in out if s.strip()]
 
 
 def _batch_has_write_marker(text: str, *, is_body: bool = False) -> bool:
@@ -95,10 +123,10 @@ def _batch_has_write_marker(text: str, *, is_body: bool = False) -> bool:
         return True
     if _BATCH_OPEN_WRITE_RE.search(flat):
         return True
-    for mk in _BATCH_WRITE_MARKERS:
-        if mk in flat:
+    for rx, mk in _BATCH_WRITE_RES:
+        if rx.search(flat):
             return True
-    if "sqlite3" in flat and _BATCH_SQL_WRITE_RE.search(flat):
+    if "sqlite3" in flat and _BATCH_SQL_WRITE_RE.search(_QUOTED_LIT_RE.sub("''", flat)):
         return True
     return False
 
@@ -113,7 +141,7 @@ def _resolve_rel_body(cmd: str, rel: str):
     """
     if os.path.isabs(rel):
         return None
-    m = re.match(r"^\s*cd\s+(\S+)\s*&&\s*", cmd)
+    m = re.match(r"^\s*cd\s+((?:\"[^\"]+\"|'[^']+'|\S+))\s*&&\s*", cmd)
     if not m:
         return None
     cand = os.path.join(os.path.expanduser(m.group(1).strip("'\"")), rel)
@@ -142,12 +170,12 @@ def _batch_is_readonly(cmd: str, body: str | None = None) -> bool:
     if body is not None and _batch_has_write_marker(body, is_body=True):
         return False
 
-    segs = [s.strip() for s in re.split(r"&&|\|\||[;|\n]", text) if s.strip()]
+    segs = _split_segs_quoted(text)
     if _batch_all_readonly_segs(segs):
         return True
 
     m = re.match(
-        r"^(?:cd\s+\S+\s*&&\s*)?(?:python3?|bash|sh)\s+([^\s|;&<>]*\.(?:py|sh))(?:\s|$)",
+        r"^(?:cd\s+(?:\"[^\"]+\"|'[^']+'|\S+)\s*&&\s*)?(?:python3?|bash|sh)\s+([^\s|;&<>=\"']*\.(?:py|sh))(?![\w.-])(?:\s|$)",
         text)
     if m:
         return _batch_script_readonly(text, m.group(1), body)

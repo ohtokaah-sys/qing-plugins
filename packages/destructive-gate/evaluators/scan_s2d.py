@@ -3,12 +3,14 @@
 2026-12-13 从 scan.py 逐块下沉（纯搬家）：判定顺序、正则、文案、日志、返回结构一字不改。
 """
 import os
+import re
 from datetime import datetime
 from typing import Any
 
 from ..rules.patterns import logger
 from ..shell.bodies import _extract_write_targets, _locate_in_script_bodies
 from ..state.atq import _restart_intent
+from ..state.s2d_bridge import s2d_gate_path
 from ..state.dirwide import _relocate_s2d_block
 from ..state.handoff import _soft_confirm_gate
 from ..state.reprepare import _AUTO_REPREPARE_ENABLED, _auto_reprepare, _can_auto_reprepare
@@ -25,10 +27,10 @@ def _scan_v4a_branch(v4a_files: list, scan_text: str, confirm_match):
         vresolved = _v4a_fail
         return 'block', (f"🚫 破坏性操作门禁 · V4A patch 涉及既有文件未经 §2D 流程\n\n"
                          f"文件：{vresolved}\n\n先执行：\n"
-                         f"  python3 ~/.hermes/scripts/s2d_gate.py prepare {vresolved}\n"
+                         f"  python3 {s2d_gate_path()} prepare {vresolved}\n"
                          f"然后重新修改。\n\n"
                          f"（t_d985d0ee R1：若这次改动是「命令跑成功就该结案」的场景，别再手记 verify ——\n"
-                         f"  python3 ~/.hermes/scripts/s2d_gate.py guard {vresolved} -- <你的写命令…>\n"
+                         f"  python3 {s2d_gate_path()} guard {vresolved} -- <你的写命令…>\n"
                          f"  rc=0 自动 verify 结案；rc≠0 保留台账与 at 回退点。见 s2d_gate.py guard -h）")
     # ⚠️ 2026-10-10 审查 7b0dbccc #9：原来这里直接 `return 'pass'` —— 跳过了后面的
     #   v7 restart-flag **写意图**检测 ⇒ patch 目标若是 restart-flag（且已有有效 pending），
@@ -127,7 +129,9 @@ def _write_target_block(tool_name: str, wp: str, scan_text: str):
     # 2026-10-22：区分「真实写入」与「脚本正文静态命中」——
     #   前者是本条命令真要写这个文件；后者只是被调用脚本的正文里出现了该路径
     #   （夹具/测试里的字面量最典型），本次并不会写。文案不区分会把人带偏。
-    _in_cmd = os.path.basename(wp) in scan_text or wp in scan_text
+    _bn = os.path.basename(wp)
+    # P2 #15（2026-12-24）：原来 `basename in scan_text` 是无边界子串（"profile.py" 也命中 "file.py"）。
+    _in_cmd = bool(re.search(r"(?<![\w.-])" + re.escape(_bn) + r"(?![\w.-])", scan_text)) or wp in scan_text
     _loc = None if _in_cmd else _locate_in_script_bodies(scan_text, os.path.basename(wp))
     # DB-2247（2026-11-28）：命令行里没有、脚本正文里也不是写上下文 ⇒ 静态命中，直接放行
     if not _in_cmd and _loc is None:
@@ -151,10 +155,10 @@ def _write_target_block(tool_name: str, wp: str, scan_text: str):
                  f"触发方式：命令行里直接出现了该路径（字面量或变量消解）\n\n")
         _tail = "先执行：\n"
     return 'block', (_head + _tail +
-                     f"  python3 ~/.hermes/scripts/s2d_gate.py prepare {wp}\n"
+                     f"  python3 {s2d_gate_path()} prepare {wp}\n"
                      "然后重新执行原操作。\n\n"
                      "（t_d985d0ee R1：常规路径不必分两步 —— 让 guard 把 prepare→执行→verify 焊起来：\n"
-                     f"  python3 ~/.hermes/scripts/s2d_gate.py guard <path> -- <你的写命令…>\n"
+                     f"  python3 {s2d_gate_path()} guard <path> -- <你的写命令…>\n"
                      "  rc=0 自动结案；rc≠0 保留台账与 at 回退点。）\n")
 
 
@@ -189,7 +193,7 @@ def _relocate_guard(tool_name: str, scan_text: str, confirm_match):
         if _c2act != 'pass':
             logger.warning("destructive-gate BLOCKED (C2 dirwide confirmable): tool=%s scope=%s",
                            tool_name, _c2_info.get('c2_scope'))
-            return _c2act, _reloc_msg + chr(10) + chr(10) + _c2msg
+            return _c2act, _reloc_msg + "\n" + "\n" + _c2msg
         logger.warning("destructive-gate: C2 目录级删除由确认码放行 scope=%s",
                        _c2_info.get('c2_scope'))
         _reloc_msg = ''

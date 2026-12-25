@@ -39,6 +39,16 @@ _FLAG_REMOVE_RES = (
 )
 
 
+def _flag_removal_only(scan_text: str) -> bool:
+    """P2 #5（2026-12-24）：只有「删 flag」且**无写 flag 信号**才算豁免。
+    原实现 any(remove) 即豁免：正文同时含 rm …restart-flag 与 touch restart-flag 时被当纯删除放过。"""
+    return _flag_removal(scan_text) and not any(rx.search(scan_text) for rx in _FLAG_TEXT_RES)
+
+
+def _flag_write_hit(scan_text: str) -> bool:
+    return any(rx.search(scan_text) for rx in _FLAG_TEXT_RES)
+
+
 def _flag_removal(scan_text: str) -> bool:
     """v7: 是否「删除 restart-flag」形态（取消待重启）——不触发闸门。"""
     return any(rx.search(scan_text) for rx in _FLAG_REMOVE_RES)
@@ -162,10 +172,16 @@ def _at_queue_recheck(job_id: str, dump: Any = None) -> tuple[bool, str]:
         logger.warning("destructive-gate: at 作业正文导出异常（%s: %s）⇒ 按违规处理（fail-closed）",
                        type(e).__name__, e)
         return True, "导出作业正文异常"
-    hit = any(rx.search(body) for rx in _FLAG_TEXT_RES) and not _flag_removal(body)
+    hit = _flag_write_hit(body)
     if hit:
-        _atrm_job(job_id)
-        return True, "正文含 restart-flag 写入 ⇒ 已撤销"
+        # 上游评审 #171163 第 5 条：取消要**等删除真的成功**再报。原先丢掉 _atrm_job 的返回值，
+        #   168 行无条件返回「已撤销」⇒ atrm 失败（作业仍在队列，稍后照样重启）也报成功 = 假信号。
+        _cancelled = _atrm_job(job_id)
+        if _cancelled:
+            return True, f"正文含 restart-flag 写入 ⇒ 已 atrm 撤销作业 {job_id}"
+        logger.warning("destructive-gate: atrm 撤销失败 job=%s ⇒ 作业仍在队列，必须人工处置", job_id)
+        return True, (f"正文含 restart-flag 写入，且 **atrm 撤销失败**（作业 {job_id} 仍在队列，"
+                      f"到点会真的重启）—— 请人工 `atrm {job_id}` 或直接停掉重启链路后重试")
     return False, "正文干净"
 
 
@@ -193,7 +209,7 @@ def _restart_write_target_hit(scan_text: str, args: Any):
     try:
         for wp in _extract_write_targets(args):
             if str(wp).rstrip('/').endswith(_FLAG_TOKEN):
-                if not _flag_removal(scan_text):
+                if not _flag_removal_only(scan_text):
                     return '重启 hermes 网关（restart-flag 写入 · 写目标解析）'
     except Exception as e:  # noqa: BLE001
     # reason: 沿用 2026-11-12 D9 结论：解析器内部异常不再静默 pass，改为降级文案，规则仍触发
@@ -218,7 +234,7 @@ def _restart_body_hit(scan_text: str):
         for rex in _FLAG_TEXT_RES:
             if rex.search(_bodies):
                 return '重启 hermes 网关（restart-flag 写入 · 脚本正文）'
-        if not _flag_removal(_bodies):
+        if not _flag_removal_only(_bodies):
             _hit = _restart_script_write_target(_bodies)
             if _hit:
                 return _hit

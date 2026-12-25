@@ -124,9 +124,11 @@ def _cost_scale(text: str, pol: dict):
                 found.append((int(m.group(1)), f"{how}:{m.group(0).strip()[:40]}"))
             except (TypeError, ValueError):
                 continue
-    if re.search(r"\b(python3?|\.py\b|node|dsh|claude)\b", text):
-        for m in _COST_SCALE_N_RE.finditer(text):
-            found.append((int(m.group(1)), f"-n:{m.group(0).strip()[:40]}"))
+    # P2 #1/#7（2026-12-24）：-n 必须锚在解释器/脚本调用词上（原正则见命令里有 python 就全盘吃 -n，
+    # 连本仓只读正则脚本里的 grep -n 都算成批量 N ⇒ 误拦）。
+    for m in re.finditer(
+            r"(?:\b(?:python3?|node|dsh|claude)\b|\.py\b)[^|;&\n]*?\s-n\s*(\d{1,7})\b", text, re.I):
+        found.append((int(m.group(1)), f"-n:{m.group(0).strip()[:40]}"))
     if not found:
         return 1, "默认单次（无批量参数）"
     n, how = max(found, key=lambda x: x[0])

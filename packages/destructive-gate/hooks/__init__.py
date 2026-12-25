@@ -21,6 +21,7 @@ from ..rules.patterns import (
     logger,
 )
 from ..state.atq import _AT_JOB_ID_RE, _at_queue_recheck
+from ..state import approval_bridge
 
 
 def _on_post_tool_call(tool_name: str, args: Any = None, result: Any = "", session_id: str = "",
@@ -81,6 +82,11 @@ def _on_pre_tool_call(tool_name: str = '', args: Any = None, **kwargs: Any) -> O
     logger.debug("destructive-gate self mode=%s", _self_mode)
 
     action, message = _scan_tool_call(tool_name, args)
+    if action == 'escalate':
+        # ⑥ hermes-agent#171163：软确认升级到宿主原生审批（approval.gate.request_tool_approval，
+        #    与 Tier-2 危险命令同一个闸、同一套 allowlist、超时 fail-closed）。
+        #    只有在「有人可答」时才会走到这里 —— 无人上下文由 approval_bridge 拦回确认码通道。
+        return approval_bridge.escalate_payload(message, tool_name)
     if action == 'block':
         return {"action": "block", "message": message}
     if action == 'warn':

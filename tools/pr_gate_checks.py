@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""PR 门禁 P1 机械检查（G4 声明↔实现 / G5 英文首段 / review 门禁载体）。
+
+子命令（每个都有 --selftest 正反例；rc: 0 pass / 1 fail / 2 前置缺失）：
+  english  <plugin_dir>         G5：README 首段 + plugin.yaml.description 英文在前（首字符非 CJK）
+  claims   <plugin_dir>         G4：README「What it blocks」里点名的规则 id 必须全部存在于 patterns.yaml
+  pr-body  <PR_BODY.md>         review：五节标题齐全且每节非空（改动摘要/验证/风险/回滚/自决必问）
+  review10 <review_10th.md>     高风险 PR：第十人审查记录必须有结论行（VERDICT: ...）
+  reply    <review_reply.md>    reviewer 回复：每条编号 + 至少一个 file:line + 至少一个 RC=
+
+用法示例：
+  python3 tools/pr_gate_checks.py english packages/destructive-gate
+  python3 tools/pr_gate_checks.py claims packages/destructive-gate
+"""
+import argparse
+import re
+import sys
+from pathlib import Path
+
+try:
+    import yaml
+except ImportError:
+    yaml = None
+
+CJK = re.compile(r"[\u4e00-\u9fff]")
+RULE_ID = re.compile(r"\b(?!SHA-)[A-Z]{2,}-\d{3}\b")
+PR_SECTIONS = ("改动摘要", "验证", "风险", "回滚", "自决")
+
+
+def _read(p: Path):
+    try:
+        return p.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
+def check_english(plugin_dir: Path):
+    fails = []
+    readme = _read(plugin_dir / "README.md")
+    if readme is None:
+        return ["缺 README.md"], 2
+    # README 的前 600 字符（跳过标题行）不得以中文为主：只看第一段正文
+    body_lines = [ln.strip() for ln in readme.splitlines()[:40]]
+    prose = [ln for ln in body_lines if ln and not ln.startswith(("#", "-", ">", "```", "|"))]
+    first = prose[0] if prose else ""
+    if CJK.search(first):
+        fails.append(f"README 首段正文是中文开头: {first[:40]!r}")
+    man = _read(plugin_dir / "plugin.yaml")
+    if man is None:
+        return fails + ["缺 plugin.yaml"], 2
+    try:
+        d = yaml.safe_load(man) or {}
+    except Exception as e:  # noqa: BLE001
+        return fails + [f"plugin.yaml 解析失败: {e}"], 2
+    desc = str(d.get("description") or "")
+    if not desc or CJK.search(desc[:20]):
+        fails.append("plugin.yaml description 不是英文开头（前 20 字符含 CJK 或为空）")
+    return fails, 1 if fails else 0
+
+
+def check_claims(plugin_dir: Path, catalog: Path | None = None):
+    readme = _read(plugin_dir / "README.md")
+    if readme is None:
+        return ["缺 README.md"], 2
+    yml = _read(plugin_dir / "patterns.yaml")
+    if yml is None:
+        return ["缺 patterns.yaml"], 2
+    try:
+        pats = (yaml.safe_load(yml) or {}).get("patterns") or []
+    except Exception as e:  # noqa: BLE001
+        return [f"patterns.yaml 解析失败: {e}"], 2
+    known = {str(p.get("id")) for p in pats if isinstance(p, dict)}
+    claimed = set(RULE_ID.findall(readme))
+    missing = sorted(claimed - known)
+    fails = []
+    if missing:
+        fails.append(f"README 宣称的规则 id 不在 patterns.yaml 实现里: {missing}")
+    if not claimed:
+        fails.append("README 未点名任何规则 id（无法对账）")
+    # 2026-12-24 小D #2d：claims 扩到 plugin.yaml / catalog 元数据
+    man_txt = _read(plugin_dir / "plugin.yaml")
+    man = {}
+    hooks = None
+    if man_txt is None:
+        fails.append("缺 plugin.yaml（claims 元数据对账需要）")
+    else:
+        try:
+            man = yaml.safe_load(man_txt) or {}
+        except Exception as e:  # noqa: BLE001
+            fails.append(f"plugin.yaml 解析失败: {e}")
+        desc = str(man.get("description") or "")
+        mm = sorted(set(RULE_ID.findall(desc)) - known)
+        if mm:
+            fails.append(f"plugin.yaml description 宣称的规则 id 不在 patterns.yaml: {mm}")
+        hooks = man.get("provides_hooks") or (man.get("capabilities") or {}).get("provides_hooks")
+        if not isinstance(hooks, list) or not hooks:
+            fails.append("plugin.yaml 缺 provides_hooks（v2 顶层键）或旧 hooks 键")
+    if catalog is not None:
+        cat_txt = _read(catalog)
+        cat = {}
+        if cat_txt is None:
+            fails.append(f"缺 catalog 文件: {catalog}")
+        else:
+            try:
+                cat = yaml.safe_load(cat_txt) or {}
+            except Exception as e:  # noqa: BLE001
+                fails.append(f"catalog 解析失败: {e}")
+            cv = str(cat.get("version") or "").strip('"')
+            pv = str(man.get("version") or "").strip('"')
+            if cv != pv:
+                fails.append(f"catalog.version({cv}) != plugin.yaml.version({pv})")
+            ch = (cat.get("capabilities") or {}).get("provides_hooks")
+            if not isinstance(ch, list) or (hooks and set(map(str, ch)) != set(map(str, hooks))):
+                fails.append(f"catalog.capabilities.provides_hooks({ch}) != plugin.yaml({hooks})")
+            cm = sorted(set(RULE_ID.findall(str(cat.get("description") or ""))) - known)
+            if cm:
+                fails.append(f"catalog.description 宣称的规则 id 不在 patterns.yaml: {cm}")
+    return fails, 1 if fails else 0
+
+
+def check_pr_body(path: Path):
+    txt = _read(path)
+    if txt is None:
+        return [f"缺 PR_BODY: {path}"], 2
+    fails = []
+    for sec in PR_SECTIONS:
+        m = re.search(r"^#+\s*.*" + re.escape(sec) + r".*$", txt, re.M)
+        if not m:
+            fails.append(f"缺节：{sec}")
+            continue
+        after = txt[m.end():]
+        nxt = re.search(r"^#+\s", after, re.M)
+        content = (after[:nxt.start()] if nxt else after).strip()
+        if len(re.sub(r"[\s\-\*\u2713]", "", content)) < 1:
+            fails.append(f"节内容为空：{sec}")
+    return fails, 1 if fails else 0
+
+
+def check_review10(path: Path):
+    txt = _read(path)
+    if txt is None:
+        return [f"缺 review_10th: {path}"], 2
+    if not re.search(r"VERDICT\s*[:：]\s*\S+", txt):
+        return ["缺 VERDICT: 结论行"], 1
+    if len(txt.strip()) < 20:
+        return ["review_10th 内容过短"], 1
+    return [], 0
+
+
+def check_reply(path: Path):
+    txt = _read(path)
+    if txt is None:
+        return [f"缺回复文件: {path}"], 2
+    fails = []
+    if not re.search(r"^\s*(?:###?\s*)?\d+[\.\)、]", txt, re.M):
+        fails.append("没有编号条目（1. / 2.）")
+    if not re.search(r"[\w/\.\-]+\.(?:py|sh|yaml|yml|md):\d+", txt):
+        fails.append("没有 file:line")
+    if not re.search(r"RC\s*=\s*\d+", txt):
+        fails.append("没有 RC= 结果")
+    return fails, 1 if fails else 0
+
+
+def selftest():
+    import tempfile
+    ok = True
+    d = Path(tempfile.mkdtemp(prefix="prg-"))
+
+    # english
+    pd = d / "en_good"; pd.mkdir()
+    (pd / "README.md").write_text("# demo\n\nA pre-execution gate.\n", encoding="utf-8")
+    (pd / "plugin.yaml").write_text('name: demo\ndescription: "English first."\n', encoding="utf-8")
+    f, rc = check_english(pd)
+    print("SELFTEST english good rc=%d %s" % (rc, f)); ok &= rc == 0
+    pd2 = d / "en_bad"; pd2.mkdir()
+    (pd2 / "README.md").write_text("# demo\n\n这是中文开头。\n", encoding="utf-8")
+    (pd2 / "plugin.yaml").write_text('name: demo\ndescription: "中文描述"\n', encoding="utf-8")
+    f, rc = check_english(pd2)
+    print("SELFTEST english bad rc=%d %s" % (rc, f)); ok &= rc == 1
+
+    # claims
+    cd = d / "cl_good"; cd.mkdir()
+    (cd / "README.md").write_text("blocks SQL-004 things\n", encoding="utf-8")
+    (cd / "patterns.yaml").write_text("patterns:\n  - id: SQL-004\n    desc: x\n", encoding="utf-8")
+    (cd / "plugin.yaml").write_text(
+        'name: demo\nversion: "1.0"\ndescription: "blocks SQL-004"\ncapabilities:\n  provides_hooks: [pre_tool_call]\n',
+        encoding="utf-8")
+    f, rc = check_claims(cd)
+    print("SELFTEST claims good rc=%d %s" % (rc, f)); ok &= rc == 0
+    cd2 = d / "cl_bad"; cd2.mkdir()
+    (cd2 / "README.md").write_text("blocks SQL-999 things\n", encoding="utf-8")
+    (cd2 / "patterns.yaml").write_text("patterns:\n  - id: SQL-004\n    desc: x\n", encoding="utf-8")
+    (cd2 / "plugin.yaml").write_text(
+        'name: demo\nversion: "1.0"\ndescription: "blocks SQL-004"\ncapabilities:\n  provides_hooks: [pre_tool_call]\n',
+        encoding="utf-8")
+    f, rc = check_claims(cd2)
+    print("SELFTEST claims bad rc=%d %s" % (rc, f)); ok &= rc == 1
+
+    # pr body
+    pb = d / "PR_BODY.md"
+    pb.write_text("## 改动摘要\n加了闸\n## 验证\nmake test rc0\n## 风险\n低\n## 回滚\ngit revert\n## 自决/必问\n改实现=自决\n", encoding="utf-8")
+    f, rc = check_pr_body(pb)
+    print("SELFTEST pr-body good rc=%d %s" % (rc, f)); ok &= rc == 0
+    pb2 = d / "PR_BODY_BAD.md"
+    pb2.write_text("## 改动摘要\n\n## 验证\n", encoding="utf-8")
+    f, rc = check_pr_body(pb2)
+    print("SELFTEST pr-body bad rc=%d %s" % (rc, f)); ok &= rc == 1
+
+    # review10 / reply
+    r10 = d / "review_10th.md"
+    r10.write_text("审了 diff，重点看自批准路径。\nVERDICT: PASS with nits\n", encoding="utf-8")
+    f, rc = check_review10(r10)
+    print("SELFTEST review10 good rc=%d %s" % (rc, f)); ok &= rc == 0
+    rp = d / "reply.md"
+    rp.write_text("1. 已删令牌 — state/handoff.py:20 — RC=0\n", encoding="utf-8")
+    f, rc = check_reply(rp)
+    print("SELFTEST reply good rc=%d %s" % (rc, f)); ok &= rc == 0
+    rp2 = d / "reply_bad.md"
+    rp2.write_text("都修了，请再看\n", encoding="utf-8")
+    f, rc = check_reply(rp2)
+    print("SELFTEST reply bad rc=%d %s" % (rc, f)); ok &= rc == 1
+
+    print("PRGATE SELFTEST " + ("ALL PASS" if ok else "FAIL"))
+    return 0 if ok else 1
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("cmd", nargs="?")
+    ap.add_argument("path", nargs="?")
+    ap.add_argument("extra", nargs="?")
+    ap.add_argument("--selftest", action="store_true")
+    a = ap.parse_args()
+    if a.selftest or a.cmd is None:
+        return selftest()
+    p = Path(a.path)
+    if a.cmd == "claims":
+        fails, rc = check_claims(p, Path(a.extra) if a.extra else None)
+    else:
+        fn = {"english": check_english, "pr-body": check_pr_body,
+              "review10": check_review10, "reply": check_reply}.get(a.cmd)
+        if fn is None:
+            print("未知子命令: " + str(a.cmd), file=sys.stderr); return 2
+        fails, rc = fn(p)
+    for x in fails:
+        print("FAIL " + x)
+    print("PRGATE_%s %s rc=%d" % (a.cmd.upper(), "PASS" if rc == 0 else "FAIL", rc))
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

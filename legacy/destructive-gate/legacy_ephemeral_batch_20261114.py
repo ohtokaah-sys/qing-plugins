@@ -20,6 +20,13 @@ import os
 import subprocess
 import sys
 
+# 2026-12-20（hermes-agent#171163 第 1 条）：§2D 集成改成 opt-in —— 助手脚本不在包内时
+#   ``HERMES_DG_S2D=auto``（默认）会停用整套 §2D 判据（含批量豁免协议，此时不该再起子进程）。
+#   本夹具锁的是**批量协议本身**（N 路径 → 1 次子进程），不是 opt-in 的默认值，
+#   所以这里钉住 on：无论跑在哪台机器上，§2D 判据都必须参与，四条契约才有意义。
+#   默认值的降级行为由 packages/destructive-gate/tests/test_upstream_review_171163.py 覆盖。
+os.environ.setdefault("HERMES_DG_S2D", "on")
+
 GATE = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
     "packages", "destructive-gate", "__init__.py")

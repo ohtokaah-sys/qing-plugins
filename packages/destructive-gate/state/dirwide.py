@@ -4,7 +4,7 @@ import os
 import re
 from typing import Optional
 
-from ..rules.patterns import logger
+from ..rules.patterns import _hermes_root, logger
 from ..shell.tokens import (
     _CD_SEG_RE,
     _REDIR_RE,
@@ -17,6 +17,8 @@ from ..shell.tokens import (
     _strip_prefix,
     _unparsed_delete_prefix_segments,
 )
+# 上游评审 #171163 第 2 条：文案里的助手路径跟着 HERMES_ROOT/profile 走，不再写死 ~/.hermes
+from .s2d_bridge import s2d_gate_path
 from . import s2d as _s2d
 from .s2d import _ledger_closed, _s2d_exempt, _s2d_prefetch_exempt
 from .store import _c2_confirm_scope, _c2_detect_text, _glob_children, _is_s2d_store_related, _live_s2d_backs_under
@@ -37,14 +39,12 @@ from .store import _c2_confirm_scope, _c2_detect_text, _glob_children, _is_s2d_s
 _BAK_S2D_TOKEN_RE = re.compile(
     r"[^\s'\"`;|&()<>]+\.bak\.s2d-[0-9]{8}_[0-9]{6}[^\s'\"`;|&()<>]*")
 
-
 # 2026-11-11 修（审查 4f3fd3da）：原为 `(?:sudo\s+)?(?:mv|rm)`，`sudo -n rm`（选项夹在
 #   sudo 与 rm 中间）不命中 ⇒ v9 点名级判据整段失效。改为允许 wrapper 后跟
 #   任意个参数 token（含带值选项的参数与 env 赋值）；多匹配不放宽安全——后续仍需
 #   命中 `_BAK_S2D_TOKEN_RE` 的备份名才会拦。
 _MV_RM_CMD_RE = re.compile(
     r"(?:^|[\n;&|])\s*(?:(?:sudo|command|nohup|time)\b(?:\s+[-\w.@=/:]+)*?\s+)?(?:mv|rm)\b")
-
 
 # ── v9b 目录级替换/删除连带销毁活备份（2026-10-24）──
 # 实测事故（同日 10:32）：先 prepare <build>/enterprise-im-access/SKILL.md，同一条命令里再
@@ -66,9 +66,7 @@ _MV_RM_CMD_RE = re.compile(
 #   打向 80 个活回退点不拦（用户 19:54 重启后探针即此形态）。
 _ORPHAN_REDIR_RE = re.compile(r"(?:^|\s)\d*(?:>>?|<<?)&?\d*(?=\s|$)")  # 段尾残留的重定向碎片
 
-
 _REDIR_TOK_RE = re.compile(r"^\d*(?:>>?|<<?)\S*$")                     # 纯重定向 token（兜底过滤）
-
 
 def _has_live_s2d_backup() -> bool:
     """台账里是否还有「未结案 + 备份文件仍存在」的记录。"""
@@ -93,7 +91,6 @@ def _has_live_s2d_backup() -> bool:
         if bak and os.path.exists(bak):
             return True
     return False
-
 
 def _dirwide_targets(text: str) -> list[tuple[str, Optional[str], bool]]:
     """抽取「将被整体删除/替换」的目录候选，并尽量解析成绝对路径。"""
@@ -129,7 +126,6 @@ def _dirwide_targets(text: str) -> list[tuple[str, Optional[str], bool]]:
                        if not t.startswith("-") and not _REDIR_TOK_RE.match(t))
     return out
 
-
 def _dirwide_s2d_block(scan_text: str, exec_text: str = "", _info: Optional[dict] = None) -> Optional[str]:
     """目录级删除/替换会连带销毁未结案 §2D 活备份 → 返回 block 文案；否则 None。
 
@@ -163,11 +159,10 @@ def _dirwide_s2d_block(scan_text: str, exec_text: str = "", _info: Optional[dict
             return _dirwide_orphan_block(scan_text, exec_text, _info)
         return None
 
-    except Exception:  # noqa: BLE001 —— 见 docstring：内部异常 → 放行
-    # reason: 仅记录日志，不改变后续流程（旁路降级）
-        logger.warning("destructive-gate: dirwide-s2d guard internal error, fail-open", exc_info=True)
-        return None
-
+    except Exception as exc:  # noqa: BLE001 —— P2 2026-12-24：fail-closed（原放行）
+    # reason: 判据内部异常不能当放行：目录级删除风险太高，改 fail-closed 并出声
+        logger.error("destructive-gate: dirwide-s2d guard internal error, fail-closed: %s", exc, exc_info=True)
+        return f"🚫 破坏性操作门禁 · 目录级删除判据内部异常（fail-closed）\n异常：{type(exc).__name__}: {exc}\n处置：先修判据或改用具体文件级删除；异常状态下不放行整目录删除。"
 
 def _dirwide_target_hit(c: str, resolved, strict: bool, bak: str, bparent: str) -> bool:
     """单个候选目录是否覆盖活备份 bak（已解析路径 / 严格档 / 相对目录名对齐三档）。"""
@@ -182,7 +177,6 @@ def _dirwide_target_hit(c: str, resolved, strict: bool, bak: str, bparent: str) 
     if os.path.isabs(cc):
         return bak == cc or bak.startswith(cc + "/")
     return os.path.basename(cc) == bparent
-
 
 def _dirwide_ledger_hit(pending: dict, cands: list) -> Optional[str]:
     """台账里的未结案记录，是否有活备份落在任一「将被整体删除/替换」的目录里。"""
@@ -207,16 +201,14 @@ def _dirwide_ledger_hit(pending: dict, cands: list) -> Optional[str]:
                 "备份被删 ⇒ at 回退变空操作、verify 判「备份缺失」拒结案、\n"
                 "s2d-audit 会一直报 🔴（台账卡着一条永不结案的记录）。\n"
                 "先结案，再执行原命令（分成两条命令）：\n"
-                f"  python3 ~/.hermes/scripts/s2d_gate.py verify {target}\n"
-                f"  python3 ~/.hermes/scripts/s2d_gate.py cancel {target}\n"
+                f"  python3 {s2d_gate_path()} verify {target}\n"
+                f"  python3 {s2d_gate_path()} cancel {target}\n"
                 "⚠️ 不要用 --exclude 当放行条件（`--exclude '*'` 等于通用旁路）：\n"
                 "  正确做法是**先把活备份移出被同步的树**（s2d 的 relocate 流程就是干这个的），\n"
                 "  再执行原命令。\n"
                 "⚠️ 先 prepare 父目录**不能**顶替：那份备份是在改动之后拍的，回不到改动前。\n"
             )
     return None
-
-
 
 def _dirwide_orphan_block(scan_text: str, exec_text: str, _info: Optional[dict]) -> Optional[str]:
     """台账之外的活回退点：S8 未展开变量 → 先拦；C2 孤儿回退点 → 再拦。
@@ -268,8 +260,6 @@ def _dirwide_orphan_block(scan_text: str, exec_text: str, _info: Optional[dict])
                 return _one
     return None
 
-
-
 def _dirwide_unresolved_var_block(exec_text: str, _info: Optional[dict]) -> Optional[str]:
     """S8（2026-11-19 用户裁决 A）：删除类动作 + 目标含未展开变量 ⇒ fail-closed。"""
 
@@ -307,12 +297,13 @@ def _dirwide_unresolved_var_block(exec_text: str, _info: Optional[dict]) -> Opti
             "   普通命令里出现 $VAR 不受影响。\n"
         )
 
-
 def _dirwide_c2_one_target(c: str, _m: str, _info: Optional[dict]) -> Optional[str]:
     """单个目录 _m 下「台账之外、仍可回退」的活回退点 → block 文案；没有则 None。"""
     if not (os.path.isdir(_m) or os.path.isfile(_m)):
         return None
-    _n, _samples = _live_s2d_backs_under(_m)
+    _n, _samples, _trunc = _live_s2d_backs_under(_m)
+    if not _n and _trunc:
+        return f"🚫 破坏性操作门禁 · 目录级删除回退点扫描未完成（fail-closed）\n目标：{_m}\n判据在 8s 预算/4000 条上限内没扫完，不能断言没有活回退点；缩小范围或先人工清回退点。"
     if not _n:
         return None
 
@@ -353,7 +344,6 @@ def _dirwide_c2_one_target(c: str, _m: str, _info: Optional[dict]) -> Optional[s
         "⚠️ 单个文件的 rm/mv 不受这条约束（只在目录级删除/替换时生效）。\n"
     )
 
-
 def _relocate_s2d_block(scan_text: str, exec_text: str = "", _info: Optional[dict] = None) -> Optional[str]:
     """mv/rm/rsync --delete 打向未结案的 §2D 活备份 → 返回 block 文案；否则 None。
 
@@ -370,7 +360,6 @@ def _relocate_s2d_block(scan_text: str, exec_text: str = "", _info: Optional[dic
     if _unparsed:
         return _unparsed
     return _relocate_named_block(scan_text)
-
 
 def _relocate_unparsed_block(scan_text: str) -> Optional[str]:
     """兜底（2026-11-12，t_5df6a083）：剥前缀后仍解析不出命令名、但形似「递归删除 + 路径」。
@@ -392,15 +381,14 @@ def _relocate_unparsed_block(scan_text: str) -> Optional[str]:
                 "而台账里还有未结案的 §2D 活回退点 —— 删掉所在的树会让 at 回退变空操作。\n\n"
                 "改法（任选）：\n"
                 "  · 去掉包装器，写成直白形式：`rm -rf <目标>`（门禁会正常解析并判定）；\n"
-                "  · 若目标确无活备份，先 `python3 ~/.hermes/scripts/s2d_gate.py status` 核对，\n"
+                f"  · 若目标确无活备份，先 `python3 {s2d_gate_path()} status` 核对，\n"
                 "    再按上一条重写命令。\n\n"
                 f"原始命令（截断 300 字）：\n{scan_text[:300]}"
             )
-    except Exception:  # noqa: BLE001 —— 见上方注释：内部异常 → 放行
-    # reason: 仅记录日志，不改变后续流程（旁路降级）
-        logger.warning("destructive-gate: unparsed-prefix guard internal error, fail-open", exc_info=True)
-    return None
-
+    except Exception as exc:  # noqa: BLE001 —— P2 2026-12-24：fail-closed（原放行）
+    # reason: 判据内部异常不能当放行（原 fail-open）
+        logger.error("destructive-gate: unparsed-prefix guard internal error, fail-closed: %s", exc, exc_info=True)
+        return f"🚫 破坏性操作门禁 · 目录级删除前缀无法解析且判据内部异常（fail-closed）\n异常：{type(exc).__name__}: {exc}\n处置：改写成直白 rm -rf <绝对路径> 重试，或报给用户。"
 
 def _relocate_named_block(scan_text: str) -> Optional[str]:
     """点名级（v9 原逻辑）：mv/rm 直接打向 .bak.s2d-* 文件本身 → block 文案；否则 None。"""
@@ -433,12 +421,12 @@ def _relocate_named_block(scan_text: str) -> Optional[str]:
                 "s2d-audit 每 30 分钟报 🔴。正确做法（按目的选一条）：\n"
                 "  · 只是要交付目录干净 → 打包/校验时排除，别动文件：\n"
                 "      tar --exclude='*.bak.*' ...   /   find ... ! -name '*.bak.*'\n"
-                "  · 改动已验证完 → python3 ~/.hermes/scripts/s2d_gate.py verify <目标>\n"
-                "  · 结案后要清理 → python3 ~/.hermes/scripts/lib/s2d_bak_archive.py sweep <目录>\n"
+                f"  · 改动已验证完 → python3 {s2d_gate_path()} verify <目标>\n"
+                f"  · 结案后要清理 → python3 {os.path.join(_hermes_root(), 'scripts', 'lib', 's2d_bak_archive.py')} sweep <目录>\n"
                 "      （只移不删，隔离区带账本可复核）\n"
             )
         return None
-    except Exception:  # noqa: BLE001 —— 见 docstring：内部异常 → 放行
-    # reason: 仅记录日志，不改变后续流程（旁路降级）
-        logger.warning("destructive-gate: relocate-s2d guard internal error, fail-open", exc_info=True)
-        return None
+    except Exception as exc:  # noqa: BLE001 —— P2 2026-12-24：fail-closed（原放行）
+    # reason: 判据内部异常不能当放行（原 fail-open）
+        logger.error("destructive-gate: relocate-s2d guard internal error, fail-closed: %s", exc, exc_info=True)
+        return f"🚫 破坏性操作门禁 · 回退点搬迁/删除判据内部异常（fail-closed）\n异常：{type(exc).__name__}: {exc}\n处置：先修判据或缩小到具体文件；异常状态下不放行。"

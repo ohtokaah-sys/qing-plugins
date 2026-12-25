@@ -1,0 +1,19 @@
+# 外部依赖声明 —— 被引用、但**不在本仓**、也不随包发的宿主脚本。
+# 判据：pr_presubmit_gate.py 的 P2（依赖完整性）读本文件，
+#       这里声明过的引用视为已交代；没声明的引用一律 FAIL。
+# 规矩：每条写清楚「缺了会怎样」，别只写名字——上游评审 hermes-agent#171163 第一刀
+#       砍的就是「你引用了安装包里没有的东西，却没有任何声明」。
+
+s2d_gate.py
+# §2D 备份执法助手（prepare / verify / is-ephemeral / is-valid-backup）。
+# 缺了会怎样：HERMES_DG_S2D=auto（默认）⇒ 整套 §2D 判据停用并出声一次（README「保护边界」）；
+#            =on ⇒ 保持 fail-closed，所有写入被拦。
+
+full_handoff.py
+# 全权令牌（_handoff_full_authority 读它的状态）。
+# 缺了会怎样：全权分支不可用，破坏性操作一律走常规软确认/硬拦。
+
+s2d_bak_archive.py
+# 回退点归档（结案后 sweep）。仅出现在结案引导文案里。
+# 缺了会怎样：引导命令跑不通，不影响门禁判定。
+approval  # 宿主原生审批模块，可能不存在；approval_bridge 捕获 ImportError 后退回确认码（不静默失败）

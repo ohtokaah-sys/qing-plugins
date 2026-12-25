@@ -244,6 +244,27 @@ def _verify_override(code: str, command: str) -> tuple[bool, str]:
     return True, "✅ 已确认"
 
 
+def _peek_override(code: str, command: str) -> bool:
+    """只校验不消费：IND-001 判定「是否已有绑定本命令的有效确认码」（2026-12-24 消账）。
+
+    原缺陷：scan._shell_expand_stage 见到 `@confirm:XXXXXX` 任意六位就跳过 IND-001，
+    既不验码也不验绑定。此处只读校验（不删码、不记 attempts）；真正消费与留痕仍由
+    _soft_confirm_gate 的 _verify_override 负责。
+    """
+    code = (code or "").strip()
+    with _override_store_lock():
+        data = _override_read()
+        entry = data['codes'].get(_code_key(code)) or _pending_override.get(code)
+        if not entry:
+            return False
+        try:
+            return (time.time() <= float(entry.get('expires_at', 0))
+                    and entry.get('cmd_hash') == _cmd_hash(command)
+                    and int(entry.get('attempts', 0)) < OVERRIDE_MAX_ATTEMPTS)
+        except (TypeError, ValueError):
+            return False
+
+
 def _bump_invalid_code_attempts(data: dict, command: str):
     """无效码 → 计入**同命令**未过期条目的尝试次数（防暴力枚举）；超限即作废并回文案。"""
     for e in data['codes'].values():

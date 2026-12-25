@@ -211,22 +211,35 @@ def load_baseline(path):
     return data
 
 
-def _compare_file(r, known, red, improved, ratchet_ok):
-    """单文件：无旧账条目→全红；有→只判「比旧账更差」，变好记 INFO。"""
+def _compare_file(r, known, red, improved, ratchet_ok, warn=None, debt_ok=False):
+    """单文件：无旧账条目→全红；有→只判「比旧账更差」，变好记 INFO，窄修豁免记 WARN。
+
+    KL-12 窄修（杨旸 2026-12-24 22:52 授权）：func_max 下降 且 wide_except 不上升 且
+    全仓 debt_totals 不上升 ⇒ file_lines 上升不算 WORSE（记 WARN），其余情况原样红。
+    """
+    warn = warn if warn is not None else []
     base = known.get(r["path"])
     if not base:
         red.extend(f"{r['path']}: {v}" for v in r["violations"])
         return
     worse = []
+    func_down = "func_max" in base and r["score"]["func_max"] < base["func_max"]
+    wide_except_up = r["score"]["wide_except"] > base.get("wide_except", 0)
+    file_lines_up_lenient = func_down and not wide_except_up and debt_ok
     if "file_lines" in base and r["score"]["file_lines"] > base["file_lines"]:
-        worse.append(f"file_lines={r['score']['file_lines']}>{base.get('file_lines')}")
+        msg = f"file_lines={r['score']['file_lines']}>{base.get('file_lines')}"
+        if file_lines_up_lenient:
+            warn.append(f"{r['path']}: {msg} 但 func_max={r['score']['func_max']}<{base['func_max']}"
+                        f" 且 wide_except 未升、debt_totals 未升 → 允许（KL-12 窄修）")
+        else:
+            worse.append(msg)
     if "func_max" in base and r["score"]["func_max"] > base["func_max"]:
         worse.append(f"func_max={r['score']['func_max']}>{base.get('func_max')}")
-    if "wide_except" in base and r["score"]["wide_except"] > base["wide_except"]:
+    if wide_except_up:
         worse.append(f"wide_except={r['score']['wide_except']}>{base.get('wide_except')}")
     red.extend(f"{r['path']}: WORSE {w}" for w in worse)
     if (("file_lines" in base and r["score"]["file_lines"] < base["file_lines"])
-            or ("func_max" in base and r["score"]["func_max"] < base["func_max"])
+            or func_down
             or r["score"]["wide_except"] < base.get("wide_except", 0)):
         improved.append(f"{r['path']}: now {r['score']} vs baseline {base}")
     ratchet_ok.append(r["path"])
@@ -236,19 +249,20 @@ def run(root, baseline_path, honor_baseline=True):
     bl = load_baseline(baseline_path) if honor_baseline else {}
     known = bl.get("files", {})
     results = [measure(p, root) for p in _py_files(root)]
-    red, ratchet_ok, improved = [], [], []
+    red, ratchet_ok, improved, warn = [], [], [], []
+    debt_now = sum(len(r["violations"]) for r in results if r["path"] in known)
+    debt_prev = (bl.get("debt_totals") or {}).get("violations")
+    debt_ok = debt_prev is not None and debt_now <= debt_prev
     for r in results:
         if not r["violations"]:
             continue
-        _compare_file(r, known, red, improved, ratchet_ok)
+        _compare_file(r, known, red, improved, ratchet_ok, warn=warn, debt_ok=debt_ok)
     shape = check_pkg_shape(root)
     missing, unlisted = check_fixtures(root, bl)
     debt = {k: v for k, v in known.items() if k in [r["path"] for r in results]}
-    debt_now = sum(len(r["violations"]) for r in results if r["path"] in known)
-    debt_prev = (bl.get("debt_totals") or {}).get("violations")
     if debt_prev is not None and debt_now > debt_prev:
         red.append(f"debt-increased: {debt_now} > {debt_prev}（全仓债总量只降不升）")
-    return {"red": red, "shape": shape, "fixtures_missing": missing,
+    return {"red": red, "shape": shape, "fixtures_missing": missing, "warn": warn,
             "fixtures_unlisted": unlisted, "grandfathered": debt,
             "improved": improved, "measured": results,
             "debt_now": debt_now, "debt_prev": debt_prev}
@@ -291,6 +305,8 @@ def _print_report(res):
         print(f"FAIL fixtures_unlisted {x}")
     for x in res["improved"]:
         print(f"INFO debt-reduced {x}")
+    for x in res.get("warn", []):
+        print(f"WARN(lenient) {x}")
 
 
 def _summary_rc(res):

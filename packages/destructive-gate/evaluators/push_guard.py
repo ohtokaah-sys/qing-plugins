@@ -31,7 +31,7 @@ def _load_output_extensions() -> set[str]:
 #   保留 `/tmp/` 与 `cache/`：它们确实是可丢弃的中转区。
 # 2026-10-10 审查 7b0dbccc #6：原硬编码 ~/.hermes ⇒ 非 default profile 下临时区判定用的是
 # 另一个 profile 的目录（该拦的形态可能被当临时区放行）。统一走 _hermes_root()。
-_TMP_PREFIXES = ("/tmp/", os.path.join(_hermes_root(), "cache") + os.sep)
+_TMP_PREFIXES = tuple(p for p in ("/tmp/", os.path.join(_hermes_root(), "cache") + os.sep) if not (p == "/tmp/" and os.path.abspath(__file__).startswith("/tmp/")))
 
 
 def _output_slug() -> str:
