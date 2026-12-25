@@ -181,11 +181,19 @@ def check_identity(root: Path):
     例外：IDENT_ALLOW_HASHES 里的 hash（必须带理由）；新提交即使同邮箱也必红。
     """
     import subprocess
-    # 不用 --all：它把 detached HEAD 也算进来 —— CI 里 HEAD 正是 GitHub 生成的 PR 临时 merge
-    # （作者=PR 账号身份），会把每张 PR 判红。只看真实分支/tag/remotes（含真实 merge）。
+    # 不用 --all（连 detached HEAD 一起算，CI 里 HEAD 是 PR 临时 merge），也不用
+    # `--exclude --remotes`（各 git 版本行为不一）：for-each-ref 取 heads/tags/remotes，
+    # 过滤 refs/pull/* 与 refs/remotes/pull/* 后逐个 ref 喂给 git log。
+    rp = subprocess.run(["git", "-C", str(root), "for-each-ref", "--format=%(refname)",
+                         "refs/heads", "refs/tags", "refs/remotes"], capture_output=True, text=True)
+    if rp.returncode != 0:
+        return [f"for-each-ref 失败 rc={rp.returncode}"], 2
+    refs = [x.strip() for x in rp.stdout.splitlines() if x.strip()
+            and not x.strip().startswith(("refs/pull/", "refs/remotes/pull/"))]
+    if not refs:
+        return ["0 条 refs（无 heads/tags/remotes）—— 空历史不可信"], 1
     r = subprocess.run(["git", "-C", str(root), "log",
-                        "--branches", "--tags", "--remotes",
-                        "--format=%H%x1f%an <%ae>%x1f%cn <%ce>"],
+                        "--format=%H%x1f%an <%ae>%x1f%cn <%ce>"] + refs,
                        capture_output=True, text=True)
     if r.returncode != 0:
         return [f"git log 失败 rc={r.returncode} {r.stderr.strip()[:120]}"], 2
