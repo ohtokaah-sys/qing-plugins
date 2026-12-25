@@ -109,7 +109,7 @@ python3 tools/check_ledger.py    # 或 make ledger
 
 
 ## 2026-12-24 基线清理轮（维护者）——P2 状态
-本轮**未完成** P2：22 条（18 另案待修 + 4 fail-open）尚未逐条改码，pending/fail-open 计数保持原值，**交负责人裁/下一轮**（不伪报关闭）。
+P2 待修：22 条（18 待修 + 4 fail-open），尚未逐条改码，pending/fail-open 计数保持原值。
 本轮同仓已修并过 make ci 22/22：①claim 夹具正例接受软确认 escalate（#173487 语义，原断言过时）；②quality 基线对齐（DEBT now=7=baseline=7，摘掉 4 条已还清）；③IND-001 确认码绑定校验 _peek_override（commit 4fa4ece）。
 
 ### 2026-12-24 第三轮：pending 2 条定位确认（已修，非另案）
