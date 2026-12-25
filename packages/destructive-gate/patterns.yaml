@@ -151,6 +151,13 @@ patterns:
   extract_path: 1
   block: true
   guide: 禁止 truncate 清空文件——如需清空请确认备份。
+- id: REDIR-001
+  desc: 重定向（> / >>）覆盖生产文件（state.db / metadata.db / kaah 索引）
+  tools:
+  - terminal
+  regex: ">>?\\s*[^\\s|&;]*?(?:state\\.db(?![\\w.])|metadata\\.db(?![\\w.])|kaah_vault(?:\\.faiss)?\\.index(?![\\w.]))"
+  block: true
+  guide: 禁止用 > / >> 覆盖生产文件（state.db/metadata.db/kaah 索引）——先 §2D prepare 备份，或改走正常写接口。
 - id: NET-001
   desc: SSH 连接外部主机
   tools:

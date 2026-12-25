@@ -245,7 +245,12 @@ _MEDIA_DENY_ROOTS = (
     os.path.expanduser("~/.netrc"), os.path.expanduser("~/.npmrc"),
     os.path.expanduser("~/.pypirc"),
     os.path.expanduser("~/.config"),
-    "/etc", "/root", "/proc", "/sys", "/dev", "/boot",
+    "/etc",
+    # 2026-12-25 修：HOME=/root（容器/CI 以 root 跑）时 ALLOW_ROOTS 全在 /root 下，
+    # 静态 "/root" 拒绝根会把家目录允许根全部盖掉 → 全拒。当前用户自己的 $HOME 不算「别人的敏感家目录」；
+    # ~/.ssh ~/.config 等仍逐条在 DENY_ROOTS 里。
+    *([] if os.path.realpath(os.path.expanduser("~")) == "/root" else ["/root"]),
+    "/proc", "/sys", "/dev", "/boot",
 )
 
 # DB-2044：脚本侧还按文件名拦私钥/凭据，插件侧补齐同集（公钥 .pub 除外）。

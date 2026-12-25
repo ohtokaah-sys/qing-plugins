@@ -19,7 +19,7 @@ import tempfile
 GATE = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
     "packages", "destructive-gate", "__init__.py")
-SCRATCH = os.path.expanduser("~/.hermes/cache/scratch")
+SCRATCH = os.environ.get("HERMES_BASELINE_SCRATCH") or tempfile.gettempdir()  # 2026-12-25: 不依赖 $HOME（HOME=/root 时 ~/.hermes 不可写 → CI 红）
 
 
 def load(pending_path):

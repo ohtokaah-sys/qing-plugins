@@ -53,8 +53,8 @@ privacy_scan = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(privacy_scan)
 
 # 2026-12-20 公开仓隐私清理：身份串不写死邮箱，改读本机 git config（缺失则用 noreply 占位）。
-# 2026-12-25 修 CI git-meta-identity：CI runner 没有 git config → 旧默认 name@users.noreply
-#   与仓内提交身份不符（ohtok@users.noreply…），git-meta-identity 全红。
+# 2026-12-25 修 CI git-meta-identity：CI runner 没有 git config → 旧默认占位邮箱
+#   与仓内提交身份不符（ohtok@users.noreply.github.com），git-meta-identity 全红。
 #   顺序：本机 git config → 仓 HEAD 提交作者邮箱（仓自己的公开身份，CI checkout 也有）→ noreply 占位。
 def _git_ident():
     import subprocess as _sp

@@ -234,7 +234,7 @@ AUTHORITY-MARKER: except_reason=authoritative; quality_selfcheck.wide_except=adv
 
 - **复跑命令**：`grep -n "N5\|N5b" legacy/destructive-gate/legacy_xcopy_backup_20261122.py && HOME=$(mktemp -d) python3 legacy/destructive-gate/legacy_xcopy_backup_20261122.py; echo "RC=$?"`（隔离 HOME 下应全绿；若见 N5/N5b 被 block 说明该限制复现）
 
-## KL-12 quality 棘轮按单指标比较，正向重构会误红（2026-12-24 关闭·窄修，杨旸 22:52 授权）
+## KL-12 quality 棘轮按单指标比较，正向重构会误红（2026-12-24 关闭·窄修，负责人 22:52 授权）
 
 - **现象**：`tools/quality_checks.py` 的红线是逐指标比的——`:220-227` 里 `file_lines` 或 `func_max` 任一大于基线就记 `WORSE`。拆分长函数会让 `func_max` 下降、`file_lines` 上升，整体变好的改动照样判红；合并小函数则反向误红。
 - **风险**：把「拆函数 / 合并函数」这类正确重构挡在门外，诱发「为了过闸不改」的反向激励。
@@ -364,10 +364,10 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
   `python3 tests/cross_engine/run.py --cases <副本>; echo "RC=$?"` ⇒ `claimed_fail=1`、`RC=1`。
 
 
-## 2026-12-24 基线清理轮 · 开放项处置（常青，证据可复跑）
-- KL-08：**未关闭（交杨旸裁）**。复跑私有夹具 fixture_transcribe_retry.py → rc=1，IndexError@line250（正例3），与旧观测一致；私有工具不在本仓，本轮未动。
+## 2026-12-24 基线清理轮 · 开放项处置（维护者，证据可复跑）
+- KL-08：**未关闭（交负责人裁）**。复跑私有夹具 fixture_transcribe_retry.py → rc=1，IndexError@line250（正例3），与旧观测一致；私有工具不在本仓，本轮未动。
 - KL-09：**关闭（口径修正）**。本仓可机械验证的授权词夹具 verify_auth_words.py 实测 20/20 pass、rc=0；所谓「R2 簇 9 条」属外部分析集群产出、本仓无对应清单，不构成本仓缺陷 → 移出本仓开放项。
-- KL-12：**保留开放（需杨旸裁）**。棘轮按单指标比较会误红属判据红绿语义变更＝必问，本轮未改判据。
+- KL-12：**保留开放（需负责人裁）**。棘轮按单指标比较会误红属判据红绿语义变更＝必问，本轮未改判据。
 - KL-16：**关闭（接受边界，带证据）**。scan_selfcheck runner 实测 uncovered=76/137、claimed_fail=0：覆盖率是「样本统计口径」，已有 61 条 claim 全部实测通过；不再以「覆盖率未满」作为开放缺陷。
 - KL-10 / KL-14：**关闭（写明边界）**。原条目边界口径本轮复核仍成立：语义判定段为人工/宿主语义，不做机械断言；不纳入自动门禁判据，避免把不可判定项伪装成红绿。
 

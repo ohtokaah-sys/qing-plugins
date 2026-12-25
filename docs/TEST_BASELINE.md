@@ -7,8 +7,8 @@
 > `HERMES_*`/`DG_*` 部署指针的干净口径）下跑一次 `make test`，数字直接取自 SUMMARY 行。
 > README 只链接本文件，不再手写 pass/fail/RC。
 
-- 生成时间：2026-12-25 09:22:07 CST
-- 生成时 HEAD：`0b7d711`（重写历史后可能不可达；核对请跑 `python3 tools/gen_baseline.py --check`，不要 `git checkout` 此 SHA），工作树：干净
+- 生成时间：2026-12-25 22:12:51 CST
+- 生成时 HEAD：`aab117d`（重写历史后可能不可达；核对请跑 `python3 tools/gen_baseline.py --check`，不要 `git checkout` 此 SHA），工作树：有未提交改动（本文件除外）
   （本文件自身提交后 HEAD 会前移一次，故 sha 可能落后一格；数字与代码同源，--check 只比数字）
 - 命令：`make baseline`；单口径超时 900s
 
@@ -18,8 +18,8 @@
 
 | 环境 | legacy 回归 | 包级契约 | 包冒烟 | 用例级（含 SKIP） | `make test` RC |
 |:--|:--|:--|:--|:--|:--|
-| 本机 HOME（继承 $HOME） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=84 fail=0 of 9 packages` | `pass=31 fail=0 skip=3 of 34` | **0** |
-| 空白 HOME（mktemp -d + 清空部署指针） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=84 fail=0 of 9 packages` | `pass=31 fail=0 skip=3 of 34` | **0** |
+| 本机 HOME（继承 $HOME） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=96 fail=0 of 9 packages` | `pass=31 fail=0 skip=3 of 34` | **0** |
+| 空白 HOME（mktemp -d + 清空部署指针） | `pass=9 fail=0 skip=0` | `pass=9 fail=0 of 9` | `pass=96 fail=0 of 9 packages` | `pass=31 fail=0 skip=3 of 34` | **0** |
 
 **用例级合计（两口径）**：68 条 case 被枚举（SKIP 单列，不折算成 PASS）。
 
@@ -66,7 +66,7 @@ SKIP-DETAIL legacy_xcopy_backup_20261122.py :: C15 自动发现根→放行 · /
 SUMMARY pass=9 fail=0 skip=0
 SUMMARY cases pass=31 fail=0 skip=3 of 34
 SUMMARY pkg_contracts pass=9 fail=0 of 9
-SUMMARY pkg_tests pass=84 fail=0 of 9 packages
+SUMMARY pkg_tests pass=96 fail=0 of 9 packages
 SUMMARY make-test segments=4 rc1_legacy=0 rc2_contracts=0 rc3_pkg_tests=0 rc4_privacy=0
 SUMMARY make-test PASS（四段全部 rc=0）
 ```
@@ -80,7 +80,7 @@ SKIP-DETAIL legacy_xcopy_backup_20261122.py :: C15 自动发现根→放行 · /
 SUMMARY pass=9 fail=0 skip=0
 SUMMARY cases pass=31 fail=0 skip=3 of 34
 SUMMARY pkg_contracts pass=9 fail=0 of 9
-SUMMARY pkg_tests pass=84 fail=0 of 9 packages
+SUMMARY pkg_tests pass=96 fail=0 of 9 packages
 SUMMARY make-test segments=4 rc1_legacy=0 rc2_contracts=0 rc3_pkg_tests=0 rc4_privacy=0
 SUMMARY make-test PASS（四段全部 rc=0）
 ```

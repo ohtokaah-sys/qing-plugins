@@ -96,6 +96,44 @@ def _bare(word):
     return (word or "").strip().strip("'\"")
 
 
+def _dequote_sq(s, i):
+    j = s.find("'", i + 1)
+    if j < 0:
+        return s[i + 1:], len(s)
+    return s[i + 1:j], j + 1
+
+
+def _dequote_dq(s, i):
+    n = len(s); j = i + 1; buf = []
+    while j < n and s[j] != '"':
+        if s[j] == "\\" and j + 1 < n and s[j + 1] in '\\"$`':
+            buf.append(s[j + 1]); j += 2
+        else:
+            buf.append(s[j]); j += 1
+    return "".join(buf), j + 1
+
+
+def _dequote(s):
+    """POSIX 引号剥除（2026-12-25）：r''m → rm、\rm → rm、"rm" → rm。
+    只做词法级去引号，不做变量展开；展开不了的原样保留交给 IND-001 fail-closed。
+    """
+    out = []
+    i, n = 0, len(s)
+    while i < n:
+        ch = s[i]
+        if ch == "'":
+            txt, i = _dequote_sq(s, i)
+            out.append(txt)
+        elif ch == '"':
+            txt, i = _dequote_dq(s, i)
+            out.append(txt)
+        elif ch == "\\" and i + 1 < n:
+            out.append(s[i + 1]); i += 2
+        else:
+            out.append(ch); i += 1
+    return "".join(out)
+
+
 def _expand_segment(seg, st):
     """展开单段：赋值 → 变量代入 → rm 并簇 → 路径归一化 → 记录 cd/ln 状态。
 
@@ -107,7 +145,13 @@ def _expand_segment(seg, st):
     core = cmd_part.strip()
     if not core:
         return assign_part
+    # 2026-12-25 引号变体命令名（r''m / \rm / r""m）：仅当命令词本身被引号/转义变形、
+    # 或命令词是 rm（选项也可能被引号包）时做 POSIX 引号剥除；其它命令原文不动（拦截文案预览保真）。
     toks = core.split(None, 1)
+    raw_head = _bare(toks[0])
+    if _bare(_dequote(toks[0])) != raw_head or raw_head == "rm":
+        core = _dequote(core)
+        toks = core.split(None, 1)
     head = _bare(toks[0])
     if head == "cd":
         st.cwd = _resolve(_bare(toks[1]), st) if len(toks) > 1 else st.cwd

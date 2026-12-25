@@ -11,7 +11,7 @@ What it blocks (rule ids live in `patterns.yaml`):
 
 - `DELETE FROM` without WHERE, `DROP TABLE` / `DROP DATABASE` (SQL-001, SQL-002, SQL-003, SQL-004)
 - `truncate`, FAISS index overwrite (TRUNC-001, IDX-001, IDX-002)
-- overwriting production files: metadata.db / state.db / FAISS index / un-prepared edits (FILE-001, FILE-002, FILE-003, FILE-004)
+- overwriting production files: metadata.db / state.db / FAISS index / un-prepared edits (FILE-001, FILE-002, FILE-003, FILE-004); `>` / `>>` redirect overwrite of those files (REDIR-001)
 - recursive `rm -rf` and `mv` to /dev/null (RM-001, MV-001)
 - batch scripts (loop/heredoc) without a `# @checkpoint:` declaration (BATCH-001, BATCH-002)
 - network exfiltration and NAS writes (NET-001, NET-002, NET-003, NET-004, NET-005, NAS-001, NAS-002)

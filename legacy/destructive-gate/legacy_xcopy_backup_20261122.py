@@ -52,7 +52,7 @@ GATE = os.path.join(
     "packages", "destructive-gate", "__init__.py")
 TAG = f"{os.getpid()}-{int(time.time())}"
 # 目标侧放 §2D 豁免区（cache）：否则 S2D-WRITE-001 先于 RM-001 命中，测不到本判据。
-TGT_ROOT = os.path.expanduser(f"~/.hermes/cache/scratch/dgxcopy-tgt-{TAG}")
+TGT_ROOT = os.path.join(os.environ.get("HERMES_BASELINE_SCRATCH") or tempfile.gettempdir(), f"dgxcopy-tgt-{TAG}")  # 2026-12-25: 不依赖 $HOME
 # 跨盘判据前提：副本要落在**另一个设备**上。原来写死 /dev/shm——容器/精简环境没有该 tmpfs
 # 时 makedirs 直接抛异常，而 runner 只留末行 ⇒ 表现为「rc=1 + CLEANUP 全 False」，看着像
 # 备份判据回归（2026-12-13 外部复核就是这么被误导的）。改为逐级回退 + 自报设备号。

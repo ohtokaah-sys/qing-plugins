@@ -102,7 +102,7 @@ def main():
         case(g, "fixture-missing-unlisted",
              {"a.py": GOOD_MOD, "b.py": GOOD_MOD, "c.py": GOOD_MOD}, 1, with_tests=False),
     ]
-    # KL-12 窄修 4 个双向夹具（杨旸 2026-12-24 22:52 授权）
+    # KL-12 窄修 4 个双向夹具（负责人 2026-12-24 22:52 授权）
     split = split_body(84, 4)
     _L = len(split.splitlines())  # 当前 file_lines；func_max=86（>80 仍违规）
     _fm = 86

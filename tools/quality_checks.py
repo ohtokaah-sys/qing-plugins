@@ -214,7 +214,7 @@ def load_baseline(path):
 def _compare_file(r, known, red, improved, ratchet_ok, warn=None, debt_ok=False):
     """单文件：无旧账条目→全红；有→只判「比旧账更差」，变好记 INFO，窄修豁免记 WARN。
 
-    KL-12 窄修（杨旸 2026-12-24 22:52 授权）：func_max 下降 且 wide_except 不上升 且
+    KL-12 窄修（负责人 2026-12-24 22:52 授权）：func_max 下降 且 wide_except 不上升 且
     全仓 debt_totals 不上升 ⇒ file_lines 上升不算 WORSE（记 WARN），其余情况原样红。
     """
     warn = warn if warn is not None else []

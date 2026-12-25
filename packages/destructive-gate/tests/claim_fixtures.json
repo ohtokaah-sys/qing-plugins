@@ -460,5 +460,19 @@
         "command": "touch /tmp/x"
       }
     }
+  },
+  "REDIR-001": {
+    "positive": {
+      "tool": "terminal",
+      "args": {
+        "command": "echo x > {TMP}/state.db"
+      }
+    },
+    "negative": {
+      "tool": "terminal",
+      "args": {
+        "command": "ls {TMP}/state.db"
+      }
+    }
   }
 }
