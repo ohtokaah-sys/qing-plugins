@@ -317,18 +317,19 @@ def git_identity_log(root):
     现在口径：看全部提交（含 merge）；邮箱只认 noreply（`*@users.noreply.github.com`
     与 GitHub 合并 committer `noreply@github.com`）；历史那 1 笔走 ALLOWED_IDENT_HASHES。
     覆盖范围：真实分支 / tag / remotes 与真实 merge 提交（含历史 aab117d）。
-    排除 GitHub 为 PR 测试生成的**临时** merge：CI 里它是 actions/checkout 建的
-    `refs/remotes/pull/21/merge`（本地也可能被 fetch 成 `refs/pull/*/merge`）或 detached HEAD；
-    `--exclude=<glob> --remotes` 组合在不同 git 版本行为不一，这里直接 `for-each-ref` 取
-    heads/tags/remotes 再过滤掉 `refs/pull/*` 与 `refs/remotes/pull/*`，逐个 ref 喂给 git log。
-    那笔 commit 作者是 PR 账号身份（实测 `yang <ohtokaah@gmail.com>`）、不在真实历史，纳入它
-    会把每张 PR 的 evidence 打红。
+    排除 GitHub 为 PR 测试生成的**临时** merge：CI 里是 actions/checkout 建的
+    `refs/remotes/pull/N/merge`（本地可能被 fetch 成 `refs/pull/N/merge` 或
+    `refs/remotes/origin/pull/N/merge`，或 detached HEAD）。git ref glob 的 `*` **不跨 `/`**
+    （实测 `refs/pull/*` 匹配不到 `refs/pull/21/merge`），所以不用 `--exclude` glob，直接
+    `for-each-ref` 枚举 heads/tags/remotes 并排除任何 ref 名含 `/pull/` 的，再逐个 ref 喂给
+    git log。那笔 commit 作者是 PR 账号身份（实测 `yang <ohtokaah@gmail.com>`）、不在真实历史，
+    纳入它会把每张 PR 的 evidence 打红。
     """
     rp, _ = run(["git", "for-each-ref", "--format=%(refname)",
                  "refs/heads", "refs/tags", "refs/remotes"], root)
     refout = rp.stdout
-    keep = [x.strip() for x in (refout or "").splitlines() if x.strip()
-            and not x.strip().startswith(("refs/pull/", "refs/remotes/pull/"))]
+    keep = [x.strip() for x in (refout or "").splitlines()
+            if x.strip() and "/pull/" not in x.strip()]
     if rp.returncode != 0 or not keep:
         return 1, ""
     p, _ = run(["git", "log", "--format=%H|%an <%ae>|%cn <%ce>"] + keep, root)
