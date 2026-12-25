@@ -317,12 +317,13 @@ def git_identity_log(root):
     现在口径：看全部提交（含 merge）；邮箱只认 noreply（`*@users.noreply.github.com`
     与 GitHub 合并 committer `noreply@github.com`）；历史那 1 笔走 ALLOWED_IDENT_HASHES。
     覆盖范围：真实分支 / tag / remotes 与真实 merge 提交（含历史 aab117d）。
-    排除 GitHub 为 PR 测试生成的**临时** merge 引用 `refs/pull/*/merge`（与 `refs/remotes/pull/*`）：
-    那笔 commit 的作者是 PR 账号身份（实测 `yang <ohtokaah@gmail.com>`）、只活在 PR ref 里，
-    不在仓库真实历史——纳入它会把每张 PR 的 evidence 打红（`--exclude` 必须在 `--all` 之前）。
+    排除 GitHub 为 PR 测试生成的**临时** merge：它在 CI 里是 detached HEAD（actions/checkout
+    的合并结果），也可能出现在 `refs/pull/*/merge` / `refs/remotes/pull/*` —— 所以不用 `--all`
+    （`--all` 连 HEAD 一起算），改 `--branches --tags --remotes`。那笔作者是 PR 账号身份
+    （实测 `yang <ohtokaah@gmail.com>`）、不在仓库真实历史，纳入它会把每张 PR 打红。
     """
-    p, _ = run(["git", "log", "--exclude=refs/pull/*", "--exclude=refs/remotes/pull/*",
-                "--all", "--format=%H|%an <%ae>|%cn <%ce>"], root)
+    p, _ = run(["git", "log", "--branches", "--tags", "--remotes",
+                "--format=%H|%an <%ae>|%cn <%ce>"], root)
     return p.returncode, p.stdout
 
 

@@ -181,9 +181,11 @@ def check_identity(root: Path):
     例外：IDENT_ALLOW_HASHES 里的 hash（必须带理由）；新提交即使同邮箱也必红。
     """
     import subprocess
+    # 不用 --all：它把 detached HEAD 也算进来 —— CI 里 HEAD 正是 GitHub 生成的 PR 临时 merge
+    # （作者=PR 账号身份），会把每张 PR 判红。只看真实分支/tag/remotes（含真实 merge）。
     r = subprocess.run(["git", "-C", str(root), "log",
-                        "--exclude=refs/pull/*", "--exclude=refs/remotes/pull/*",
-                        "--all", "--format=%H%x1f%an <%ae>%x1f%cn <%ce>"],
+                        "--branches", "--tags", "--remotes",
+                        "--format=%H%x1f%an <%ae>%x1f%cn <%ce>"],
                        capture_output=True, text=True)
     if r.returncode != 0:
         return [f"git log 失败 rc={r.returncode} {r.stderr.strip()[:120]}"], 2
@@ -286,6 +288,11 @@ def selftest():
     _git(gd, "branch", "-q", "-D", "pull-tmp")
     f, rc = check_identity(gd)
     print("SELFTEST identity pull-ref-excluded rc=%d %s" % (rc, f)); ok &= rc == 0
+    # CI 形态：actions/checkout 把 PR 临时 merge 检成 detached HEAD ⇒ 也必须不判红
+    _git(gd, "checkout", "-q", "--detach", psha)
+    f, rc = check_identity(gd)
+    _git(gd, "checkout", "-q", "main")
+    print("SELFTEST identity detached-head-excluded rc=%d %s" % (rc, f)); ok &= rc == 0
     bd = d / "ident_bad"; bd.mkdir()
     _git(bd, "init", "-q", "-b", "main")
     (bd / "a.txt").write_text("x\n", encoding="utf-8")
