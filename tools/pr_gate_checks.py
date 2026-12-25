@@ -290,7 +290,7 @@ def selftest():
     _git(gd, "checkout", "-q", "-b", "pull-tmp")
     (gd / "p.txt").write_text("p\n", encoding="utf-8")
     _git(gd, "add", "p.txt")
-    _git(gd, "-c", "user.name=yang", "-c", "user.email=ohtokaah@gmail.com", "commit", "-qm", "pr merge")
+    _git(gd, "-c", "user.name=pr-merge-bot", "-c", "user.email=pr-merge@example.com", "commit", "-qm", "pr merge")
     psha = _git(gd, "rev-parse", "HEAD").stdout.strip()
     _git(gd, "checkout", "-q", "main")
     _git(gd, "update-ref", "refs/pull/21/merge", psha)
@@ -308,7 +308,7 @@ def selftest():
     _git(bd, "init", "-q", "-b", "main")
     (bd / "a.txt").write_text("x\n", encoding="utf-8")
     _git(bd, "add", "a.txt")
-    _git(bd, "-c", "user.name=outsider", "-c", "user.email=outside@gmail.com", "commit", "-qm", "gmail")
+    _git(bd, "-c", "user.name=outsider", "-c", "user.email=outside@example.com", "commit", "-qm", "gmail")
     f, rc = check_identity(bd)
     print("SELFTEST identity gmail-bad rc=%d %s" % (rc, f)); ok &= rc == 1
     md = d / "ident_merge_bad"; md.mkdir()
@@ -324,9 +324,9 @@ def selftest():
          "commit", "-qm", "feat")
     _git(md, "checkout", "-q", "main")
     _git(md, "merge", "--no-ff", "--no-edit", "-q", "feat",
-         "-c", "user.name=outsider", "-c", "user.email=outside@gmail.com")
+         "-c", "user.name=outsider", "-c", "user.email=outside@example.com")
     # merge 提交的 author 取的是当前 repo config；单命令 -c 只在 commit 生效，这里补写 config
-    _git(md, "config", "user.email", "outside@gmail.com"); _git(md, "config", "user.name", "outsider")
+    _git(md, "config", "user.email", "outside@example.com"); _git(md, "config", "user.name", "outsider")
     _git(md, "checkout", "-q", "feat")
     (md / "c.txt").write_text("z\n", encoding="utf-8"); _git(md, "add", "c.txt")
     _git(md, "commit", "-qm", "feat2")

@@ -322,7 +322,7 @@ def git_identity_log(root):
     `refs/remotes/origin/pull/N/merge`，或 detached HEAD）。git ref glob 的 `*` **不跨 `/`**
     （实测 `refs/pull/*` 匹配不到 `refs/pull/21/merge`），所以不用 `--exclude` glob，直接
     `for-each-ref` 枚举 heads/tags/remotes 并排除任何 ref 名含 `/pull/` 的，再逐个 ref 喂给
-    git log。那笔 commit 作者是 PR 账号身份（实测 `yang <ohtokaah@gmail.com>`）、不在真实历史，
+    git log。那笔 commit 的作者是 PR 账号的个人邮箱（非 noreply）、不在真实历史，
     纳入它会把每张 PR 的 evidence 打红。
     """
     rp, _ = run(["git", "for-each-ref", "--format=%(refname)",
