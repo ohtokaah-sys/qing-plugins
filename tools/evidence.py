@@ -61,8 +61,8 @@ def _git_ident():
     name = _sp.run(["git", "config", "user.name"], capture_output=True, text=True).stdout.strip()
     mail = _sp.run(["git", "config", "user.email"], capture_output=True, text=True).stdout.strip()
     if not mail:
-        mail = _sp.run(["git", "log", "-1", "--format=%ae"], capture_output=True, text=True,
-                       cwd=str(ROOT)).stdout.strip()
+        mail = _sp.run(["git", "log", "-1", "--no-merges", "--format=%ae"], capture_output=True,
+                       text=True, cwd=str(ROOT)).stdout.strip()
     name = name or "ohtokaah-sys"
     mail = mail or (name + "@users.noreply.github.com")
     return f"{name} <{mail}>"
