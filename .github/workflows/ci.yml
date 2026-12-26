@@ -30,6 +30,8 @@ jobs:
 
   full:
     # make ci 全量 = ci_checks + gen_baseline --check（本机 HOME 与空白 HOME 两口径）+ 退化态夹具。
+    # 迭代8-R3：ci_entry 默认链已追加 meta_r3（registry 完备性/类变体）与 name_hygiene（名称卫生守卫），
+    # 二者红时 make ci 非 0（不再出现「元测试红了 ci_entry 仍 23/23」—— 0 引用 → 已接线）。
     # 检查项的条数与名字以 `python tools/ci_checks.py` 末行 `SUMMARY ... of N checks` 为准（当前 14 项），
     # 本文不抄清单——抄了就会漂（评审抓到的「注释写 13、实跑 14」就是这么来的）。
     # 干净 runner 上必须绿——任何偷偷依赖作者本机 ~/.hermes 的用例都会在这里暴露（处置见

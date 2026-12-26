@@ -28,6 +28,11 @@ import metrics  # noqa: E402
 import path_audit  # noqa: E402
 
 
+def _schema(*keys: str) -> dict:
+    """迭代8-R3：metrics.compare 的 schema 已必填 —— 夹具用最小 schema（列允许的 base 名）。"""
+    return {"required_keys": list(keys), "non_comparable_keys": ["note"]}
+
+
 def _check(name: str, cond: bool, detail: str, failures: list[str]) -> None:
     if cond:
         print(f"PASS {name} | {detail}")
@@ -41,56 +46,68 @@ def main() -> int:
     total = 0
 
     # 1a) 负例：expect 空 dict 必须红
-    checks = metrics.compare({"x": 1}, {})
+    checks = metrics.compare({"x": 1}, {}, schema=_schema("x"))
     total += 1
     _check("metrics.empty-expect-red",
            len(checks) == 1 and not checks[0].ok and checks[0].name == "expect_keys",
            f"checks={[(c.name, c.ok) for c in checks]}", failures)
 
     # 1b) 负例：只剩注释键（_note）也算空
-    checks = metrics.compare({"x": 1}, {"_note": "说明", "note": "说明"})
+    checks = metrics.compare({"x": 1}, {"_note": "说明", "note": "说明"}, schema=_schema("x"))
     total += 1
     _check("metrics.comment-only-red", len(checks) == 1 and not checks[0].ok,
            f"checks={[(c.name, c.ok) for c in checks]}", failures)
 
     # 1c) 正例：有可比对键且值一致 → 全绿
-    checks = metrics.compare({"x": 1, "y": "a"}, {"x": 1, "y": "a"})
+    checks = metrics.compare({"x": 1, "y": "a"}, {"x": 1, "y": "a"}, schema=_schema("x", "y"))
     total += 1
     _check("metrics.normal-green", len(checks) == 2 and all(c.ok for c in checks),
            f"checks={[(c.name, c.ok) for c in checks]}", failures)
 
     # 1d) 迭代7-Q：allow_empty 口已移除（传即 TypeError）；min_checks=0 也不能放行空表
     try:
-        metrics.compare({"x": 1}, {}, **{"allow_empty": "本节刻意不设期望值（理由示例）"})  # type: ignore[call-arg]
+        metrics.compare({"x": 1}, {}, schema=_schema("x"),
+                        **{"allow_empty": "本节刻意不设期望值（理由示例）"})  # type: ignore[call-arg]
         allow_empty_gone = False
     except TypeError:
         allow_empty_gone = True
     total += 1
     _check("metrics.allow-empty-kwarg-rejected", allow_empty_gone,
            f"TypeError raised={allow_empty_gone}", failures)
-    checks = metrics.compare({"x": 1}, {}, min_checks=0)
+    checks = metrics.compare({"x": 1}, {}, min_checks=0, schema=_schema("x"))
     total += 1
     _check("metrics.min-checks-zero-still-red", len(checks) == 1 and not checks[0].ok,
            f"checks={[(c.name, c.ok) for c in checks]}", failures)
 
     # 1e) 迭代7-Q：未知键 + null ⇒ 必红（旧实现 1/1 假绿）；null 断言已知键也必红
-    checks = metrics.compare({"x": 1}, {"not_a_metric": None})
+    checks = metrics.compare({"x": 1}, {"not_a_metric": None}, schema=_schema("not_a_metric"))
     total += 1
     _check("metrics.unknown-null-red",
-           len(checks) == 1 and not checks[0].ok and checks[0].name == "not_a_metric",
+           len(checks) >= 1 and not all(c.ok for c in checks)
+           and any(c.name == "not_a_metric" and not c.ok for c in checks),
            f"checks={[(c.name, c.ok, c.actual, c.expect) for c in checks]}", failures)
-    checks = metrics.compare({"x": 1}, {"x": None})
+    checks = metrics.compare({"x": 1}, {"x": None}, schema=_schema("x"))
     total += 1
-    _check("metrics.null-assertion-red", len(checks) == 1 and not checks[0].ok,
+    _check("metrics.null-assertion-red",
+           len(checks) >= 1 and not all(c.ok for c in checks),
            f"checks={[(c.name, c.ok) for c in checks]}", failures)
-    checks = metrics.compare({"x": 1}, {"x_min": 0, "x_max": 5})
+    checks = metrics.compare({"x": 1}, {"x_min": 0, "x_max": 5}, schema=_schema("x"))
     total += 1
     _check("metrics.bounded-normal-green", len(checks) == 2 and all(c.ok for c in checks),
            f"checks={[(c.name, c.ok) for c in checks]}", failures)
-    checks = metrics.compare({"x": 1}, {"missing_min": 0})
+    checks = metrics.compare({"x": 1}, {"missing_min": 0}, schema=_schema("missing"))
     total += 1
     _check("metrics.bounded-unknown-key-red", len(checks) == 1 and not checks[0].ok,
            f"checks={[(c.name, c.ok) for c in checks]}", failures)
+    # 1e-2) 迭代8-R3：schema 必填 —— 裸调用 compare(a, e) 直接 TypeError（不再静默降级成只比值）
+    try:
+        metrics.compare({"x": 1}, {"x": 1})  # type: ignore[call-arg]
+        schema_required = False
+    except TypeError:
+        schema_required = True
+    total += 1
+    _check("metrics.schema-required-typeerror", schema_required,
+           f"TypeError raised={schema_required}", failures)
 
     # 1f) 迭代7-Q：CLI --check 夹具（未知键+null 的 expect ⇒ RC≠0；正常 expect ⇒ RC=0）
     import json

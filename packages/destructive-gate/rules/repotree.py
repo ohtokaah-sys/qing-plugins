@@ -125,7 +125,13 @@ def _trusted_runtime_roots() -> list:
 
 
 def _is_trusted_tmp(path: str) -> bool:
-    return any(_under(path, r) for r in _trusted_runtime_roots())
+    roots = _trusted_runtime_roots()
+    if not any(_under(path, r) for r in roots):
+        return False
+    # 迭代8-R3 修：可信根里「自己就是一个仓」的路径（例如把目标仓 clone 到 cache/scratch 下）仍算仓内 ——
+    # 只有「嵌套在 Hermes 外围 .git 里」的缓存路径才算可信临时根（目标仓即使在 /tmp 也受保护的同义）。
+    w = _git_worktree_root(path)
+    return not (w and any(_under(w, r) for r in roots))
 
 
 def _git_worktree_root(path: str) -> str:

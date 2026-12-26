@@ -69,6 +69,10 @@ STEPS = (
     # demo.py 演「拦/放/边界」三条，必须全绿；_mutant.py 把判据改坏后必须被抓到 ——
     # 期望 rc=1。变异抓不住（rc=0）要记红，否则「demo 证明门禁会红」这句话没人验。
     ("demo", [(["demo/demo.py"], 0), (["demo/_mutant.py"], 1)], False),
+    # 迭代8-R3 接线：meta 元测试（registry 完备性/类变体/统一入口）与名称卫生守卫进默认链；
+    # 它们红时 ci_entry 必须非 0（迭代7 时这两条 0 引用：红了 ci_entry 仍 23/23 —— 纸做的）。
+    ("meta_r3", ["tests/meta/test_r3_invariants.py"], False),
+    ("name_hygiene", ["tools/check_name_hygiene.py"], False),
     # 30 分钟切片（examples/governed-agent-30min）：--check 对 expect.json；
     # --selftest-paths 断言运行期只读仓内文件（脱离宿主的机械证据）。
     # 目录被移走 ⇒ 子进程起不来 ⇒ 本步记 fail（不是「目录在仓里没人跑」）。

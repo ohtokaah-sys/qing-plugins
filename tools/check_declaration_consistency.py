@@ -92,20 +92,61 @@ def load_grandfather():
     return entries, cap
 
 
-def prior_cap():
-    """已提交版本里的 ENTRY_CAP：取 HEAD 与 HEAD~1 的较小值。
-    工作区脏（本地 pre-commit）时 HEAD 就是上一版；CI 干净 checkout 时 HEAD~1 是真上一版。"""
+CAP_BASELINE = ROOT / "tools" / "entry_cap_baseline.json"   # 迭代8-R3：ENTRY_CAP 的长记忆下限
+
+
+def _cap_of(text):
+    m = CAP_RE.search(text or "")
+    return int(m.group(1)) if m else None
+
+
+def _visible_history_caps():
+    """可见 git 历史里 declaration_grandfather.txt 每个版本的 ENTRY_CAP（去重）。"""
+    r = subprocess.run(["git", "log", "--format=%H", "--", "tools/declaration_grandfather.txt"],
+                       cwd=ROOT, capture_output=True, text=True)
+    if r.returncode != 0:
+        return []
     caps = []
+    for rev in r.stdout.split()[:200]:
+        s = subprocess.run(["git", "show", f"{rev}:tools/declaration_grandfather.txt"],
+                           cwd=ROOT, capture_output=True, text=True)
+        if s.returncode == 0:
+            c = _cap_of(s.stdout)
+            if c is not None:
+                caps.append(c)
+    return caps
+
+
+def baseline_cap():
+    """tools/entry_cap_baseline.json 记的下限；缺/坏 → None（不阻断老仓，偏严由历史兜）。"""
+    try:
+        import json
+        d = json.loads(CAP_BASELINE.read_text(encoding="utf-8"))
+        v = d.get("min_entry_cap")
+        return int(v) if isinstance(v, int) and not isinstance(v, bool) else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def prior_cap():
+    """已提交/历史里的 ENTRY_CAP 下限（迭代8-R3 长记忆）：取四处的最小值 ——
+      ① 可见 git 历史里该文件的每个版本（全量克隆 = 真历史最小值）
+      ② tools/entry_cap_baseline.json 的 min_entry_cap（浅克隆窗口外的记忆）
+      ③ HEAD ④ HEAD~1（工作区脏时 HEAD 就是上一版；CI 干净 checkout 时 HEAD~1 是真上一版）
+    为什么这样洗不掉「抬上限 + 补空提交」：全量克隆里旧的低值永远在历史里；浅克隆窗口只剩
+    新高值时，baseline 文件记着旧低值（改它 = 改受审文件，会进 diff），所以补空提交不改变任何 inputs。
+    """
+    caps = list(_visible_history_caps())
+    b = baseline_cap()
+    if b is not None:
+        caps.append(b)
     for ref in ("HEAD", "HEAD~1"):
-        r = subprocess.run(
-            ["git", "show", f"{ref}:tools/declaration_grandfather.txt"],
-            cwd=ROOT, capture_output=True, text=True,
-        )
-        if r.returncode != 0:
-            continue
-        m = CAP_RE.search(r.stdout)
-        if m:
-            caps.append(int(m.group(1)))
+        r = subprocess.run(["git", "show", f"{ref}:tools/declaration_grandfather.txt"],
+                           cwd=ROOT, capture_output=True, text=True)
+        if r.returncode == 0:
+            c = _cap_of(r.stdout)
+            if c is not None:
+                caps.append(c)
     return min(caps) if caps else None
 
 
@@ -214,10 +255,16 @@ def _audit_cap(entries, cap, fails):
     elif len(entries) > cap:
         fails.append(f"grandfather 条目数 {len(entries)} > ENTRY_CAP {cap}（只许下降，不许新增）")
 
-    # 5) ENTRY_CAP 相对已提交版本只许降不许升
+    # 5) ENTRY_CAP 相对已提交版本只许降不许升（迭代8-R3：历史扫描 + baseline 长记忆）
     prev = prior_cap()
     if prev is not None and cap is not None and cap > prev:
-        fails.append(f"grandfather ENTRY_CAP {prev} → {cap}：上限只许下降不许上升")
+        fails.append(f"grandfather ENTRY_CAP {prev} → {cap}：上限只许下降不许上升"
+                     f"（历史最小值/baseline 记着旧低值；补提交洗不掉）")
+    # 6) baseline 与当前上限一致：下调后必须同步把 baseline 写成新值（否则下一次抬升会被旧 baseline 放过）
+    b = baseline_cap()
+    if b is not None and cap is not None and b > cap:
+        fails.append(f"ENTRY_CAP {cap} < tools/entry_cap_baseline.json min_entry_cap {b}："
+                     f"已下调请把 baseline 同步改成 {cap}（长记忆只许跟着降）")
 
 
 def _report(files, tracked_files, entries, cap, missing, warns, fails):

@@ -8,6 +8,7 @@ import importlib.util
 import inspect
 import json
 import os
+import pathlib
 import subprocess
 import sys
 
@@ -23,6 +24,44 @@ TOOL_GUARDS = {
     "metrics": "examples/governed-agent-30min/metrics.py",
 }
 PKG_GUARDS = ["rules.repotree", "state.s2d", "state.eph"]
+
+
+def _discover_guards(root):
+    """迭代8-R3：registry 完备性 —— AST 扫全仓（排除 tests/、__pycache__、.git），
+    找出顶层赋值了 INPUT_BOUNDARY 或 PRECONDITIONS 的 .py（= 守卫模块候选）。
+
+    返回相对路径（/ 分隔）集合。发现集合 − 登记集合 ≠ ∅ ⇒ 有未登记守卫 ⇒ 红。
+    为什么按 AST 而不是 grep：注释/字符串里提到这两个名字不算；真声明才算。
+    """
+    import ast as _ast
+    out = set()
+    for dp, dn, fn in os.walk(root):
+        dn[:] = [d for d in dn if d not in ("__pycache__", ".git", "tests", "node_modules")]
+        for f in fn:
+            if not f.endswith(".py"):
+                continue
+            p = os.path.join(dp, f)
+            try:
+                tree = _ast.parse(open(p, encoding="utf-8").read())
+            except (OSError, SyntaxError):
+                continue
+            names = set()
+            for node in tree.body:
+                if isinstance(node, _ast.Assign):
+                    for t in node.targets:
+                        if isinstance(t, _ast.Name):
+                            names.add(t.id)
+            if {"INPUT_BOUNDARY", "PRECONDITIONS"} & names:
+                out.add(os.path.relpath(p, root).replace(os.sep, "/"))
+    return out
+
+
+def _registered_paths():
+    """登记集合（相对 REPO 的 / 路径）——TOOL_GUARDS 的值 + PKG_GUARDS 推出来的包路径。"""
+    reg = {v.replace(os.sep, "/") for v in TOOL_GUARDS.values()}
+    for sub in PKG_GUARDS:
+        reg.add("packages/destructive-gate/" + sub.replace(".", "/") + ".py")
+    return reg
 
 # 前置条件名 → 模块源码里必须出现的实际检查关键字（"列了就必须真查"）
 PRECOND_CHECKER_KEYWORD = {
@@ -87,6 +126,23 @@ def main():
             miss = [p for p in pre if PRECOND_CHECKER_KEYWORD[p] not in low]
             checks.append((f"registry {name} 每个前置名有对应检查关键字", not miss, {"missing": miss}))
 
+    # ---- 1b) registry 完备性（迭代8-R3）：硬编码清单 → discovery 差集校验 ----
+    disc = _discover_guards(REPO)
+    reg = _registered_paths()
+    unreg = sorted(disc - reg)
+    checks.append(("registry 完备性: discovery − 登记 为空（无未登记守卫）", not unreg, unreg))
+    gone = sorted(reg - disc)
+    checks.append(("registry 完备性: 登记 − discovery 为空（登记的都还在且真声明）", not gone, gone))
+    # 变异夹具：临时放一个未登记守卫 → discovery 必须抓到（否则这条完备性本身是纸做的）
+    import tempfile as _tf
+    mut = _tf.mkdtemp(prefix="r3mut-")
+    os.makedirs(os.path.join(mut, "tools"), exist_ok=True)
+    with open(os.path.join(mut, "tools", "unregistered_guard.py"), "w", encoding="utf-8") as _f:
+        _f.write('INPUT_BOUNDARY = {"trusted": [], "untrusted": [], "derived": []}\nPRECONDITIONS = ()\n')
+    md = _discover_guards(mut)
+    checks.append(("变异夹具: 未登记守卫被 discovery 抓到（差集≠∅）",
+                   md == {"tools/unregistered_guard.py"}, sorted(md)))
+
     # ---- 2) 统一入口：R1/R2 夹具 + 相关 selftest 全绿 ----
     r1_rc, r1_out = _run("packages/destructive-gate/tests/test_input_trust_boundary.py")
     r2_rc, r2_out = _run("tests/meta/test_r2_invariants.py")
@@ -127,7 +183,16 @@ def main():
         return unknown and null and missing and good
 
     checks.append(("metrics 类夹具：带 schema 的 compare 过", _schema_ok(lambda a, e: m.compare(a, e, schema=sch)), None))
-    checks.append(("metrics 类夹具：去掉 schema 的旧实现变异→红", not _schema_ok(lambda a, e: m.compare(a, e)), None))
+    # 迭代8-R3：裸调用 compare(a, e) 已 TypeError（schema 必填）→ 旧实现变异「不传 schema」现在直接报错，
+    # 这里把 TypeError 也视作「不是能过的比较器」，仍断言 not _schema_ok（不靠异常凑绿）。
+    def _bare_no_schema(a, e):
+        try:
+            return m.compare(a, e)
+        except TypeError:
+            return ()
+
+    checks.append(("metrics 类夹具：去掉 schema 的旧实现变异→红（裸调用 TypeError，不再静默降级）",
+                   not _schema_ok(_bare_no_schema), None))
     checks.append(("metrics.compare 无 allow_empty 参数",
                    "allow_empty" not in inspect.signature(m.compare).parameters, None))
 
@@ -160,6 +225,48 @@ def main():
                    "check_name_hygiene" in kl and "工作树与发布包里都不出现" not in kl, None))
     pending_r4 = ["H13 跨仓声明数字（profile 类别数 / KB 60 题；forest 88→92 已在 fe6270f）— 另一线 D2"]
     checks.append(("回放未修 1 条显式 pending（不写假断言）", len(pending_r4) == 1, None))
+
+    # ---- 5) 迭代8-R3：ENTRY_CAP 长记忆（抬上限 + 补空提交洗完不掉）------------------
+    import importlib.util as _iu
+    import shutil as _sh
+    import tempfile as _tf
+    spec = _iu.spec_from_file_location("_cdc_r3", os.path.join(REPO, "tools", "check_declaration_consistency.py"))
+    cdc_mod = _iu.module_from_spec(spec)
+    spec.loader.exec_module(cdc_mod)
+    capd = _tf.mkdtemp(prefix="r3cap-", dir="/tmp")
+    old_root, old_base = cdc_mod.ROOT, cdc_mod.CAP_BASELINE
+    try:
+        _git_init = lambda d: subprocess.run(["git", "init", "-q", "-b", "main"], cwd=d, check=True)
+        _git_c = lambda d, m: subprocess.run(
+            ["git", "-c", "user.name=ohtokaah-sys", "-c", "user.email=ohtok@users.noreply.github.com",
+             "commit", "-q", "--allow-empty", "-m", m], cwd=d, check=True)
+        _git_init(capd)
+        os.makedirs(os.path.join(capd, "tools"), exist_ok=True)
+        gf = os.path.join(capd, "tools", "declaration_grandfather.txt")
+        bl = os.path.join(capd, "tools", "entry_cap_baseline.json")
+        open(gf, "w").write("# ENTRY_CAP=2\n")
+        open(bl, "w").write('{"min_entry_cap": 2}\n')
+        subprocess.run(["git", "add", "-A"], cwd=capd, check=True)
+        _git_c(capd, "cap=2")
+        open(gf, "w").write("# ENTRY_CAP=5\n")            # 抬上限
+        subprocess.run(["git", "add", "-A"], cwd=capd, check=True)
+        _git_c(capd, "raise to 5")
+        _git_c(capd, "empty commit after raise")           # 补一空提交洗绿
+        cdc_mod.ROOT = pathlib.Path(capd)
+        cdc_mod.CAP_BASELINE = pathlib.Path(bl)
+        checks.append(("ENTRY_CAP 长记忆：全量仓 抬上限+补空提交 → prior_cap 仍=2",
+                       cdc_mod.prior_cap() == 2, {"prior": cdc_mod.prior_cap()}))
+        shd = capd + "-shallow"
+        subprocess.run(["git", "clone", "-q", "--depth", "2", "file://" + capd, shd],
+                       capture_output=True, text=True, check=True)
+        cdc_mod.ROOT = pathlib.Path(shd)
+        cdc_mod.CAP_BASELINE = pathlib.Path(os.path.join(shd, "tools", "entry_cap_baseline.json"))
+        checks.append(("ENTRY_CAP 长记忆：浅克隆窗口只见新高值 → baseline 兜底 prior_cap 仍=2",
+                       cdc_mod.prior_cap() == 2, {"prior": cdc_mod.prior_cap()}))
+    finally:
+        cdc_mod.ROOT, cdc_mod.CAP_BASELINE = old_root, old_base
+        _sh.rmtree(capd, ignore_errors=True)
+        _sh.rmtree(capd + "-shallow", ignore_errors=True)
 
     failed = [c for c in checks if not c[1]]
     for name, ok, data in checks:
