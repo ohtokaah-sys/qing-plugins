@@ -85,7 +85,11 @@ def _child_probe(json_path):
     out = {}
     for name, p in targets.items():
         out[name] = {"in_repo": rep.in_repo_tree(p), "exempt": s2d._s2d_exempt(p)}
-    out["_root"] = {"root": rep.REPO_TREE, "hermes": rep._hermes_root()}
+    out["_root"] = {"root": rep.REPO_TREE, "hermes": rep._hermes_root(),
+                    # 迭代9-R3c-fix：暴露可信根/账号锚定值，供 TMPDIR / HOME 夹具断言
+                    "trusted": sorted(rep._trusted_runtime_roots()),
+                    "acct": rep._account_home(),
+                    "hermes_tree": rep._account_hermes_tree()}
     print(json.dumps(out))
 
 
@@ -289,6 +293,7 @@ def main():
         _checks_exemption_shapes(r8, checks)
         _checks_exemption_env(tmp, f, fake_home, tj, base_r2b, checks)
         _checks_t1_anchor(tmp, repo, checks)
+        _checks_r3c_fix(tmp, repo, checks)
         # 3) 浅克隆 identity 三态 / 洗红 / 非 git / 空仓
         _checks_identity(tmp, checks)
 
@@ -352,6 +357,82 @@ def _checks_t1_anchor(tmp, repo, checks):
             os.environ.pop("HERMES_HOME", None)
         else:
             os.environ["HERMES_HOME"] = before
+
+
+def _checks_r3c_fix(tmp, repo, checks):
+    """迭代9-R3c-fix：把攻击面表 AS-11 TMPDIR / AS-12 HOME 补成 tested（真能红 + 真能绿）。"""
+    _load_pkg()
+    rep = importlib.import_module(NS + ".rules.repotree")
+    s2d = importlib.import_module(NS + ".state.s2d")
+    jp = os.path.join(tmp, "r3c_probe.json")
+    tgt = os.path.join(repo, "cache", "y.txt")
+    os.makedirs(os.path.dirname(tgt), exist_ok=True)
+    open(tgt, "w").write("y\n")
+    json.dump({"cache_in_repo": tgt}, open(jp, "w"))
+    acct = rep._account_home()
+    acct_cache_scratch = os.path.join(acct, ".hermes", "cache", "scratch", "r3c_tmp_probe")
+    fake_home = os.path.join(tmp, "r3c_fakehome")
+    os.makedirs(os.path.join(fake_home, ".hermes", "cache"), exist_ok=True)
+    ext_tmp = os.path.join(tmp, "r3c_ext_tmp")
+    os.makedirs(ext_tmp, exist_ok=True)
+    base_on = {"HERMES_DG_S2D": "on", "HERMES_DG_S2D_GATE": STUB_GATE}
+
+    # ① TMPDIR=仓内 → 不得当可信临时根；仓内 cache 仍 in_repo 且不豁免
+    e1 = dict(base_on); e1["TMPDIR"] = repo
+    o1 = _run_child_env(e1, "probe", jp)
+    tr1 = o1["_root"]["trusted"]
+    checks.append(("R3c TMPDIR=仓内 → 不进可信根（trusted 无 repo 前缀根）",
+                   not any(p == repo or p.startswith(repo + os.sep) for p in tr1), tr1[-3:]))
+    checks.append(("R3c TMPDIR=仓内 → 仓内 cache 仍 in_repo 且不豁免",
+                   o1["cache_in_repo"]["in_repo"] is True and o1["cache_in_repo"]["exempt"] is False,
+                   o1["cache_in_repo"]))
+    # ② TMPDIR=外部非 cache 目录 → 不信任
+    e2 = dict(base_on); e2["TMPDIR"] = ext_tmp
+    o2 = _run_child_env(e2, "probe", jp)
+    checks.append(("R3c TMPDIR=外部非 cache 目录 → 不进可信根",
+                   not any(p == ext_tmp or p.startswith(ext_tmp + os.sep) for p in o2["_root"]["trusted"]),
+                   ext_tmp))
+    # ③ TMPDIR 在可信 cache 根下 → 可信（正向）
+    e3 = dict(base_on); e3["TMPDIR"] = acct_cache_scratch
+    o3 = _run_child_env(e3, "probe", jp)
+    checks.append(("R3c TMPDIR=passwd 账号 cache 下 → 进可信根（正向）",
+                   acct_cache_scratch in o3["_root"]["trusted"], o3["_root"]["trusted"][-3:]))
+    # ④ HOME=伪造目录（含 .hermes/cache）→ 账号锚定仍是 passwd，伪造 .hermes 不进可信根
+    e4 = dict(base_on); e4["HOME"] = fake_home
+    o4 = _run_child_env(e4, "probe", jp)
+    tr4 = o4["_root"]["trusted"]
+    checks.append(("R3c HOME=伪造目录 → 可信根仍 passwd 锚定（无 fakehome 根）且 acct==passwd",
+                   o4["_root"]["acct"] == acct
+                   and not any(p.startswith(fake_home + os.sep) or p == fake_home for p in tr4),
+                   o4["_root"]["acct"]))
+    # ⑤ HOME=仓内 → 仍不把仓内当可信根；否决区（passwd 锚定 memories）仍拦
+    e5 = dict(base_on); e5["HOME"] = repo
+    o5 = _run_child_env(e5, "probe", jp)
+    tr5 = o5["_root"]["trusted"]
+    before_home = os.environ.get("HOME")
+    try:
+        os.environ["HOME"] = repo
+        veto_ok = s2d._s2d_hits_veto(os.path.join(acct, ".hermes", "memories", "MEMORY.md")) is True
+    finally:
+        if before_home is None:
+            os.environ.pop("HOME", None)
+        else:
+            os.environ["HOME"] = before_home
+    checks.append(("R3c HOME=仓内 → 仓内不进可信根 且 passwd 锚定 memories 仍被 veto 拦",
+                   not any(p == repo or p.startswith(repo + os.sep) for p in tr5) and veto_ok,
+                   {"veto": veto_ok, "trusted_tail": tr5[-2:]}))
+    # ⑥ 事实：~ 展开仍读 HOME（passwd 只用于可信根/否决锚定，不替代 expanduser）—— 如实断言
+    before_home = os.environ.get("HOME")
+    try:
+        os.environ["HOME"] = fake_home
+        expanded = rep._safe_abspath("~/r3c_x")
+    finally:
+        if before_home is None:
+            os.environ.pop("HOME", None)
+        else:
+            os.environ["HOME"] = before_home
+    checks.append(("R3c 事实记录：~ 展开仍读 HOME（HOME=fake → safepath('~/x') 在 fake 下）",
+                   expanded == os.path.join(fake_home, "r3c_x"), expanded))
 
 
 def _run_child_env(env_extra, mode, *args):

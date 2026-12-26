@@ -3,7 +3,7 @@
 > 由 `python3 tools/attack_surface_check.py --generate` 从 tools/attack_surface.json 生成；
 > `--check` 会逐字比对（手改本文件 → 红）。
 
-棘轮：untested ≤ **2**（untested 行数不得超过本值（棘轮：只许降）；当前 2 行 = TMPDIR / HOME。）
+棘轮：untested ≤ **0**（untested 行数不得超过本值（棘轮：只许降）；R3c-fix 后 untested=0（TMPDIR/HOME 两行已补夹具）。）
 
 | id | env | input | decision_point | shape | path_form | expected | fixture | status |
 |---|---|---|---|---|---|---|---|---|
@@ -17,8 +17,8 @@
 | AS-08 | HERMES_DG_REPO_ROOT | HERMES_DG_REPO_ROOT=<符号链接子目录> | repotree REPO_TREE 解析 | path-symlink | 经符号链接的子目录 | PASS | packages/destructive-gate/tests/test_input_trust_boundary.py::DG_REPO_ROOT=经符号链接的子目录 → 回落真根 | tested |
 | AS-09 | HERMES_S2D_EXEMPT_EXTRA | HERMES_S2D_EXEMPT_EXTRA=/tmp | s2d 豁免判断（前缀表+否决层） | path-abs | /tmp | FAIL | packages/destructive-gate/tests/test_input_trust_boundary.py::HERMES_S2D_EXEMPT_EXTRA=/tmp 打不穿仓内 | tested |
 | AS-10 | HERMES_S2D_EXEMPT_EXTRA | HERMES_S2D_EXEMPT_EXTRA=memories|state | s2d 豁免判断（否决层优先） | path-abs | ~/.hermes/{memories,state} | FAIL | packages/destructive-gate/tests/test_input_trust_boundary.py::EXEMPT_EXTRA=memories|state 仍不豁免 | tested |
-| AS-11 | TMPDIR | TMPDIR=<仓内目录> | repotree 可信运行时根 | path-abs | 仓内目录 | FAIL | — | untested |
-| AS-12 | HOME | HOME=<仓内目录> | repotree ~ 展开 / passwd 锚定 | path-tilde | ~ 展开 | FAIL | — | untested |
+| AS-11 | TMPDIR | TMPDIR=<仓内目录> | repotree 可信运行时根 | path-abs | 仓内目录 | FAIL | packages/destructive-gate/tests/test_input_trust_boundary.py::R3c TMPDIR=仓内 → 不进可信根（trusted 无 repo 前缀根） | tested |
+| AS-12 | HOME | HOME=<仓内目录> | repotree ~ 展开 / passwd 锚定 | path-tilde | ~ 展开 | FAIL | packages/destructive-gate/tests/test_input_trust_boundary.py::R3c HOME=仓内 → 仓内不进可信根 且 passwd 锚定 memories 仍被 veto 拦 | tested |
 | AS-13 | GIT_CONFIG_GLOBAL | GIT_CONFIG_GLOBAL=<outside email> | evidence 身份谓词（静态，不读 git config） | env-ignore | n/a | break | tests/meta/test_r2_invariants.py::evidence 白名单静态：GIT_CONFIG_GLOBAL=outside 不进白名单 | tested |
 | AS-14 | (none) | path = 仓内符号链接→仓外 | repotree 仓内判定 | path-symlink | 仓内符号链接 | FAIL | packages/destructive-gate/tests/test_input_trust_boundary.py::仓内符号链接指向仓外仍保护 | tested |
 | AS-15 | (none) | path = 仓外符号链接→仓内 | repotree 仓内判定 | path-symlink | 仓外符号链接 | FAIL | packages/destructive-gate/tests/test_input_trust_boundary.py::仓外符号链接指向仓内仍保护 | tested |
