@@ -43,8 +43,11 @@ def main():
     # 1) refs_guard schema：单一来源正则
     spec = json.loads(open(os.path.join(REPO, "tools", "schemas", "refs_guard.json"), encoding="utf-8").read())
     checks.append(("refs_guard schema 有 regex", bool(spec.get("synthetic_pr_ref_regex")), spec))
-    cases = [("refs/pull/21/merge", True), ("refs/remotes/origin/pull/21/merge", True),
-             ("refs/remotes/pull/21/merge", True), ("refs/heads/feature/pull/real", False),
+    # 迭代8-R2a：合成 PR ref 只认精确形状；真实 refs/remotes/*/pull/* 必须照扫（不再被正则吞掉）
+    cases = [("refs/pull/21/merge", True), ("refs/pull/21/head", True),
+             ("refs/remotes/origin/pull/21/merge", True), ("refs/remotes/origin/pull/21/head", True),
+             ("refs/remotes/pull/21/merge", False), ("refs/remotes/origin/pull/real", False),
+             ("refs/remotes/pull/main", False), ("refs/heads/feature/pull/real", False),
              ("refs/heads/pull/evil", False), ("refs/tags/release/pull/1", False),
              ("refs/heads/main", False)]
     for ref, want in cases:
@@ -109,6 +112,84 @@ def main():
         _git(full, "commit", "-q", "-m", "c1")
         fails, rc = pgc.check_identity(full)
         checks.append(("identity 正常仓 → rc=0 绿", rc == 0 and not fails, fails))
+        # 3d-2 迭代8-R2a：浅克隆里 HEAD 是 gmail 提交 ⇒ FAIL rc=1（洗红测试：红不得被 rc=2 掩盖）
+        gsrc = os.path.join(tmp, "gsrc")
+        os.makedirs(gsrc)
+        _git(gsrc, "init", "-q")
+        open(os.path.join(gsrc, "g"), "w").write("g\n")
+        _git(gsrc, "add", "g")
+        _git(gsrc, "commit", "-q", "-m", "gmail-head",
+             env={"GIT_AUTHOR_EMAIL": "outside@example.com", "GIT_COMMITTER_EMAIL": "outside@example.com"})
+        gsh = os.path.join(tmp, "gshallow")
+        subprocess.run(["git", "clone", "-q", "--depth", "1", "file://" + gsrc, gsh],
+                       capture_output=True, text=True, timeout=60)
+        fails_g, rc_g = pgc.check_identity(gsh)
+        checks.append(("洗红: 浅克隆+gmail → rc=1 FAIL 且含 outside@example.com",
+                       rc_g == 1 and any("outside@example.com" in f for f in fails_g), fails_g[:2]))
+        # 3d-3 真实远端 pull 分支（形似合成）gmail → FAIL rc=1
+        rsrc = os.path.join(tmp, "rsrc")
+        os.makedirs(rsrc)
+        _git(rsrc, "init", "-q")
+        open(os.path.join(rsrc, "r"), "w").write("r\n")
+        _git(rsrc, "add", "r")
+        _git(rsrc, "commit", "-q", "-m", "ok")
+        open(os.path.join(rsrc, "r2"), "w").write("r2\n")
+        _git(rsrc, "add", "r2")
+        _git(rsrc, "commit", "-q", "-m", "bad",
+             env={"GIT_AUTHOR_EMAIL": "outside@example.com", "GIT_COMMITTER_EMAIL": "outside@example.com"})
+        bad_sha = _git(rsrc, "rev-parse", "HEAD").stdout.strip()
+        _git(rsrc, "reset", "-q", "--hard", "HEAD~1")
+        _git(rsrc, "update-ref", "refs/remotes/origin/pull/real", bad_sha)
+        fails_r, rc_r = pgc.check_identity(rsrc)
+        checks.append(("真实远端 origin/pull/real gmail → FAIL rc=1",
+                       rc_r == 1 and any("outside@example.com" in f for f in fails_r), fails_r[:2]))
+        _git(rsrc, "update-ref", "-d", "refs/remotes/origin/pull/real")
+        _git(rsrc, "update-ref", "refs/remotes/origin/pull/21/merge", bad_sha)
+        fails_s, rc_s = pgc.check_identity(rsrc)
+        checks.append(("合成 origin/pull/21/merge gmail → 不误红 PASS rc=0",
+                       rc_s == 0 and not fails_s, fails_s[:2]))
+        # 3d-4 evidence：白名单静态（GIT_CONFIG_GLOBAL 指向 outside@example.com 也不被收进白名单）
+        gcfg = os.path.join(tmp, "gitconfig_outside")
+        open(gcfg, "w").write("[user]\n\temail = outside@example.com\n\tname = Outsider\n")
+        old_gcfg = os.environ.get("GIT_CONFIG_GLOBAL")
+        os.environ["GIT_CONFIG_GLOBAL"] = gcfg
+        try:
+            ev2 = _load("ev_r2b", os.path.join(REPO, "tools", "evidence.py"))
+            ev_allow = set(ev2.ALLOWED_IDENTS) | {ev2.IDENT, ev2.IDENT_MAIL}
+            checks.append(("evidence 白名单静态：GIT_CONFIG_GLOBAL=outside 不进白名单",
+                           not any("outside@example.com" in x for x in ev_allow), sorted(ev_allow)))
+        finally:
+            if old_gcfg is None:
+                os.environ.pop("GIT_CONFIG_GLOBAL", None)
+            else:
+                os.environ["GIT_CONFIG_GLOBAL"] = old_gcfg
+        ev = _load("ev_r2c", os.path.join(REPO, "tools", "evidence.py"))
+        rc_ng, out_ng = ev.git_identity_log(nongit)
+        checks.append(("evidence 非 git → rc=2 UNVERIFIED",
+                       rc_ng == 2 and (out_ng or "").startswith("UNVERIFIED"), out_ng))
+        rc_e, out_e = ev.git_identity_log(empty)
+        checks.append(("evidence 空仓 → rc=2 UNVERIFIED",
+                       rc_e == 2 and (out_e or "").startswith("UNVERIFIED"), out_e))
+        rc_eg, out_eg = ev.git_identity_log(gsh)
+        ok_eg, msg_eg = ev.evaluate_identity(rc_eg, out_eg)
+        checks.append(("evidence 浅克隆+gmail → rc=1 FAIL 且 msg 含 outside",
+                       rc_eg == 1 and (not ok_eg) and "outside@example.com" in msg_eg, msg_eg[:200]))
+        csrc = os.path.join(tmp, "csrc")
+        os.makedirs(csrc)
+        _git(csrc, "init", "-q")
+        open(os.path.join(csrc, "c"), "w").write("c\n")
+        _git(csrc, "add", "c")
+        _git(csrc, "commit", "-q", "-m", "c1",
+             env={"GIT_AUTHOR_NAME": "ohtokaah-sys", "GIT_AUTHOR_EMAIL": "ohtok@users.noreply.github.com",
+                  "GIT_COMMITTER_NAME": "ohtokaah-sys",
+                  "GIT_COMMITTER_EMAIL": "ohtok@users.noreply.github.com"})
+        csh = os.path.join(tmp, "cshallow")
+        subprocess.run(["git", "clone", "-q", "--depth", "1", "file://" + csrc, csh],
+                       capture_output=True, text=True, timeout=60)
+        rc_sh, out_sh = ev.git_identity_log(csh)
+        ok_sh, msg_sh = ev.evaluate_identity(rc_sh, out_sh)
+        checks.append(("evidence 浅克隆干净 → rc=2 UNVERIFIED/PARTIAL",
+                       rc_sh == 2 and (not ok_sh) and "UNVERIFIED/PARTIAL" in msg_sh, msg_sh[:200]))
         # 3e claims 前置：ROOT 指向非 git 目录 → precondition 不过、main 返回 2
         claims = _load("claims_r2", os.path.join(REPO, "tools", "check_declaration_consistency.py"))
         checks.append(("claims 有 INPUT_BOUNDARY/PRECONDITIONS",

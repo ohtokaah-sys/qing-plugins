@@ -19,6 +19,24 @@ import subprocess
 import sys
 from pathlib import Path
 
+def _load_verdict():
+    """迭代8-R2a：状态契约单一出口（tools/verdict.py）；按文件路径加载，不依赖 sys.path。"""
+    import importlib.util as _iu
+    _n = "_qing_verdict"
+    if _n in sys.modules:
+        return sys.modules[_n]
+    _sp = _iu.spec_from_file_location(_n, Path(__file__).resolve().parent / "verdict.py")
+    if _sp is None or _sp.loader is None:
+        raise ImportError("verdict.py 缺失：状态契约单一出口找不到")
+    _m = _iu.module_from_spec(_sp)
+    sys.modules[_n] = _m
+    _sp.loader.exec_module(_m)
+    return _m
+
+
+_V = _load_verdict()
+
+
 # 迭代7-R2：输入信任边界表 + 前置条件（R3 元测试断言这两者非空；改判定式前先看这里）。
 INPUT_BOUNDARY = {
     "trusted": ["tools/schemas/refs_guard.json", "IDENT_ALLOW_HASHES（静态白名单+理由）",
@@ -225,10 +243,9 @@ def check_identity(root: Path):
     """
     import subprocess
     if not _git_worktree_ok(root):
-        return ["UNVERIFIED(no-git-worktree)：root 不是 git 工作树（或空目录），身份守卫无法判定"], 2
-    if _is_shallow(root):
-        return ["UNVERIFIED/PARTIAL：浅克隆（git rev-parse --is-shallow-repository=true）"
-                "只含当前边界，历史提交身份无法完整核验；请 git fetch --unshallow 后重跑"], 2
+        return ["UNVERIFIED(no-git-worktree)：root 不是 git 工作树（或空目录），身份守卫无法判定"], _V.UNVERIFIED
+    # 迭代8-R2a：浅克隆不再先短路 rc=2 —— 先扫可见范围（看见红就是红），扫完无违规才叠 UNVERIFIED。
+    shallow = _is_shallow(root)
     # 不用 --all（连 detached HEAD 一起算，CI 里 HEAD 是 PR 临时 merge），也不用 --exclude glob
     # （git ref glob 的 * 不跨 /，refs/pull/* 匹配不到 refs/pull/21/merge）：for-each-ref 取
     # heads/tags/remotes 后**只精确排除**合成 PR 命名空间（refs/pull/* 与
@@ -237,19 +254,19 @@ def check_identity(root: Path):
     rp = subprocess.run(["git", "-C", str(root), "for-each-ref", "--format=%(refname)",
                          "refs/heads", "refs/tags", "refs/remotes"], capture_output=True, text=True)
     if rp.returncode != 0:
-        return [f"for-each-ref 失败 rc={rp.returncode}"], 2
+        return [f"UNVERIFIED(refs-unreadable)：for-each-ref 失败 rc={rp.returncode}"], _V.UNVERIFIED
     refs = [x.strip() for x in rp.stdout.splitlines()
             if x.strip() and not _is_synthetic_pr_ref(x.strip())]
     if not refs:
-        return ["0 条 refs（无 heads/tags/remotes）—— 空历史不可信"], 1
+        return ["UNVERIFIED(empty-repo)：0 条 refs（无 heads/tags/remotes），身份守卫无法判定"], _V.UNVERIFIED
     r = subprocess.run(["git", "-C", str(root), "log",
                         "--format=%H%x1f%an <%ae>%x1f%cn <%ce>"] + refs,
                        capture_output=True, text=True)
     if r.returncode != 0:
-        return [f"git log 失败 rc={r.returncode} {r.stderr.strip()[:120]}"], 2
+        return [f"UNVERIFIED(git-log-failed)：git log 失败 rc={r.returncode} {r.stderr.strip()[:120]}"], _V.UNVERIFIED
     rows = [ln for ln in r.stdout.splitlines() if ln.strip()]
     if not rows:
-        return ["0 条提交 —— 空历史不可信"], 1
+        return ["UNVERIFIED(empty-repo)：0 条提交，身份守卫无法判定"], _V.UNVERIFIED
     fails = []
     for row in rows:
         parts = row.split("\x1f")
@@ -261,7 +278,12 @@ def check_identity(root: Path):
             continue
         if not _is_noreply(author) or not _is_noreply(committer):
             fails.append(f"{sha[:10]} author={author} committer={committer} 非 noreply")
-    return fails, (0 if not fails else 1)
+    if fails:
+        return fails, _V.FAIL
+    if shallow:
+        return ["UNVERIFIED/PARTIAL：浅克隆（git rev-parse --is-shallow-repository=true）只含当前边界；"
+                "已扫描可见提交 0 违规（可见不绿、历史不全）；请 git fetch --unshallow 后重跑"], _V.UNVERIFIED
+    return [], _V.PASS
 
 
 def selftest():
@@ -343,8 +365,8 @@ def selftest():
     psha = _git(gd, "rev-parse", "HEAD").stdout.strip()
     _git(gd, "checkout", "-q", "main")
     _git(gd, "update-ref", "refs/pull/21/merge", psha)
-    _git(gd, "update-ref", "refs/remotes/pull/21/merge", psha)
     _git(gd, "update-ref", "refs/remotes/origin/pull/21/merge", psha)
+    # 迭代8-R2a：refs/remotes/pull/21/merge 不再是合成 ref（remote 名不能是 pull），必须照扫 → 归到下面 negative 夹具
     _git(gd, "branch", "-q", "-D", "pull-tmp")
     f, rc = check_identity(gd)
     print("SELFTEST identity pull-ref-excluded rc=%d %s" % (rc, f)); ok &= rc == 0
@@ -417,7 +439,6 @@ def selftest():
     psha2 = _git(gd2, "rev-parse", "HEAD").stdout.strip()
     _git(gd2, "checkout", "-q", "main"); _git(gd2, "branch", "-q", "-D", "tmp")
     _git(gd2, "update-ref", "refs/pull/21/merge", psha2)
-    _git(gd2, "update-ref", "refs/remotes/pull/21/merge", psha2)
     _git(gd2, "update-ref", "refs/remotes/origin/pull/21/merge", psha2)
     f, rc = check_identity(gd2)
     print("SELFTEST identity synth-pr-still-green rc=%d %s" % (rc, f)); ok &= rc == 0
@@ -438,6 +459,55 @@ def selftest():
     txt = " ".join(f)
     print("SELFTEST identity shallow-unverified rc=%d %s" % (rc, f))
     ok &= (cl.returncode == 0 and rc == 2 and "UNVERIFIED" in txt and "PARTIAL" in txt)
+
+    # 迭代8-R2a：真实远端分支形似 pull/<N>/<kind> 与 refs/remotes/pull/main 都要照扫（不得被合成 ref 跳过）
+    rp2 = d / "ident_remote_pull_real"; rp2.mkdir()
+    _git(rp2, "init", "-q", "-b", "main")
+    (rp2 / "a.txt").write_text("x\n", encoding="utf-8"); _git(rp2, "add", "a.txt")
+    _git(rp2, "-c", "user.name=ohtokaah-sys", "-c", "user.email=ohtok@users.noreply.github.com",
+         "commit", "-qm", "base")
+    _git(rp2, "checkout", "-q", "-b", "tmp")
+    (rp2 / "b.txt").write_text("y\n", encoding="utf-8"); _git(rp2, "add", "b.txt")
+    _git(rp2, "-c", "user.name=outsider", "-c", "user.email=outside@example.com", "commit", "-qm", "gmail")
+    rsha = _git(rp2, "rev-parse", "HEAD").stdout.strip()
+    _git(rp2, "checkout", "-q", "main"); _git(rp2, "branch", "-q", "-D", "tmp")
+    _git(rp2, "update-ref", "refs/remotes/origin/pull/real", rsha)
+    f, rc = check_identity(rp2)
+    print("SELFTEST identity real-remote-pull-bad rc=%d %s" % (rc, f)); ok &= rc == 1
+    _git(rp2, "update-ref", "-d", "refs/remotes/origin/pull/real")
+    _git(rp2, "update-ref", "refs/remotes/pull/main", rsha)
+    f, rc = check_identity(rp2)
+    print("SELFTEST identity remote-pull-main-bad rc=%d %s" % (rc, f)); ok &= rc == 1
+
+    # 迭代8-R2a 洗红：浅克隆 HEAD 上是 gmail 提交 ⇒ 必须 FAIL rc=1 且输出含违规行（不得被 rc=2 掩盖）
+    sh_bad_src = d / "sh_bad_src"; sh_bad_src.mkdir()
+    _git(sh_bad_src, "init", "-q", "-b", "main")
+    (sh_bad_src / "a.txt").write_text("1\n", encoding="utf-8"); _git(sh_bad_src, "add", "a.txt")
+    _git(sh_bad_src, "-c", "user.name=outsider", "-c", "user.email=outside@example.com",
+         "commit", "-qm", "gmail-head")
+    sh_bad_dst = d / "sh_bad_clone"
+    cl2 = _sp.run(["git", "clone", "-q", "--depth", "1", "file://" + str(sh_bad_src), str(sh_bad_dst)],
+                  capture_output=True, text=True)
+    f, rc = check_identity(sh_bad_dst)
+    txt2 = " ".join(f)
+    print("SELFTEST identity shallow-gmail-bad rc=%d %s" % (rc, f))
+    ok &= (cl2.returncode == 0 and rc == 1 and ("outside@example.com" in txt2 or "gmail" in txt2))
+
+    # 非 git / 空仓 ⇒ UNVERIFIED rc=2（不是 rc=1 冒充）
+    # 注意：TMPDIR 在 ~/.hermes 下（那是 git 仓），会向上找到 .git → 必须放 /tmp
+    ng = Path(tempfile.mkdtemp(prefix="pgc-nongit-", dir="/tmp"))
+    f, rc = check_identity(ng)
+    print("SELFTEST identity non-git-unverified rc=%d %s" % (rc, f))
+    ok &= (rc == 2 and "UNVERIFIED" in " ".join(f))
+    er = d / "empty_repo"; er.mkdir(); _git(er, "init", "-q", "-b", "main")
+    f, rc = check_identity(er)
+    print("SELFTEST identity empty-repo-unverified rc=%d %s" % (rc, f))
+    ok &= (rc == 2 and "UNVERIFIED" in " ".join(f))
+
+    # 状态契约聚合：FAIL > UNVERIFIED > PASS
+    vm = (_V.max_severity(0, 2), _V.max_severity(0, 1, 2), _V.max_severity(0, 0))
+    print("SELFTEST verdict max_severity %s" % (vm,))
+    ok &= (vm == (2, 1, 0))
 
     print("PRGATE SELFTEST " + ("ALL PASS" if ok else "FAIL"))
     return 0 if ok else 1

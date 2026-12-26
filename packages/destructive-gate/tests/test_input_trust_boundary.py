@@ -6,7 +6,8 @@
      不进批量缓存；仓外 /tmp 语义保持（不误伤）。
   2) env 覆盖：HERMES_DG_REPO_ROOT 指不存在/无关目录 → 被忽略、不能打穿边界；
      HERMES_S2D_EXEMPT_EXTRA=/tmp/ → 仓内文件仍不豁免。
-  3) 浅克隆：identity 返回 rc=2+SHALLOW → evaluate_identity 出 UNVERIFIED/PARTIAL（不假绿）。
+  3) 浅克隆：迭代8-R2a 改为「先扫可见范围再叠 UNVERIFIED」——干净浅克隆 rc=2 + UNVERIFIED/PARTIAL，
+     浅克隆里可见违规仍 FAIL rc=1；非 git/空仓 → rc=2 UNVERIFIED。
 """
 import importlib
 import importlib.util
@@ -89,8 +90,8 @@ def _child_evidence(repo_dir):
 
 def _git(repo, *args, env=None):
     e = dict(os.environ)
-    e.update({"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@users.noreply.github.com",
-              "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@users.noreply.github.com"})
+    e.update({"GIT_AUTHOR_NAME": "ohtokaah-sys", "GIT_AUTHOR_EMAIL": "ohtok@users.noreply.github.com",
+              "GIT_COMMITTER_NAME": "ohtokaah-sys", "GIT_COMMITTER_EMAIL": "ohtok@users.noreply.github.com"})
     if env:
         e.update(env)
     return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, env=e, timeout=60)
@@ -157,7 +158,32 @@ def main():
         _git(full, "commit", "-q", "-m", "c1", env={"GIT_AUTHOR_EMAIL": "outsider@example.com",
                                                    "GIT_COMMITTER_EMAIL": "outsider@example.com"})
         r4 = _child("evidence", full)
-        checks.append(("对照：全量仓 gmail 提交必红", r4["ok"] is False and r4["rc"] == 0, r4))
+        checks.append(("对照：全量仓 gmail 提交必红", r4["ok"] is False and r4["rc"] == 1, r4))
+        # 迭代8-R2a 洗红：浅克隆里 HEAD 是 gmail 提交 → FAIL rc=1 且 msg 含违规身份（不得被 rc=2 掩盖）
+        bad_src = os.path.join(tmp, "bad_src")
+        os.makedirs(bad_src)
+        _git(bad_src, "init", "-q")
+        open(os.path.join(bad_src, "x.txt"), "w").write("x\n")
+        _git(bad_src, "add", "x.txt")
+        _git(bad_src, "commit", "-q", "-m", "gmail-head",
+             env={"GIT_AUTHOR_EMAIL": "outside@example.com", "GIT_COMMITTER_EMAIL": "outside@example.com"})
+        bad_sh = os.path.join(tmp, "bad_shallow")
+        subprocess.run(["git", "clone", "-q", "--depth", "2", "file://" + bad_src, bad_sh],
+                       capture_output=True, text=True, timeout=60)
+        r5 = _child("evidence", bad_sh)
+        checks.append(("浅克隆+HEAD gmail → rc=1 FAIL 且 msg 含 outside@example.com",
+                       r5["rc"] == 1 and r5["ok"] is False and "outside@example.com" in r5["msg"], r5))
+        # 迭代8-R2a 三态：非 git / 空仓 → rc=2 UNVERIFIED（不是 rc=1 冒充）
+        not_repo = os.path.join(tmp, "not-a-repo-dir")
+        os.makedirs(not_repo)
+        r6 = _child("evidence", not_repo)
+        checks.append(("evidence 非 git → rc=2 UNVERIFIED",
+                       r6["rc"] == 2 and "UNVERIFIED" in r6["msg"], r6))
+        empty = os.path.join(tmp, "empty")
+        os.makedirs(empty)
+        _git(empty, "init", "-q")
+        r7 = _child("evidence", empty)
+        checks.append(("evidence 空仓 → rc=2 UNVERIFIED", r7["rc"] == 2 and "UNVERIFIED" in r7["msg"], r7))
 
         failed = [c for c in checks if not c[1]]
         for name, ok, data in checks:

@@ -2,6 +2,7 @@
   "version": 1,
   "note": "身份/证据守卫的 ref 判定数据源（单一来源）。合成 PR 命名空间只能按 namespace 前缀正则排除，禁止用子串 '/pull/' 一刀切；真实 heads/tags（如 feature/pull/real、pull/evil）必须照扫。",
   "refs_scan_namespaces": ["refs/heads", "refs/tags", "refs/remotes"],
-  "synthetic_pr_ref_regex": ["^refs/pull/", "^refs/remotes/(?:[^/]+/)?pull/"],
+  "synthetic_pr_regex_note": "迭代8-R2a：合成 PR ref 只认精确形状 refs/pull/<N>/(head|merge) 与 refs/remotes/<remote>/pull/<N>/(head|merge)；真实 refs/remotes/origin/pull/real、refs/remotes/pull/main 必须照扫。",
+  "synthetic_pr_ref_regex": ["^refs/pull/\\d+/(head|merge)$", "^refs/remotes/[^/]+/pull/\\d+/(head|merge)$"],
   "exclude_requires_namespace": true
 }

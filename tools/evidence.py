@@ -61,24 +61,11 @@ _spec = importlib.util.spec_from_file_location("_privacy_scan", ROOT / "tools" /
 privacy_scan = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(privacy_scan)
 
-# 2026-12-20 公开仓隐私清理：身份串不写死邮箱，改读本机 git config（缺失则用 noreply 占位）。
-# 2026-12-25 修 CI git-meta-identity：CI runner 没有 git config → 旧默认占位邮箱
-#   与仓内提交身份不符（ohtok@users.noreply.github.com），git-meta-identity 全红。
-#   顺序：本机 git config → 仓 HEAD 提交作者邮箱（仓自己的公开身份，CI checkout 也有）→ noreply 占位。
-def _git_ident():
-    import subprocess as _sp
-    name = _sp.run(["git", "config", "user.name"], capture_output=True, text=True).stdout.strip()
-    mail = _sp.run(["git", "config", "user.email"], capture_output=True, text=True).stdout.strip()
-    if not mail:
-        mail = _sp.run(["git", "log", "-1", "--no-merges", "--format=%ae"], capture_output=True,
-                       text=True, cwd=str(ROOT)).stdout.strip()
-    name = name or "ohtokaah-sys"
-    mail = mail or (name + "@users.noreply.github.com")
-    return f"{name} <{mail}>"
-
-
-IDENT = _git_ident()
-ALLOWED_IDENTS = {IDENT, "GitHub <noreply@github.com>"}  # GitHub 合并提交的 committer，非隐私标识
+# 迭代8-R2a：白名单去自授权 —— 不得再读本机 `git config user.email` / 仓 HEAD 作者
+# （被审对象可改写 = 让被判者自己写白名单）。只留静态可信集合；GitHub 合并提交的
+# committer 另列；历史那 1 笔走 ALLOWED_IDENT_HASHES。
+IDENT = "ohtokaah-sys <ohtok@users.noreply.github.com>"
+ALLOWED_IDENTS = {IDENT, "GitHub <noreply@github.com>"}
 IDENT_NAME = IDENT.split(" <")[0]
 IDENT_MAIL = IDENT.split("<")[1].rstrip(">")
 
@@ -357,34 +344,50 @@ def git_identity_log(root):
     `for-each-ref` 枚举 heads/tags/remotes 并**只精确排除**合成 PR 命名空间
     （`refs/pull/*` 与 `refs/remotes/[remote/]pull/*`），再逐个 ref 喂给 git log。
     真实分支/tag 即使含 `/pull/`（`feature/pull/real`、`pull/evil`）也必须照扫（迭代7-Q）。
-    浅克隆（`--is-shallow-repository=true`）只含当前边界，返回 rc=2 + 哨兵 `SHALLOW`，
-    evaluate_identity 输出 `UNVERIFIED/PARTIAL`（迭代7-Q，不再假绿），提示 `git fetch --unshallow`。
+    迭代8-R2a：浅克隆先扫可见范围（**看见红就是红** → 违规 rc=1 FAIL，不再被洗成未核实）；
+    可见范围 0 违规才叠 UNVERIFIED：返回 rc=2 + 哨兵 `SHALLOW`，evaluate_identity 输出 `UNVERIFIED/PARTIAL`。
     那笔 commit 的作者是 PR 账号的个人邮箱（非 noreply）、不在真实历史，
     纳入它会把每张 PR 的 evidence 打红。
     """
-    sh, _ = run(["git", "rev-parse", "--is-shallow-repository"], root)
-    if sh.returncode == 0 and sh.stdout.strip() == "true":
-        return 2, "SHALLOW"
+    wt, _ = run(["git", "rev-parse", "--is-inside-work-tree"], root)
+    if wt.returncode != 0 or wt.stdout.strip() != "true":
+        return 2, "UNVERIFIED(no-git-worktree)"
+    shallow = is_shallow(root)
     rp, _ = run(["git", "for-each-ref", "--format=%(refname)",
                  "refs/heads", "refs/tags", "refs/remotes"], root)
+    if rp.returncode != 0:
+        return 2, "UNVERIFIED(refs-unreadable)"
     refout = rp.stdout
     keep = [x.strip() for x in (refout or "").splitlines()
             if x.strip() and not _is_synthetic_pr_ref(x.strip())]
-    if rp.returncode != 0 or not keep:
-        return 1, ""
+    if not keep:
+        return 2, "UNVERIFIED(empty-repo)"
     p, _ = run(["git", "log", "--format=%H|%an <%ae>|%cn <%ce>"] + keep, root)
-    return p.returncode, p.stdout
+    if p.returncode != 0:
+        return 2, "UNVERIFIED(git-log-failed)"
+    rows = [ln for ln in (p.stdout or "").splitlines() if ln.strip()]
+    if not rows:
+        return 2, "UNVERIFIED(empty-repo)"
+    # 迭代8-R2a 洗红：先扫可见范围 —— 看见红就是红（浅克隆里的违规仍 rc=1），
+    # 只有扫完 0 违规且历史不全，才叠 UNVERIFIED/PARTIAL（rc=2）。
+    if not evaluate_identity(0, p.stdout)[0]:
+        return 1, p.stdout
+    if shallow:
+        return 2, "SHALLOW\n" + p.stdout
+    return 0, p.stdout
 
 
 def evaluate_identity(rc, out):
-    if rc == 2 and (out or "").strip() == "SHALLOW":
-        return False, ("UNVERIFIED/PARTIAL：浅克隆（--is-shallow-repository=true）只含当前边界，"
-                       "提交身份无法完整核验；请 git fetch --unshallow 后重跑")
-    rows = [ln for ln in (out or "").splitlines() if ln.strip()]
-    if rc != 0:
-        return False, f"git log 失败 rc={rc}"
+    s = (out or "").strip()
+    if s.startswith("UNVERIFIED"):
+        return False, f"UNVERIFIED：身份无法判定（{s}）；补齐前提后重跑"
+    shallow = False
+    if s.startswith("SHALLOW"):
+        shallow = True
+        s = s.split("\n", 1)[1] if "\n" in s else ""
+    rows = [ln for ln in s.splitlines() if ln.strip()]
     if not rows:
-        return False, "0 条提交 —— 空历史不可信"
+        return False, f"UNVERIFIED(empty-repo/rc={rc})：0 条提交 —— 空历史不可信"
     allowed = set(ALLOWED_IDENTS)
     bad = []
     hits = 0
@@ -397,17 +400,20 @@ def evaluate_identity(rc, out):
             continue
         if len(idents) < 2 or any(x not in allowed for x in idents):
             bad.append(r)
-    if not bad:
-        return True, (f"{len(rows)} 行身份均合规（含 merge；白名单 {IDENT} / GitHub noreply，"
-                      f"例外 hash 实测命中 {hits} 笔 / 白名单登记 {len(ALLOWED_IDENT_HASHES)} 笔）")
-    tally = {}
-    for r in bad:
-        for part in r.split("|")[1:]:
-            part = part.strip()
-            if part not in allowed:
-                tally[part] = tally.get(part, 0) + 1
-    top = ", ".join(f"{k}×{v}" for k, v in sorted(tally.items(), key=lambda kv: -kv[1])[:3])
-    return False, f"{len(bad)}/{len(rows)} 行身份不符；非白名单身份：{top}"
+    if bad:
+        tally = {}
+        for r in bad:
+            for part in r.split("|")[1:]:
+                part = part.strip()
+                if part not in allowed:
+                    tally[part] = tally.get(part, 0) + 1
+        top = ", ".join(f"{k}×{v}" for k, v in sorted(tally.items(), key=lambda kv: -kv[1])[:3])
+        return False, f"FAIL {len(bad)}/{len(rows)} 行身份不符；非白名单身份：{top}"
+    if shallow:
+        return False, ("UNVERIFIED/PARTIAL：浅克隆（--is-shallow-repository=true）只含当前边界；"
+                       f"已扫描可见提交 {len(rows)} 行 0 违规（可见不绿、历史不全）；请 git fetch --unshallow 后重跑")
+    return True, (f"{len(rows)} 行身份均合规（含 merge；白名单 {IDENT} / GitHub noreply，"
+                  f"例外 hash 实测命中 {hits} 笔 / 白名单登记 {len(ALLOWED_IDENT_HASHES)} 笔）")
 
 
 def person_rule():
@@ -601,14 +607,9 @@ def check_git():
         record("git-meta-precondition", False,
                "UNVERIFIED(no-git-worktree)：ROOT 不是 git 工作树（或空目录），git 元数据证据无法判定")
         return
-    if is_shallow(ROOT):
-        record("git-meta-identity", False,
-               "UNVERIFIED/PARTIAL：浅克隆（--is-shallow-repository=true）只含当前边界，"
-               "历史提交身份无法完整核验；请 git fetch --unshallow 后重跑")
-    else:
-        rc, out = git_identity_log(ROOT)
-        ok, ev = evaluate_identity(rc, out)
-        record("git-meta-identity", ok, ev)
+    rc, out = git_identity_log(ROOT)
+    ok, ev = evaluate_identity(rc, out)
+    record("git-meta-identity", ok, ev)
 
     ok2, ev2, recs = evaluate_message_history(ROOT)
     for r in recs:  # 逐条列依据：不被 record() 的 200 字截断吞掉，也不静默归零
