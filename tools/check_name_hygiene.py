@@ -16,7 +16,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # 码点转义（勿改回字面；本行也不写代号字面，否则扫描器会命中自己）
 ALIASES = ["\u5c0fD", "\u5218\u52c7", "\u6e38\u5b9d\u624d", "\u5d14\u8fdc\u6d9b",
-           "\u6768\u65db", "\u5e38\u9752", "\u4fdd\u548c", "\u957f\u9752"]
+           "\u6768\u65db", "\u5e38\u9752", "\u4fdd\u548c", "\u957f\u9752",
+           "\u0044\u0053\u0048"]
 
 
 def main() -> int:
