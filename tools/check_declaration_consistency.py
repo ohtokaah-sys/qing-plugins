@@ -11,7 +11,7 @@ grandfather 白名单（tools/declaration_grandfather.txt）只许下降，不�
   - 文件头必须有 `# ENTRY_CAP=<n>`；条目数 > 上限 → FAIL
   - ENTRY_CAP 相对上一提交（HEAD~1）只许降不许升 → 升了 FAIL
   - 条目已失效（引用现在存在 / 文档已不再引用）→ FAIL，逼你删条目
-  CI 的 portable job 用 actions/checkout fetch-depth: 2，保证 HEAD~1 可读。
+  CI 的 portable job 用 actions/checkout fetch-depth: 2，保证 HEAD~1 可读；本检查只需要 HEAD~1，不要求全历史。
 
 退出码：A/B 有违规 → 2；只有 WARN → 0。
 """
@@ -31,7 +31,7 @@ INPUT_BOUNDARY = {
     "untrusted": ["README/md 反引号里的路径文本", "文件系统扫描结果（可能与 git 索引不一致）"],
     "derived": ["tracked_files（git ls-files）", "grandfather 条目与上限"],
 }
-PRECONDITIONS = ("git_worktree", "full_history", "head_prev_readable")
+PRECONDITIONS = ("git_worktree", "head_prev_readable")
 
 
 def _git_ok(*args: str) -> bool:
@@ -45,10 +45,6 @@ def precondition_failures() -> list[str]:
     if not _git_ok("rev-parse", "--is-inside-work-tree"):
         unmet.append("no-git-worktree")
     else:
-        r = subprocess.run(["git", "rev-parse", "--is-shallow-repository"], cwd=str(ROOT),
-                           capture_output=True, text=True)
-        if r.returncode != 0 or r.stdout.strip() != "false":
-            unmet.append("shallow-history")
         if not _git_ok("rev-parse", "--verify", "HEAD~1"):
             unmet.append("no-head-prev")
     return unmet
@@ -242,8 +238,8 @@ def _report(files, tracked_files, entries, cap, missing, warns, fails):
 def main():
     unmet = precondition_failures()
     if unmet:
-        print("UNVERIFIED(%s)：声明核对需要 git 工作树 + 全历史 + HEAD~1；"
-              "在非 git 导出包/浅克隆上不能给 0（先 git fetch --unshallow 或在仓库里重跑）" % ",".join(unmet))
+        print("UNVERIFIED(%s)：声明核对需要 git 工作树 + HEAD~1（浅克隆 fetch-depth=2 即可，不要求全历史）；"
+              "在非 git 导出包或 HEAD~1 不可读的克隆上不能给 0（在仓库里重跑）" % ",".join(unmet))
         return 2
     tracked_files = tracked()
     files = md_files()

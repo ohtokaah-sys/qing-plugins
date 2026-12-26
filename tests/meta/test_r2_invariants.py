@@ -2,7 +2,7 @@
 
 跑法：python3 tests/meta/test_r2_invariants.py
 覆盖：refs_guard schema（合成 PR namespace vs 真实分支）、metrics_expect schema（未知键/null/缺键/顺序）、
-前置条件三态（非 git / 空 git 仓 / 浅克隆 / 正常仓；claims 非 git → UNVERIFIED rc=2）。
+前置条件三态（非 git / 空 git 仓 / 浅克隆 / 正常仓；claims 非 git → UNVERIFIED rc=2，claims 仅需 HEAD~1：depth=2 rc=0、depth=1 rc=2）。
 """
 import importlib.util
 import json
@@ -112,12 +112,41 @@ def main():
         # 3e claims 前置：ROOT 指向非 git 目录 → precondition 不过、main 返回 2
         claims = _load("claims_r2", os.path.join(REPO, "tools", "check_declaration_consistency.py"))
         checks.append(("claims 有 INPUT_BOUNDARY/PRECONDITIONS",
-                       bool(claims.INPUT_BOUNDARY.get("untrusted")) and len(claims.PRECONDITIONS) >= 3, None))
+                       bool(claims.INPUT_BOUNDARY.get("untrusted")) and len(claims.PRECONDITIONS) >= 2, None))
         setattr(claims, "ROOT", __import__("pathlib").Path(nongit))
         unmet = claims.precondition_failures()
         checks.append(("claims 非 git → unmet 含 no-git-worktree", "no-git-worktree" in unmet, unmet))
         rc_claims = claims.main()
         checks.append(("claims 非 git → main rc=2", rc_claims == 2, rc_claims))
+        # 3f claims 只需要 HEAD~1（不要求全历史）：depth=2 可过、depth=1 仍非 0
+        src2 = os.path.join(tmp, "src2")
+        os.makedirs(os.path.join(src2, "tools"))
+        _git(src2, "init", "-q")
+        open(os.path.join(src2, "README.md"), "w").write("# t\n")
+        open(os.path.join(src2, "tools", "declaration_grandfather.txt"), "w").write("# ENTRY_CAP=0\n")
+        _git(src2, "add", "README.md", "tools/declaration_grandfather.txt")
+        _git(src2, "commit", "-q", "-m", "c1")
+        open(os.path.join(src2, "README.md"), "a").write("ok\n")
+        _git(src2, "add", "README.md")
+        _git(src2, "commit", "-q", "-m", "c2")
+        d2 = os.path.join(tmp, "depth2")
+        subprocess.run(["git", "clone", "-q", "--depth", "2", "file://" + src2, d2],
+                       capture_output=True, text=True, timeout=60)
+        setattr(claims, "ROOT", __import__("pathlib").Path(d2))
+        setattr(claims, "GRANDFATHER", __import__("pathlib").Path(d2) / "tools" / "declaration_grandfather.txt")
+        unmet_d2 = claims.precondition_failures()
+        rc_d2 = claims.main()
+        checks.append(("claims 浅克隆 depth=2（仅 HEAD~1）→ 前置满足且 main rc=0",
+                       unmet_d2 == [] and rc_d2 == 0, {"unmet": unmet_d2, "rc": rc_d2}))
+        d1 = os.path.join(tmp, "depth1")
+        subprocess.run(["git", "clone", "-q", "--depth", "1", "file://" + src2, d1],
+                       capture_output=True, text=True, timeout=60)
+        setattr(claims, "ROOT", __import__("pathlib").Path(d1))
+        setattr(claims, "GRANDFATHER", __import__("pathlib").Path(d1) / "tools" / "declaration_grandfather.txt")
+        unmet_d1 = claims.precondition_failures()
+        rc_d1 = claims.main()
+        checks.append(("claims 浅克隆 depth=1 → unmet 含 no-head-prev 且 main rc=2",
+                       "no-head-prev" in unmet_d1 and rc_d1 == 2, {"unmet": unmet_d1, "rc": rc_d1}))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
