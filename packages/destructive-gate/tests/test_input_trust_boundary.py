@@ -294,6 +294,7 @@ def main():
         _checks_exemption_env(tmp, f, fake_home, tj, base_r2b, checks)
         _checks_t1_anchor(tmp, repo, checks)
         _checks_r3c_fix(tmp, repo, checks)
+        _checks_r4a_fix(tmp, repo, checks)
         # 3) 浅克隆 identity 三态 / 洗红 / 非 git / 空仓
         _checks_identity(tmp, checks)
 
@@ -433,6 +434,56 @@ def _checks_r3c_fix(tmp, repo, checks):
             os.environ["HOME"] = before_home
     checks.append(("R3c 事实记录：~ 展开仍读 HOME（HOME=fake → safepath('~/x') 在 fake 下）",
                    expanded == os.path.join(fake_home, "r3c_x"), expanded))
+
+
+def _checks_r4a_fix(tmp, repo, checks):
+    """迭代9-R4a-fix：仓在可信根下（cache/scratch clone）→ 根保留 + 仓内路径仍受保护；root 在仓内 → 拒绝。"""
+    _load_pkg()
+    rep = importlib.import_module(NS + ".rules.repotree")
+    acct = rep._account_home()
+    cache_root = os.path.join(acct, ".hermes", "cache")
+    scratch = os.path.join(cache_root, "scratch")
+    os.makedirs(scratch, exist_ok=True)
+    inner = tempfile.mkdtemp(prefix="r4a_fix_repo_", dir=scratch)
+    subprocess.run(["git", "-C", inner, "init", "-q", "-b", "main"], check=False)
+    inner_file = os.path.join(inner, "cache", "x.txt")
+    os.makedirs(os.path.dirname(inner_file), exist_ok=True)
+    open(inner_file, "w").write("x\n")
+    sib = tempfile.mkdtemp(prefix="r4a_fix_sib_", dir=scratch)
+    sib_file = os.path.join(sib, "t.txt")
+    open(sib_file, "w").write("t\n")
+    old_tree = rep.REPO_TREE
+    try:
+        # ① 仓在可信根下：根仍保留（旧 R1 双向包含会整条丢弃）
+        rep.REPO_TREE = rep._safe_abspath(inner)
+        roots = rep._trusted_runtime_roots()
+        checks.append(("R4a-fix 仓在可信根下（cache/scratch clone）→ 可信根仍保留（含 ~/.hermes/cache）",
+                       cache_root in roots, roots[:2]))
+        # ② 该仓内路径仍 in_repo=True / 不豁免（repo 优先）
+        checks.append(("R4a-fix 仓在可信根下 → 仓内路径仍 in_repo 且不 trusted_tmp",
+                       rep.in_repo_tree(inner_file) is True
+                       and rep._is_trusted_tmp(inner_file) is False, None))
+        # ③ 同 cache 下、仓外的兄弟临时目录 → 仍 trusted / in_repo False
+        checks.append(("R4a-fix 同 cache 下兄弟临时目录（仓外）→ 仍 trusted 且 in_repo False",
+                       rep._is_trusted_tmp(sib_file) is True and rep.in_repo_tree(sib_file) is False, None))
+        # ④ root 落在仓内（或 == 仓）→ 拒绝
+        _c1, ok1 = rep.register_trusted_root(os.path.join(rep.REPO_TREE, "sub"), "r4a-fixture")
+        _c2, ok2 = rep.register_trusted_root(rep.REPO_TREE, "r4a-fixture")
+        checks.append(("R4a-fix register_trusted_root(根在仓内 或 == 仓) → 拒绝",
+                       ok1 is False and ok2 is False, (ok1, ok2)))
+    finally:
+        rep.REPO_TREE = old_tree
+    # ⑤ HERMES_HOME 指到仓内 → 仍拒（不放松）
+    before = os.environ.get("HERMES_HOME")
+    try:
+        os.environ["HERMES_HOME"] = inner
+        checks.append(("R4a-fix HERMES_HOME=仓内 → 仍被拒（_validated_env_hermes_home == 空）",
+                       rep._validated_env_hermes_home() == "", None))
+    finally:
+        if before is None:
+            os.environ.pop("HERMES_HOME", None)
+        else:
+            os.environ["HERMES_HOME"] = before
 
 
 def _run_child_env(env_extra, mode, *args):

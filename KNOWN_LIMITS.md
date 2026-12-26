@@ -468,8 +468,18 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
 - **oracle**（`tools/attack_surface_check.py --check`，已接 `ci_entry`，26→27）四件事：① scope.env_sources（repotree/s2d/
   evidence/pr_gate/hygiene/declaration）里代码直读的 env 必须全部入表（4 个：HERMES_HOME、HERMES_DG_REPO_ROOT、TMPDIR、
   HERMES_S2D_EXEMPT_EXTRA；HOME/GIT_CONFIG_GLOBAL 走 env_extra_with_reason 说明非直读）；② tested 行的 fixture 文件与断言
-  字面必须在仓里找得到；③ 棘轮 untested ≤ 2（当前 2：TMPDIR / HOME 无独立夹具——如实列，不假绿）；④ md 与 JSON 逐字一致。
+  字面必须在仓里找得到；③ 棘轮 untested ≤ 0（R3c-fix 已补 TMPDIR/HOME 夹具，untested=0 —— 只许降）；④ md 与 JSON 逐字一致。
 - `--selftest`（6 条）：基线绿 / 加 untested 超棘轮红 / 删 fixture 红 / 代码加 env 未入表红 / 手改 md 红 / `--generate` 恢复绿。
-- 已知未覆盖（留后续）：packages/destructive-gate 其它模块（gate.py/patterns.py 等）与 examples/ 的 env 尚未纳入 env_sources；
-  TMPDIR/HOME 两行无夹具（棘轮锁 2，只许降）。
+- 已知未覆盖（留后续）：packages/destructive-gate 其它模块（gate.py/patterns.py 等）与 examples/ 的 env 尚未纳入 env_sources
+  （R3c-fix 后 TMPDIR/HOME 两行已补夹具，untested=0）。
+
+## 2026-12-27 迭代9-R4a-fix · 可信根包含语义收窄（仓在可信根下不再整条废根）
+
+- R1 的 `_root_intersects_repo` 原来「双向包含都拒」→ 当被检仓 clone 在 `~/.hermes/cache/scratch/…`（可信根下，常见基线场景）时
+  整条可信根被丢弃 → 测试往 scratch 写临时目录被 v6 拦（R4a 的 B1 红）。R4a-fix 改为：
+  **root 落在仓内（含 == 仓）→ 拒绝；仓落在根下 → 根保留**；`_is_trusted_tmp` 先判「在仓树内」→ False（**repo 优先**：
+  可信根只放行仓外路径）；`_validated_env_hermes_home` 不放松（指到仓内仍拒）；`register_trusted_root` 同理。
+- 夹具（`test_input_trust_boundary.py`，+5 条 → 46）：仓在可信根下→根仍保留 / 仓内路径仍 in_repo 且不 trusted_tmp /
+  同 cache 下兄弟目录仍 trusted / register(根在仓内或==仓) 拒绝 / HERMES_HOME=仓内仍拒。
+- 复跑：`python3 packages/destructive-gate/tests/test_input_trust_boundary.py`（46/46）。
 - 复跑：`python3 tools/attack_surface_check.py --check`；`--selftest`；`--generate`。

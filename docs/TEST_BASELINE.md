@@ -7,8 +7,8 @@
 > `HERMES_*`/`DG_*` 部署指针的干净口径）下跑一次 `make test`，数字直接取自 SUMMARY 行。
 > README 只链接本文件，不再手写 pass/fail/RC。
 
-- 生成时间：2026-12-26 23:56:29 CST
-- 生成时 HEAD：`e2e3159`（重写历史后可能不可达；核对请跑 `python3 tools/gen_baseline.py --check`，不要 `git checkout` 此 SHA），工作树：有未提交改动（本文件除外）
+- 生成时间：2026-12-27 00:43:53 CST
+- 生成时 HEAD：`75019dc`（重写历史后可能不可达；核对请跑 `python3 tools/gen_baseline.py --check`，不要 `git checkout` 此 SHA），工作树：有未提交改动（本文件除外）
   （本文件自身提交后 HEAD 会前移一次，故 sha 可能落后一格；数字与代码同源，--check 只比数字）
 - 命令：`make baseline`；单口径超时 900s
 

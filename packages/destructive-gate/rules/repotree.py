@@ -125,10 +125,21 @@ def _account_hermes_tree() -> str:
     return _safe_abspath(os.path.join(_account_home(), ".hermes"))
 
 
+def _root_in_repo(r: str) -> bool:
+    """迭代9-R4a-fix：可信根校验 —— 只拒「根落在仓内（含 == 仓）」；**根含仓（仓在根下）保留根**。
+
+    旧 R1 做「双向包含都拒」：当被检仓 clone 在 `~/.hermes/cache/scratch/…`（可信根下，常见基线场景）时，
+    整条可信根被丢弃 → 测试往 scratch 写临时目录被 v6 拦（R4a 的 B1 红）。现在：
+      · root inside repo / root == repo → 不可信（防 env 把可信根指进仓里）
+      · repo inside root → 根仍作临时根；**仓内路径仍受保护**（见 `_is_trusted_tmp` 先判 repo 内 → False）
+    `_validated_env_hermes_home` 不放松：HERMES_HOME 指到仓内照样拒（用本函数）。
+    """
+    return _under(_safe_abspath(r), REPO_TREE)
+
+
 def _root_intersects_repo(r: str) -> bool:
-    """双向包含校验（迭代9-R1）：根 inside 仓树 或 仓树 inside 根 → 拒绝/不信任。"""
-    rr = _safe_abspath(r)
-    return _under(rr, REPO_TREE) or _under(REPO_TREE, rr)
+    """兼容别名（迭代9-R1 的旧名字）：语义已收窄为「根在仓内」——见 `_root_in_repo`。"""
+    return _root_in_repo(r)
 
 
 def _validated_env_hermes_home() -> str:
@@ -168,8 +179,8 @@ def register_trusted_root(path: str, note: str = "") -> tuple:
 
 
 def _trusted_runtime_roots() -> list:
-    """可信运行时根（迭代9-R1）：基准只认 passwd 锚定的 ~/.hermes；$HERMES_HOME 只作校验过的
-    env_derived 根；任何与仓树有包含关系的根一律拒绝（不再从 env 直接派生可信根）。"""
+    """可信运行时根（迭代9-R1/R4a-fix）：基准只认 passwd 锚定的 ~/.hermes；$HERMES_HOME 只作校验过的
+    env_derived 根；根落在仓内（含 == 仓）→ 拒绝；仓落在根下 → 根保留（仓内路径由 _is_trusted_tmp 优先保护）。"""
     bases = [_account_hermes_tree()]
     envh = _validated_env_hermes_home()
     if envh:
@@ -195,8 +206,13 @@ def _trusted_runtime_roots() -> list:
 
 
 def _is_trusted_tmp(path: str) -> bool:
+    # 迭代9-R4a-fix：仓内路径优先受保护 —— 即使仓本身在可信根下（如 clone 在 ~/.hermes/cache/scratch 里），
+    # 仓树内路径也不得因可信根放行（root 只放行仓外路径）
+    rp = _safe_abspath(path)
+    if _under(rp, REPO_TREE) or _under(os.path.abspath(str(path)), REPO_TREE):
+        return False
     roots = _trusted_runtime_roots()
-    if not any(_under(path, r) for r in roots):
+    if not any(_under(path, r) for r in roots) and not any(_under(rp, r) for r in roots):
         return False
     # 迭代8-R3 修：可信根里「自己就是一个仓」的路径（例如把目标仓 clone 到 cache/scratch 下）仍算仓内 ——
     # 只有「嵌套在 Hermes 外围 .git 里」的缓存路径才算可信临时根（目标仓即使在 /tmp 也受保护的同义）。
