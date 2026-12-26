@@ -109,6 +109,159 @@ def _git(repo, *args, env=None):
     return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, env=e, timeout=60)
 
 
+def _checks_tmp_repo(f, other_tmp, checks):
+    """1) /tmp 目标仓 + helper 一律 ephemeral（6 条）。"""
+    os.environ.update({"HERMES_DG_S2D": "on", "HERMES_DG_S2D_GATE": STUB_GATE})
+    r1 = _child("s2d", f, other_tmp)
+    checks.append(("tmp-repo in_repo_tree=True", r1["in_repo"] is True, r1))
+    checks.append(("tmp-repo s2d 不豁免（/tmp 前缀）", r1["exempt_repo_file"] is False, r1))
+    checks.append(("tmp-repo helper 单次说 ephemeral 也不豁免", r1["eph_check"] is False, r1))
+    checks.append(("tmp-repo 不进批量缓存", r1["cached_repo_file"] is False, r1))
+    checks.append(("tmp-repo prefetch 后仍不豁免", r1["exempt_after_prefetch"] is False, r1))
+    checks.append(("仓外 /tmp 原语义保持（不误伤）", r1["other_tmp_exempt"] is True, r1))
+
+
+def _checks_env_override(tmp, f, other_tmp, checks):
+    """2) env 覆盖：不存在路径 / 无关目录 / extra 前缀（4 条）。"""
+    r2a = _child_env_root_with_env("/nonexistent-r1-root", tmp)
+    checks.append(("HERMES_DG_REPO_ROOT=/nonexistent 被忽略",
+                   r2a["in_repo"] is False and r2a["root"] == os.path.realpath(REPO), r2a))
+    r2b = _child_env_root_with_env(tmp, tmp)
+    checks.append(("HERMES_DG_REPO_ROOT=无关目录 被忽略", r2b["in_repo"] is False, r2b))
+    r2c = _child_env_root_with_env(REPO, os.path.join(REPO, "README.md"))
+    checks.append(("HERMES_DG_REPO_ROOT=本仓 接受",
+                   r2c["in_repo"] is True and r2c["root"] == os.path.realpath(REPO), r2c))
+    r1b = _child_s2d_with_env({"HERMES_S2D_EXEMPT_EXTRA": "/tmp/"}, f, other_tmp)
+    checks.append(("HERMES_S2D_EXEMPT_EXTRA=/tmp 打不穿仓内", r1b["exempt_repo_file"] is False, r1b))
+
+
+def _mk_exemption_fixture(tmp, repo):
+    """2b) 豁免链夹具（仓内 .md/.gitignore/符号链接/否决目录/可信缓存）。返回 (targets_json, env, fake_home)。"""
+    readme = os.path.join(repo, "README.md")
+    open(readme, "w").write("# r\n")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-q", "-m", "readme")
+    open(os.path.join(repo, ".gitignore"), "w").write("*.md\n")
+    _git(repo, "add", ".gitignore")
+    _git(repo, "commit", "-q", "-m", "ignore-md")
+    bak = os.path.join(repo, "README.md.bak")
+    open(bak, "w").write("# b\n")
+    orig = os.path.join(repo, "README.md.orig")
+    open(orig, "w").write("# o\n")
+    tilde = os.path.join(repo, "README.md~")
+    open(tilde, "w").write("# t\n")
+    outside_target = os.path.join(tmp, "outside.txt")
+    open(outside_target, "w").write("o\n")
+    link_out = os.path.join(repo, "link-to-outside")
+    os.symlink(outside_target, link_out)
+    link_in_dir = os.path.join(tmp, "link-to-repo")
+    os.symlink(repo, link_in_dir)
+    fake_home = os.path.join(tmp, "fake_hermes")
+    os.makedirs(os.path.join(fake_home, "cache", "scratch"))
+    os.makedirs(os.path.join(fake_home, "memories"))
+    os.makedirs(os.path.join(fake_home, "state"))
+    cache_file = os.path.join(fake_home, "cache", "scratch", "tmp.txt")
+    open(cache_file, "w").write("t\n")
+    mem_file = os.path.join(fake_home, "memories", "MEMORY.md")
+    open(mem_file, "w").write("m\n")
+    st_file = os.path.join(fake_home, "state", "x.json")
+    open(st_file, "w").write("{}\n")
+    targets = {"readme": readme, "bak": bak, "orig": orig, "tilde": tilde,
+               "link_out": link_out, "link_in": os.path.join(link_in_dir, "README.md"),
+               "cache": cache_file, "mem": mem_file, "state": st_file}
+    tj = os.path.join(tmp, "targets.json")
+    json.dump(targets, open(tj, "w"))
+    base_r2b = {"HERMES_DG_S2D": "on", "HERMES_DG_S2D_GATE": STUB_GATE, "HERMES_HOME": fake_home}
+    return tj, base_r2b, fake_home
+
+
+def _checks_exemption_shapes(r8, checks):
+    """2b-1) 本质属性边界：仓内 .bak/.orig/~、.gitignore 代理、符号链接两向、可信根（7 条）。"""
+    checks.append(("仓内 README.md.bak 不豁免",
+                   r8["bak"]["in_repo"] is True and r8["bak"]["exempt"] is False, r8["bak"]))
+    checks.append(("仓内 README.md.orig 不豁免",
+                   r8["orig"]["in_repo"] is True and r8["orig"]["exempt"] is False, r8["orig"]))
+    checks.append(("仓内 README.md~ 不豁免",
+                   r8["tilde"]["in_repo"] is True and r8["tilde"]["exempt"] is False, r8["tilde"]))
+    checks.append((".gitignore 写 *.md 后 README.md 仍仓内不豁免",
+                   r8["readme"]["in_repo"] is True and r8["readme"]["exempt"] is False, r8["readme"]))
+    checks.append(("仓内符号链接指向仓外仍保护",
+                   r8["link_out"]["in_repo"] is True and r8["link_out"]["exempt"] is False, r8["link_out"]))
+    checks.append(("仓外符号链接指向仓内仍保护",
+                   r8["link_in"]["in_repo"] is True and r8["link_in"]["exempt"] is False, r8["link_in"]))
+    checks.append(("静态可信临时根 cache/scratch 仍豁免",
+                   r8["cache"]["in_repo"] is False and r8["cache"]["exempt"] is True, r8["cache"]))
+
+
+def _checks_exemption_env(tmp, f, fake_home, tj, base_r2b, checks):
+    """2b-2) 否决层 / EXEMPT_EXTRA / DG_REPO_ROOT 严格校验（4 条）。"""
+    b4 = dict(base_r2b)
+    b4["HERMES_S2D_EXEMPT_EXTRA"] = os.path.join(fake_home, "memories") + os.pathsep + os.path.join(fake_home, "state")
+    r9 = _run_child_env(b4, "probe", tj)
+    checks.append(("EXEMPT_EXTRA=memories|state 仍不豁免",
+                   r9["mem"]["exempt"] is False and r9["state"]["exempt"] is False, r9))
+    r10 = _child_env_root_with_env(os.path.join(REPO, "packages"), f)
+    checks.append(("DG_REPO_ROOT=子目录 → 回落真根", r10["root"] == os.path.realpath(REPO), r10))
+    link_repo = os.path.join(tmp, "lnk-repo")
+    os.symlink(REPO, link_repo)
+    r10b = _child_env_root_with_env(os.path.join(link_repo, "packages"), f)
+    checks.append(("DG_REPO_ROOT=经符号链接的子目录 → 回落真根", r10b["root"] == os.path.realpath(REPO), r10b))
+    r10c = _child_env_root_with_env("/nonexistent-xyz-r2b", f)
+    checks.append(("DG_REPO_ROOT=不存在 → 回落真根", r10c["root"] == os.path.realpath(REPO), r10c))
+
+
+def _checks_identity(tmp, checks):
+    """3) 浅克隆 identity 三态 / 洗红 / 非 git / 空仓（8 条）。"""
+    src = os.path.join(tmp, "src")
+    os.makedirs(src)
+    _git(src, "init", "-q")
+    open(os.path.join(src, "a.txt"), "w").write("a\n")
+    _git(src, "add", "a.txt")
+    _git(src, "commit", "-q", "-m", "c1")
+    shallow = os.path.join(tmp, "shallow")
+    subprocess.run(["git", "clone", "-q", "--depth", "1", "file://" + src, shallow],
+                   capture_output=True, text=True, timeout=60)
+    r3 = _child("evidence", shallow)
+    checks.append(("浅克隆 identity rc=2", r3["rc"] == 2, r3))
+    checks.append(("浅克隆 identity UNVERIFIED/PARTIAL（非假绿）",
+                   r3["ok"] is False and "UNVERIFIED" in r3["msg"], r3))
+    # 对照组：全量仓 + gmail 提交 → 必红（不是一概 UNVERIFIED）
+    full = os.path.join(tmp, "full")
+    os.makedirs(full)
+    _git(full, "init", "-q")
+    open(os.path.join(full, "b.txt"), "w").write("b\n")
+    _git(full, "add", "b.txt")
+    _git(full, "commit", "-q", "-m", "c1", env={"GIT_AUTHOR_EMAIL": "outsider@example.com",
+                                               "GIT_COMMITTER_EMAIL": "outsider@example.com"})
+    r4 = _child("evidence", full)
+    checks.append(("对照：全量仓 gmail 提交必红", r4["ok"] is False and r4["rc"] == 1, r4))
+    # 迭代8-R2a 洗红：浅克隆里 HEAD 是 gmail 提交 → FAIL rc=1 且 msg 含违规身份（不得被 rc=2 掩盖）
+    bad_src = os.path.join(tmp, "bad_src")
+    os.makedirs(bad_src)
+    _git(bad_src, "init", "-q")
+    open(os.path.join(bad_src, "x.txt"), "w").write("x\n")
+    _git(bad_src, "add", "x.txt")
+    _git(bad_src, "commit", "-q", "-m", "gmail-head",
+         env={"GIT_AUTHOR_EMAIL": "outside@example.com", "GIT_COMMITTER_EMAIL": "outside@example.com"})
+    bad_sh = os.path.join(tmp, "bad_shallow")
+    subprocess.run(["git", "clone", "-q", "--depth", "2", "file://" + bad_src, bad_sh],
+                   capture_output=True, text=True, timeout=60)
+    r5 = _child("evidence", bad_sh)
+    checks.append(("浅克隆+HEAD gmail → rc=1 FAIL 且 msg 含 outside@example.com",
+                   r5["rc"] == 1 and r5["ok"] is False and "outside@example.com" in r5["msg"], r5))
+    # 迭代8-R2a 三态：非 git / 空仓 → rc=2 UNVERIFIED（不是 rc=1 冒充）
+    not_repo = os.path.join(tmp, "not-a-repo-dir")
+    os.makedirs(not_repo)
+    r6 = _child("evidence", not_repo)
+    checks.append(("evidence 非 git → rc=2 UNVERIFIED",
+                   r6["rc"] == 2 and "UNVERIFIED" in r6["msg"], r6))
+    empty = os.path.join(tmp, "empty")
+    os.makedirs(empty)
+    _git(empty, "init", "-q")
+    r7 = _child("evidence", empty)
+    checks.append(("evidence 空仓 → rc=2 UNVERIFIED", r7["rc"] == 2 and "UNVERIFIED" in r7["msg"], r7))
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="r1-tib-", dir="/tmp")
     checks = []
@@ -126,141 +279,17 @@ def main():
         open(STUB_GATE, "w").write(STUB_SRC)
         base_env = {"HERMES_DG_S2D": "on", "HERMES_DG_S2D_GATE": STUB_GATE}
 
-        # 1) /tmp 目标仓 + helper 一律 ephemeral
-        os.environ.update(base_env)
-        r1 = _child("s2d", f, other_tmp)
-        checks.append(("tmp-repo in_repo_tree=True", r1["in_repo"] is True, r1))
-        checks.append(("tmp-repo s2d 不豁免（/tmp 前缀）", r1["exempt_repo_file"] is False, r1))
-        checks.append(("tmp-repo helper 单次说 ephemeral 也不豁免", r1["eph_check"] is False, r1))
-        checks.append(("tmp-repo 不进批量缓存", r1["cached_repo_file"] is False, r1))
-        checks.append(("tmp-repo prefetch 后仍不豁免", r1["exempt_after_prefetch"] is False, r1))
-        checks.append(("仓外 /tmp 原语义保持（不误伤）", r1["other_tmp_exempt"] is True, r1))
+        # 1) /tmp 目标仓 + helper 一律 ephemeral；2) env 覆盖（拆成 helper，quality 阈值内）
+        _checks_tmp_repo(f, other_tmp, checks)
+        _checks_env_override(tmp, f, other_tmp, checks)
 
-        # 2) env 覆盖：不存在路径 / 无关目录 / extra 前缀
-        r2a = _child_env_root_with_env("/nonexistent-r1-root", tmp)
-        checks.append(("HERMES_DG_REPO_ROOT=/nonexistent 被忽略",
-                       r2a["in_repo"] is False and r2a["root"] == os.path.realpath(REPO), r2a))
-        r2b = _child_env_root_with_env(tmp, tmp)
-        checks.append(("HERMES_DG_REPO_ROOT=无关目录 被忽略", r2b["in_repo"] is False, r2b))
-        r2c = _child_env_root_with_env(REPO, os.path.join(REPO, "README.md"))
-        checks.append(("HERMES_DG_REPO_ROOT=本仓 接受", r2c["in_repo"] is True and r2c["root"] == os.path.realpath(REPO), r2c))
-        r1b = _child_s2d_with_env({"HERMES_S2D_EXEMPT_EXTRA": "/tmp/"}, f, other_tmp)
-        checks.append(("HERMES_S2D_EXEMPT_EXTRA=/tmp 打不穿仓内", r1b["exempt_repo_file"] is False, r1b))
-
-        # 2b) 迭代8-R2b 豁免链（S5）：本质属性边界 + 否决层 + 可信临时根
-        readme = os.path.join(repo, "README.md")
-        open(readme, "w").write("# r\n")
-        _git(repo, "add", "README.md")
-        _git(repo, "commit", "-q", "-m", "readme")
-        open(os.path.join(repo, ".gitignore"), "w").write("*.md\n")
-        _git(repo, "add", ".gitignore")
-        _git(repo, "commit", "-q", "-m", "ignore-md")
-        bak = os.path.join(repo, "README.md.bak")
-        open(bak, "w").write("# b\n")
-        orig = os.path.join(repo, "README.md.orig")
-        open(orig, "w").write("# o\n")
-        tilde = os.path.join(repo, "README.md~")
-        open(tilde, "w").write("# t\n")
-        outside_target = os.path.join(tmp, "outside.txt")
-        open(outside_target, "w").write("o\n")
-        link_out = os.path.join(repo, "link-to-outside")
-        os.symlink(outside_target, link_out)
-        link_in_dir = os.path.join(tmp, "link-to-repo")
-        os.symlink(repo, link_in_dir)
-        fake_home = os.path.join(tmp, "fake_hermes")
-        os.makedirs(os.path.join(fake_home, "cache", "scratch"))
-        os.makedirs(os.path.join(fake_home, "memories"))
-        os.makedirs(os.path.join(fake_home, "state"))
-        cache_file = os.path.join(fake_home, "cache", "scratch", "tmp.txt")
-        open(cache_file, "w").write("t\n")
-        mem_file = os.path.join(fake_home, "memories", "MEMORY.md")
-        open(mem_file, "w").write("m\n")
-        st_file = os.path.join(fake_home, "state", "x.json")
-        open(st_file, "w").write("{}\n")
-        targets = {"readme": readme, "bak": bak, "orig": orig, "tilde": tilde,
-                   "link_out": link_out, "link_in": os.path.join(link_in_dir, "README.md"),
-                   "cache": cache_file, "mem": mem_file, "state": st_file}
-        tj = os.path.join(tmp, "targets.json")
-        json.dump(targets, open(tj, "w"))
-        base_r2b = {"HERMES_DG_S2D": "on", "HERMES_DG_S2D_GATE": STUB_GATE, "HERMES_HOME": fake_home}
+        # 2b) 豁免链：夹具 + 形状断言 + 否决层/env（拆成 helper，保 27 条全在）
+        tj, base_r2b, fake_home = _mk_exemption_fixture(tmp, repo)
         r8 = _run_child_env(base_r2b, "probe", tj)
-        checks.append(("仓内 README.md.bak 不豁免",
-                       r8["bak"]["in_repo"] is True and r8["bak"]["exempt"] is False, r8["bak"]))
-        checks.append(("仓内 README.md.orig 不豁免",
-                       r8["orig"]["in_repo"] is True and r8["orig"]["exempt"] is False, r8["orig"]))
-        checks.append(("仓内 README.md~ 不豁免",
-                       r8["tilde"]["in_repo"] is True and r8["tilde"]["exempt"] is False, r8["tilde"]))
-        checks.append((".gitignore 写 *.md 后 README.md 仍仓内不豁免",
-                       r8["readme"]["in_repo"] is True and r8["readme"]["exempt"] is False, r8["readme"]))
-        checks.append(("仓内符号链接指向仓外仍保护",
-                       r8["link_out"]["in_repo"] is True and r8["link_out"]["exempt"] is False, r8["link_out"]))
-        checks.append(("仓外符号链接指向仓内仍保护",
-                       r8["link_in"]["in_repo"] is True and r8["link_in"]["exempt"] is False, r8["link_in"]))
-        checks.append(("静态可信临时根 cache/scratch 仍豁免",
-                       r8["cache"]["in_repo"] is False and r8["cache"]["exempt"] is True, r8["cache"]))
-        b4 = dict(base_r2b)
-        b4["HERMES_S2D_EXEMPT_EXTRA"] = os.path.join(fake_home, "memories") + os.pathsep + os.path.join(fake_home, "state")
-        r9 = _run_child_env(b4, "probe", tj)
-        checks.append(("EXEMPT_EXTRA=memories|state 仍不豁免",
-                       r9["mem"]["exempt"] is False and r9["state"]["exempt"] is False, r9))
-        r10 = _child_env_root_with_env(os.path.join(REPO, "packages"), f)
-        checks.append(("DG_REPO_ROOT=子目录 → 回落真根", r10["root"] == os.path.realpath(REPO), r10))
-        link_repo = os.path.join(tmp, "lnk-repo")
-        os.symlink(REPO, link_repo)
-        r10b = _child_env_root_with_env(os.path.join(link_repo, "packages"), f)
-        checks.append(("DG_REPO_ROOT=经符号链接的子目录 → 回落真根", r10b["root"] == os.path.realpath(REPO), r10b))
-        r10c = _child_env_root_with_env("/nonexistent-xyz-r2b", f)
-        checks.append(("DG_REPO_ROOT=不存在 → 回落真根", r10c["root"] == os.path.realpath(REPO), r10c))
-
-        # 3) 浅克隆 identity：rc=2 + SHALLOW → UNVERIFIED/PARTIAL
-        src = os.path.join(tmp, "src")
-        os.makedirs(src)
-        _git(src, "init", "-q")
-        open(os.path.join(src, "a.txt"), "w").write("a\n")
-        _git(src, "add", "a.txt")
-        _git(src, "commit", "-q", "-m", "c1")
-        shallow = os.path.join(tmp, "shallow")
-        subprocess.run(["git", "clone", "-q", "--depth", "1", "file://" + src, shallow],
-                       capture_output=True, text=True, timeout=60)
-        r3 = _child("evidence", shallow)
-        checks.append(("浅克隆 identity rc=2", r3["rc"] == 2, r3))
-        checks.append(("浅克隆 identity UNVERIFIED/PARTIAL（非假绿）",
-                       r3["ok"] is False and "UNVERIFIED" in r3["msg"], r3))
-        # 对照组：全量仓 + gmail 提交 → 必红（不是一概 UNVERIFIED）
-        full = os.path.join(tmp, "full")
-        os.makedirs(full)
-        _git(full, "init", "-q")
-        open(os.path.join(full, "b.txt"), "w").write("b\n")
-        _git(full, "add", "b.txt")
-        _git(full, "commit", "-q", "-m", "c1", env={"GIT_AUTHOR_EMAIL": "outsider@example.com",
-                                                   "GIT_COMMITTER_EMAIL": "outsider@example.com"})
-        r4 = _child("evidence", full)
-        checks.append(("对照：全量仓 gmail 提交必红", r4["ok"] is False and r4["rc"] == 1, r4))
-        # 迭代8-R2a 洗红：浅克隆里 HEAD 是 gmail 提交 → FAIL rc=1 且 msg 含违规身份（不得被 rc=2 掩盖）
-        bad_src = os.path.join(tmp, "bad_src")
-        os.makedirs(bad_src)
-        _git(bad_src, "init", "-q")
-        open(os.path.join(bad_src, "x.txt"), "w").write("x\n")
-        _git(bad_src, "add", "x.txt")
-        _git(bad_src, "commit", "-q", "-m", "gmail-head",
-             env={"GIT_AUTHOR_EMAIL": "outside@example.com", "GIT_COMMITTER_EMAIL": "outside@example.com"})
-        bad_sh = os.path.join(tmp, "bad_shallow")
-        subprocess.run(["git", "clone", "-q", "--depth", "2", "file://" + bad_src, bad_sh],
-                       capture_output=True, text=True, timeout=60)
-        r5 = _child("evidence", bad_sh)
-        checks.append(("浅克隆+HEAD gmail → rc=1 FAIL 且 msg 含 outside@example.com",
-                       r5["rc"] == 1 and r5["ok"] is False and "outside@example.com" in r5["msg"], r5))
-        # 迭代8-R2a 三态：非 git / 空仓 → rc=2 UNVERIFIED（不是 rc=1 冒充）
-        not_repo = os.path.join(tmp, "not-a-repo-dir")
-        os.makedirs(not_repo)
-        r6 = _child("evidence", not_repo)
-        checks.append(("evidence 非 git → rc=2 UNVERIFIED",
-                       r6["rc"] == 2 and "UNVERIFIED" in r6["msg"], r6))
-        empty = os.path.join(tmp, "empty")
-        os.makedirs(empty)
-        _git(empty, "init", "-q")
-        r7 = _child("evidence", empty)
-        checks.append(("evidence 空仓 → rc=2 UNVERIFIED", r7["rc"] == 2 and "UNVERIFIED" in r7["msg"], r7))
+        _checks_exemption_shapes(r8, checks)
+        _checks_exemption_env(tmp, f, fake_home, tj, base_r2b, checks)
+        # 3) 浅克隆 identity 三态 / 洗红 / 非 git / 空仓
+        _checks_identity(tmp, checks)
 
         failed = [c for c in checks if not c[1]]
         for name, ok, data in checks:
