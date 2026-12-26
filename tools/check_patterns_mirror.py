@@ -7,8 +7,11 @@
 
   · 严格序列比较（迭代7-Q：旧实现按 id 建 dict，重复 id 被后项覆盖、列表顺序漂移看不见；
     现在比条数、顺序、重复 id、以及每项全部字段的语义相等；YAML date 归一成 ISO 字符串）。
-  · 无 PyYAML 时**诚实 SKIP**：rc=77 + 一行「SKIP … 不能校验」，不当绿也不当红
-    （ci_checks.patterns_mirror 把 77 记成 status=skip，SUMMARY 里 skip 可见）。
+  · 迭代8-R4c：**缺 PyYAML 不再 SKIP**（GitHub runner 没有 PyYAML → 旧 rc=77 让 meta_r3 红、profile
+    front-door CI 红）。改为回落到**stdlib 最小 YAML 子集解析器**（parse_yaml_subset，覆盖本仓
+    patterns.yaml 用到的结构：块映射/缩进序列/序列项内嵌映射/双引号续行转义/单引号/行内注释/
+    bool·int·date 标量）；有 PyYAML 时仍优先用它，并**交叉验证**两套读法 _norm 后等价（分歧即红）。
+    子集解析器遇到不支持的结构抛 YamlSubsetError（fail-closed），不静默返回空。
   · 自带变异夹具（默认开，`--no-selftest` 可关）：拿一份临时副本改 patterns.json 任一键值
     ⇒ 同一比较函数必须报红（rc=1）；还原 ⇒ 必须转绿（rc=0）。这是为了让「检查会红」
     本身有夹具，不是只写在文档里。
@@ -17,7 +20,7 @@
 零依赖环境读 json 会少一条规则）。修复是把 json 从 yaml 逐条重生成（diff 仅新增 REDIR-001）。
 
 用法：python3 tools/check_patterns_mirror.py [--yaml P] [--json P] [--no-selftest]
-rc：0=一致且夹具绿 / 1=漂移或夹具红 / 77=缺 PyYAML 显式 SKIP
+rc：0=一致且夹具绿 / 1=漂移或夹具红 / 77=缺 PyYAML 显式 SKIP（迭代8-R4c 起不再走 77：缺 yaml 走子集解析器）
 """
 from __future__ import annotations
 
@@ -26,7 +29,9 @@ import copy
 import datetime
 import json
 import os
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -48,6 +53,237 @@ def _norm(x):
 
 def _pid(p):
     return p.get("id") if isinstance(p, dict) else None
+
+
+class YamlSubsetError(ValueError):
+    """stdlib 子集解析器遇到不支持的结构（fail-closed，绝不静默返回空）。"""
+
+
+_YQ_ESC = {"\\": "\\", '"': '"', "'": "'", "/": "/", "n": "\n", "t": "\t", "r": "\r",
+           "0": "\0", "a": "\x07", "b": "\b", "e": "\x1b", "f": "\x0c", "v": "\x0b", " ": " "}
+
+
+def _next_content(lines, i):
+    while i < len(lines):
+        s = lines[i].strip()
+        if s and not s.startswith("#"):
+            return i
+        i += 1
+    return i
+
+
+def _plain_scalar(raw):
+    s = raw
+    for k, ch in enumerate(s):
+        if ch == "#" and (k == 0 or s[k - 1] in " \t"):
+            s = s[:k]
+            break
+    s = s.strip()
+    if s in ("true", "True", "TRUE"):
+        return True
+    if s in ("false", "False", "FALSE"):
+        return False
+    if s in ("null", "Null", "NULL", "~"):
+        return None
+    if re.fullmatch(r"[-+]?\d+", s):
+        return int(s)
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
+        return datetime.date.fromisoformat(s)
+    return s
+
+
+def _read_quoted(q, rest, lines, idx):
+    """读单/双引号标量（可跨行：双引号 `\\` 续行；未闭合自动折下一行）。返回 (值, 最后行号)。"""
+    out = []
+    s = rest
+    while True:
+        k = 0
+        if q == '"':
+            while k < len(s):
+                c = s[k]
+                if c == '"':
+                    return "".join(out), idx
+                if c == "\\":
+                    n = s[k + 1] if k + 1 < len(s) else ""
+                    if n == "":
+                        idx += 1
+                        if idx >= len(lines):
+                            raise YamlSubsetError("双引号续行到文件末尾")
+                        s = lines[idx].lstrip()
+                        k = 0
+                        continue
+                    if n in _YQ_ESC:
+                        out.append(_YQ_ESC[n])
+                        k += 2
+                        continue
+                    if n in ("x", "u", "U"):
+                        w = {"x": 2, "u": 4, "U": 8}[n]
+                        out.append(chr(int(s[k + 2:k + 2 + w], 16)))
+                        k += 2 + w
+                        continue
+                    raise YamlSubsetError(f"不支持的转义: \\{n}")
+                out.append(c)
+                k += 1
+        else:
+            while k < len(s):
+                c = s[k]
+                if c == "'":
+                    if k + 1 < len(s) and s[k + 1] == "'":
+                        out.append("'")
+                        k += 2
+                        continue
+                    return "".join(out), idx
+                out.append(c)
+                k += 1
+        # 行尾未闭合 → 按 YAML 折叠规则续行：紧接下一行折成 1 个空格；中间夹 m 个空行折成 m 个换行
+        breaks = 0
+        while True:
+            idx += 1
+            if idx >= len(lines):
+                raise YamlSubsetError("引号未闭合")
+            nxt = lines[idx].strip()
+            if nxt == "":
+                breaks += 1
+                continue
+            break
+        out.append("\n" * breaks if breaks else " ")
+        s = nxt
+
+
+def _read_scalar(rest, lines, idx):
+    s = rest.lstrip()
+    if s.startswith('"'):
+        return _read_quoted('"', s[1:], lines, idx)
+    if s.startswith("'"):
+        return _read_quoted("'", s[1:], lines, idx)
+    return _plain_scalar(s), idx
+
+
+def _split_kv(s):
+    m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\s*:(.*)$", s)
+    if not m:
+        raise YamlSubsetError(f"不是 key: value 行: {s[:40]!r}")
+    return m.group(1), m.group(2).strip()
+
+
+def _parse_map(lines, i, indent, first=None):
+    out = {}
+    pending = first
+    while True:
+        if pending is None:
+            i = _next_content(lines, i)
+            if i >= len(lines):
+                break
+            line = lines[i]
+            if len(line) - len(line.lstrip(" ")) != indent:
+                break
+            st = line.strip()
+            if st == "-" or st.startswith("- "):
+                break
+            pending = st
+        key, rest = _split_kv(pending)
+        pending = None
+        if rest == "" or rest.startswith("#"):
+            j = _next_content(lines, i + 1)
+            if j < len(lines):
+                lj = lines[j]
+                ij = len(lj) - len(lj.lstrip(" "))
+                sj = lj.strip()
+                if (sj == "-" or sj.startswith("- ")) and ij >= indent:
+                    i, v = _parse_seq(lines, j, ij)
+                    out[key] = v
+                    continue
+                if ij > indent:
+                    i, v = _parse_block(lines, j, ij)
+                    out[key] = v
+                    continue
+            out[key] = None
+            i += 1
+            continue
+        val, last = _read_scalar(rest, lines, i)
+        out[key] = val
+        i = last + 1
+    return i, out
+
+
+def _parse_seq(lines, i, indent):
+    out = []
+    while True:
+        i = _next_content(lines, i)
+        if i >= len(lines):
+            break
+        line = lines[i]
+        ind = len(line) - len(line.lstrip(" "))
+        if ind != indent:
+            break
+        st = line.strip()
+        if not (st == "-" or st.startswith("- ")):
+            break
+        rest = st[1:].strip()
+        if rest == "":
+            j = _next_content(lines, i + 1)
+            if j < len(lines) and len(lines[j]) - len(lines[j].lstrip(" ")) > indent:
+                i, v = _parse_block(lines, j, indent + 1)
+                out.append(v)
+                continue
+            out.append(None)
+            i += 1
+            continue
+        if re.match(r"^[A-Za-z_][A-Za-z0-9_]*\s*:", rest):
+            i, v = _parse_map(lines, i, indent + 2, first=rest)
+            out.append(v)
+            continue
+        v, last = _read_scalar(rest, lines, i)
+        out.append(v)
+        i = last + 1
+    return i, out
+
+
+def _parse_block(lines, i, indent):
+    i = _next_content(lines, i)
+    if i >= len(lines):
+        return i, None
+    line = lines[i]
+    ind = len(line) - len(line.lstrip(" "))
+    if ind < indent:
+        return i, None
+    st = line.strip()
+    if st == "-" or st.startswith("- "):
+        return _parse_seq(lines, i, ind)
+    return _parse_map(lines, i, ind)
+
+
+def parse_yaml_subset(text):
+    """stdlib 最小 YAML 子集解析器（只为本仓 patterns.yaml 结构服务，fail-closed）。
+
+    支持：块映射 `key: value`、块序列（含与 key 同 indent 的 `-` 项）、序列项内嵌映射、
+    双引号（`\\` 行尾续行 + YAML 转义 `\\n \\" \\\\ \\ ` 等）、单引号（`''` 转义）、
+    行内 `#` 注释、整行注释、plain 标量（bool / int / ISO date / 字符串）。
+    不支持：锚点/别名、flow 集合作值、块标量 `|`/`>`、多文档、制表符缩进 → 抛 YamlSubsetError。
+    以 `{`/`[` 开头的文本按 JSON 解（JSON 是 YAML 1.2 子集；selftest 夹具以 JSON 写回）。
+    """
+    if text.lstrip()[:1] in ("{", "["):
+        return json.loads(text)
+    lines = text.splitlines()
+    i, v = _parse_block(lines, 0, 0)
+    j = _next_content(lines, i)
+    if j < len(lines):
+        raise YamlSubsetError(f"解析提前结束，第 {j + 1} 行未消费: {lines[j][:60]!r}")
+    return v
+
+
+def _dump_yaml_subset(obj) -> str:
+    """selftest 夹具写回：JSON 文本即合法 YAML（1.2 子集），两套解析器都能读。"""
+    def _conv(x):
+        if isinstance(x, dict):
+            return {k: _conv(v) for k, v in x.items()}
+        if isinstance(x, list):
+            return [_conv(v) for v in x]
+        if isinstance(x, (datetime.date, datetime.datetime)):
+            return x.isoformat()
+        return x
+
+    return json.dumps(_conv(obj), ensure_ascii=False, indent=1) + "\n"
 
 
 def compare_struct(yaml_obj, json_obj) -> list[str]:
@@ -122,18 +358,31 @@ def main(argv=None) -> int:
     ap.add_argument("--no-selftest", action="store_true")
     args = ap.parse_args(argv)
 
+    # 迭代8-R4c：缺 PyYAML 不再 SKIP（GitHub runner 没有 PyYAML → 原 rc=77 让 meta_r3 红，profile front-door CI 红）——
+    # 回落到 stdlib 子集解析器（parse_yaml_subset）；有 PyYAML 时仍优先 PyYAML，并交叉验证两者等价。
     try:
-        import yaml
-    except Exception as exc:  # noqa: BLE001
-        print(f"SKIP patterns-mirror 不能校验：缺可选依赖 PyYAML（{exc}）", flush=True)
-        return RC_SKIP
+        import yaml as _yaml_mod
+    except Exception:  # noqa: BLE001  # reason: 可选依赖缺失 → 走 stdlib 子集解析器（不再 SKIP/不静默跳过）
+        _yaml_mod = None
+
+    def _load_yaml_text(text: str):
+        if _yaml_mod is not None:
+            return _yaml_mod.safe_load(text)
+        return parse_yaml_subset(text)
 
     def load_pair(yp: str, jp: str):
         with open(yp, encoding="utf-8") as fh:
-            y = yaml.safe_load(fh)
+            y = _load_yaml_text(fh.read())
         with open(jp, encoding="utf-8") as fh:
             j = json.load(fh)
         return y, j
+
+    if _yaml_mod is not None:
+        with open(args.yaml, encoding="utf-8") as fh:
+            _txt = fh.read()
+        if _norm(parse_yaml_subset(_txt)) != _norm(_yaml_mod.safe_load(_txt)):
+            print("FAIL patterns-mirror stdlib 子集解析器与 PyYAML 结果不等价（两套读法分歧）")
+            return 1
 
     y, j = load_pair(args.yaml, args.json)
     diffs = compare_struct(y, j)
@@ -213,7 +462,7 @@ def main(argv=None) -> int:
                 if yw is None:
                     fh.write("")
                 else:
-                    yaml.safe_dump(yw, fh, allow_unicode=True, sort_keys=False)
+                    fh.write(_dump_yaml_subset(yw))
             with open(empty_j, "w", encoding="utf-8") as fh:
                 json.dump(jw, fh, ensure_ascii=False, indent=1)
             return main(["--yaml", empty_y, "--json", empty_j, "--no-selftest"])
@@ -233,6 +482,44 @@ def main(argv=None) -> int:
         if _rc_for(y0, j0) != 0:
             print("FAIL patterns-mirror selftest 正常基线（有效 patterns）未返 0")
             return 1
+        # 迭代8-R4c：no-PyYAML 子进程夹具 —— PYTHONPATH 注入「import 就抛 ImportError」的 fake yaml，
+        # 子进程跑本脚本：一致→rc0（33 条全解析）；空集合/重复id/顺序/条数/空 yaml→rc1。
+        fake_dir = os.path.join(tmpd, "fake_no_yaml")
+        os.makedirs(fake_dir)
+        with open(os.path.join(fake_dir, "yaml.py"), "w", encoding="utf-8") as fh:
+            fh.write('raise ImportError("fake: no PyYAML in this env")\n')
+        noenv = dict(os.environ)
+        noenv["PYTHONPATH"] = fake_dir + os.pathsep + noenv.get("PYTHONPATH", "")
+        sub_y = os.path.join(tmpd, "sub_y.yaml")
+        sub_j = os.path.join(tmpd, "sub_j.json")
+
+        def _sub(yw, jw):
+            with open(sub_y, "w", encoding="utf-8") as fh:
+                fh.write(_dump_yaml_subset(yw) if yw is not None else "")
+            with open(sub_j, "w", encoding="utf-8") as fh:
+                json.dump(jw, fh, ensure_ascii=False)
+            r = subprocess.run([sys.executable, os.path.abspath(__file__),
+                                "--yaml", sub_y, "--json", sub_j, "--no-selftest"],
+                               capture_output=True, text=True, env=noenv, timeout=120)
+            return r.returncode
+
+        if _sub(y0, j0) != 0:
+            print("FAIL patterns-mirror selftest no-PyYAML 基线未返 0（子集解析器或退化）")
+            return 1
+        dup2 = copy.deepcopy(j0)
+        dup2["patterns"][1] = copy.deepcopy(dup2["patterns"][0])
+        swap2 = copy.deepcopy(j0)
+        swap2["patterns"][0], swap2["patterns"][1] = swap2["patterns"][1], swap2["patterns"][0]
+        drop2 = copy.deepcopy(j0)
+        drop2["patterns"] = drop2["patterns"][:-1]
+        noy_cases = [("no-PyYAML 空集合", zero, zero), ("no-PyYAML 重复id", y0, dup2),
+                     ("no-PyYAML 顺序调换", y0, swap2), ("no-PyYAML 少一条", y0, drop2),
+                     ("no-PyYAML 空 yaml", None, zero)]
+        for label, yw, jw in noy_cases:
+            if _sub(yw, jw) != 1:
+                print(f"FAIL patterns-mirror selftest no-PyYAML 变异未红：{label}")
+                return 1
+        print("OK patterns-mirror selftest no-PyYAML：子集解析器 33 条一致→rc0；空集合/重复id/顺序/条数→rc1")
         print(f"OK patterns-mirror selftest 变异→红（{red[0]}），重复id/顺序/条数→红，"
               f"空集合/单边空/缺字段→红，还原→绿（基线 {len(j0.get('patterns', []))} 条）")
     finally:
