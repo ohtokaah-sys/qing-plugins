@@ -43,14 +43,18 @@ def _discover_guards(root):
             p = os.path.join(dp, f)
             try:
                 tree = _ast.parse(open(p, encoding="utf-8").read())
-            except (OSError, SyntaxError):
+            except (OSError, SyntaxError, UnicodeDecodeError):
                 continue
+            # 迭代9-R2a：全树扫描（不再只看 tree.body —— 函数内声明也算）+ AnnAssign + 元组/字典形式
             names = set()
-            for node in tree.body:
+            for node in _ast.walk(tree):
                 if isinstance(node, _ast.Assign):
                     for t in node.targets:
-                        if isinstance(t, _ast.Name):
-                            names.add(t.id)
+                        for nm in _ast.walk(t):
+                            if isinstance(nm, _ast.Name):
+                                names.add(nm.id)
+                elif isinstance(node, _ast.AnnAssign) and isinstance(node.target, _ast.Name):
+                    names.add(node.target.id)
             if {"INPUT_BOUNDARY", "PRECONDITIONS"} & names:
                 out.add(os.path.relpath(p, root).replace(os.sep, "/"))
     return out
@@ -143,6 +147,28 @@ def main():
     md = _discover_guards(mut)
     checks.append(("变异夹具: 未登记守卫被 discovery 抓到（差集≠∅）",
                    md == {"tools/unregistered_guard.py"}, sorted(md)))
+    # 迭代9-R2a：AnnAssign / dict() / 函数内 / 元组解包 四种写法 + 漏登记，都必须被 discovery 抓到
+    mut_forms = {
+        "tools/annassign_guard.py": 'INPUT_BOUNDARY: dict = {"trusted": []}\nPRECONDITIONS: tuple = ()\n',
+        "tools/dictform_guard.py": 'PRECONDITIONS = dict()\n',
+        "tools/nested_guard.py": 'def _mk():\n    INPUT_BOUNDARY = {"trusted": []}\n    return INPUT_BOUNDARY\n',
+        "tools/tupleform_guard.py": 'INPUT_BOUNDARY, PRECONDITIONS = {}, ()\n',
+    }
+    for rel, src in mut_forms.items():
+        with open(os.path.join(mut, rel), "w", encoding="utf-8") as _f:
+            _f.write(src)
+    os.makedirs(os.path.join(mut, "tests"), exist_ok=True)
+    with open(os.path.join(mut, "tests", "test_guard_scanner.py"), "w", encoding="utf-8") as _f:
+        _f.write('INPUT_BOUNDARY = {"trusted": []}\nPRECONDITIONS = ()\n')
+    md2 = _discover_guards(mut)
+    missing_forms = sorted(set(mut_forms) - md2)
+    checks.append(("变异夹具: AnnAssign/dict()/函数内/元组解包 四种声明形式全被 discovery 抓到",
+                   not missing_forms, missing_forms))
+    checks.append(("变异夹具: tests/ 下的扫描器自身不被误报为 guard",
+                   not any(x.startswith("tests/") for x in md2), sorted(md2)))
+    # 漏登记：新 discovery 结果 − registry 必非空（登记表没跟上 → 完备性断言抓到）
+    checks.append(("变异夹具: 新形式守卫未登记 → registry 差集≠∅（漏登记必红）",
+                   bool(md2 - reg), sorted(md2 - reg)[:6]))
 
     # ---- 2) 统一入口：R1/R2 夹具 + 相关 selftest 全绿 ----
     r1_rc, r1_out = _run("packages/destructive-gate/tests/test_input_trust_boundary.py")
@@ -158,7 +184,9 @@ def main():
     # ---- 3) 轻量变异：守卫"只认原样本"时类测试必须失败 ----
     pgc = mods["pr_gate_checks"][0]
     ref_cases = [("refs/pull/21/merge", True), ("refs/pull/99/merge", True),
-                 ("refs/remotes/origin/pull/7/head", True), ("refs/heads/feature/pull/real", False),
+                 ("refs/pull/21/head", True),
+                 ("refs/remotes/origin/pull/7/head", False), ("refs/remotes/origin/pull/21/merge", False),
+                 ("refs/remotes/pull/main", False), ("refs/heads/feature/pull/real", False),
                  ("refs/heads/pull/evil", False), ("refs/tags/release/pull/1", False)]
 
     def _class_ok(fn):
@@ -169,6 +197,24 @@ def main():
                    not _class_ok(lambda r: r == "refs/pull/21/merge"), None))
     checks.append(("refs 类夹具：子串 '/pull/' 变异→红",
                    not _class_ok(lambda r: "/pull/" in r), None))
+
+    # ---- 3b) 迭代9-R2a：verdict 单出口（max_severity 空输入 → UNVERIFIED；严格序；无手写 rc 字面）----
+    vmod = _load("r3_verdict_single", os.path.join(REPO, "tools", "verdict.py"))
+    checks.append(("verdict max_severity() 空输入 → UNVERIFIED（不是 PASS）",
+                   vmod.max_severity() == vmod.UNVERIFIED, vmod.max_severity()))
+    checks.append(("verdict 三态序 FAIL>UNVERIFIED>PASS + 未知码→UNVERIFIED",
+                   vmod.max_severity(vmod.PASS, vmod.UNVERIFIED, vmod.FAIL) == vmod.FAIL
+                   and vmod.max_severity(vmod.PASS, vmod.UNVERIFIED) == vmod.UNVERIFIED
+                   and vmod.max_severity(99) == vmod.UNVERIFIED, None))
+    leftover = {}
+    for _nm in ("evidence", "pr_gate_checks"):
+        _src = mods[_nm][1]
+        bad = [ln.strip() for ln in _src.splitlines()
+               if "UNVERIFIED" in ln and ("return 0," in ln or "return 1," in ln or "return 2," in ln)]
+        if bad:
+            leftover[_nm] = bad[:3]
+    checks.append(("verdict 单出口: evidence/pr_gate_checks 无手写 return 0/1/2+UNVERIFIED 字面",
+                   not leftover, leftover))
 
     m = mods["metrics"][0]
     sch = m.load_expect_schema()

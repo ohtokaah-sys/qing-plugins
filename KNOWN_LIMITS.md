@@ -404,3 +404,21 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
   base 不可锚 / base 上 baseline 与 ENTRY_CAP 都读不到 → `UNVERIFIED(rc=2)`，不给绿。CI checkout 改 `fetch-depth: 0`。
 - 复跑：`python3 tools/check_declaration_consistency.py; echo "RC=$?"`（在带远端 main 引用的克隆上）；无 base 的临时仓
   `python3 tools/check_declaration_consistency.py; echo "RC=$?"` ⇒ `UNVERIFIED(no-base-anchor)`、`RC=2`。
+
+## 2026-12-26 迭代9-R2a · 覆盖全集 / 单 rc 出口 / refs 真分支
+
+- **registry 覆盖全集**：`tests/meta/test_r3_invariants.py::_discover_guards` 改为全树 `ast.walk`（含函数内声明）+ `AnnAssign`
+  + 元组/字典形式（`INPUT_BOUNDARY, PRECONDITIONS = {}, ()` / `dict()`）；tests/ 排除（扫描器自身不误报）；变异夹具覆盖
+  四种新写法与「漏登记 → registry 差集≠∅」。
+- **名称卫生（`tools/check_name_hygiene.py`）**：tracked-but-missing / 不可读 → 列 `MISSING` 并 rc=2（不再静默 skip）；
+  UTF-16 BOM / 非 UTF-8 → 按 BOM→utf-16 / utf-8(replace) 照扫（不再 `continue`）；覆盖率下限 `MIN_COVERAGE=0.95`
+  （scanned/tracked 不足 → rc=2）；别名表修 typo：第 5 条姓名别名旧码点 U+65DB（永不命中）→ U+65F8；实测修后当前树 0 命中、
+  历史 commit message 2 处（历史不改写，仅披露）。`--selftest` 6 条夹具。
+- **verdict 单出口**：`max_severity()` 空输入 → `UNVERIFIED`（原来是 PASS）；`evidence.py` 的身份/证据路径不再手写
+  return 0、1、2，改为 verdict 常量（pr_gate_checks 原已用）；**适用范围仅身份/证据路径**，其它
+  tools 目录下的脚本未接入（不宣称全仓唯一出口）。
+- **refs 合成判定收窄**：schema 只保留 `^refs/pull/\d+/(head|merge)$`（删 `^refs/remotes/[^/]+/pull/\d+/(head|merge)$`）——
+  远端跟踪命名空间（origin 的 pull/21/head 等）一律照扫；**detached HEAD 也纳入扫描**（`evidence.py` 与
+  `pr_gate_checks.py` 的 `_detached_head_sha`；浅克隆 detached 挂 gmail → FAIL）。
+- 复跑：`python3 tools/check_name_hygiene.py --selftest`；`python3 tools/verdict.py`（无 CLI，selftest 见
+  `tests/meta/test_r3_invariants.py` 的 verdict 夹具）；`python3 tools/pr_gate_checks.py --selftest`。

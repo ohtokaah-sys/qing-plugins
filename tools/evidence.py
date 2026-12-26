@@ -324,8 +324,35 @@ def _git_worktree_ok(root) -> bool:
     return p.returncode == 0 and p.stdout.strip() == "true"
 
 
+def _load_verdict():
+    """迭代9-R2a：状态契约单一出口（tools/verdict.py）；按文件路径加载，不依赖 sys.path。"""
+    import importlib.util as _iu
+    _n = "_qing_verdict_evidence"
+    if _n in sys.modules:
+        return sys.modules[_n]
+    _sp = _iu.spec_from_file_location(_n, os.path.join(os.path.dirname(os.path.abspath(__file__)), "verdict.py"))
+    if _sp is None or _sp.loader is None:
+        raise ImportError("verdict.py 缺失：状态契约单一出口找不到")
+    _m = _iu.module_from_spec(_sp)
+    sys.modules[_n] = _m
+    _sp.loader.exec_module(_m)
+    return _m
+
+
+_V = _load_verdict()
+
+
 def _is_synthetic_pr_ref(ref: str) -> bool:
     return bool(_SYNTHETIC_PR_REF.match(ref or ""))
+
+
+def _detached_head_sha(root) -> str:
+    """迭代9-R2a：detached HEAD 不在 for-each-ref 里 —— 单独取 HEAD sha 加入扫描（符号引用时返回 ""）。"""
+    sym, _ = run(["git", "symbolic-ref", "-q", "HEAD"], root)
+    if sym.returncode == 0:
+        return ""
+    hd, _ = run(["git", "rev-parse", "--verify", "HEAD"], root)
+    return hd.stdout.strip() if hd.returncode == 0 else ""
 
 
 def git_identity_log(root):
@@ -351,30 +378,33 @@ def git_identity_log(root):
     """
     wt, _ = run(["git", "rev-parse", "--is-inside-work-tree"], root)
     if wt.returncode != 0 or wt.stdout.strip() != "true":
-        return 2, "UNVERIFIED(no-git-worktree)"
+        return _V.UNVERIFIED, "UNVERIFIED(no-git-worktree)"
     shallow = is_shallow(root)
     rp, _ = run(["git", "for-each-ref", "--format=%(refname)",
                  "refs/heads", "refs/tags", "refs/remotes"], root)
     if rp.returncode != 0:
-        return 2, "UNVERIFIED(refs-unreadable)"
+        return _V.UNVERIFIED, "UNVERIFIED(refs-unreadable)"
     refout = rp.stdout
     keep = [x.strip() for x in (refout or "").splitlines()
             if x.strip() and not _is_synthetic_pr_ref(x.strip())]
+    dsha = _detached_head_sha(root)          # 迭代9-R2a：detached HEAD 也扫（浅克隆 detached 挂 gmail → FAIL）
+    if dsha and dsha not in keep:
+        keep.append(dsha)
     if not keep:
-        return 2, "UNVERIFIED(empty-repo)"
+        return _V.UNVERIFIED, "UNVERIFIED(empty-repo)"
     p, _ = run(["git", "log", "--format=%H|%an <%ae>|%cn <%ce>"] + keep, root)
     if p.returncode != 0:
-        return 2, "UNVERIFIED(git-log-failed)"
+        return _V.UNVERIFIED, "UNVERIFIED(git-log-failed)"
     rows = [ln for ln in (p.stdout or "").splitlines() if ln.strip()]
     if not rows:
-        return 2, "UNVERIFIED(empty-repo)"
+        return _V.UNVERIFIED, "UNVERIFIED(empty-repo)"
     # 迭代8-R2a 洗红：先扫可见范围 —— 看见红就是红（浅克隆里的违规仍 rc=1），
     # 只有扫完 0 违规且历史不全，才叠 UNVERIFIED/PARTIAL（rc=2）。
-    if not evaluate_identity(0, p.stdout)[0]:
-        return 1, p.stdout
+    if not evaluate_identity(_V.FAIL, p.stdout)[0]:
+        return _V.FAIL, p.stdout
     if shallow:
-        return 2, "SHALLOW\n" + p.stdout
-    return 0, p.stdout
+        return _V.UNVERIFIED, "SHALLOW\n" + p.stdout
+    return _V.PASS, p.stdout
 
 
 def evaluate_identity(rc, out):

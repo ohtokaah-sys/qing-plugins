@@ -43,9 +43,10 @@ def main():
     # 1) refs_guard schema：单一来源正则
     spec = json.loads(open(os.path.join(REPO, "tools", "schemas", "refs_guard.json"), encoding="utf-8").read())
     checks.append(("refs_guard schema 有 regex", bool(spec.get("synthetic_pr_ref_regex")), spec))
-    # 迭代8-R2a：合成 PR ref 只认精确形状；真实 refs/remotes/*/pull/* 必须照扫（不再被正则吞掉）
+    # 迭代9-R2a：合成 PR ref 只排除 GitHub 自有命名空间 refs/pull/<N>/(head|merge)；
+    # refs/remotes/<remote>/pull/<N>/(head|merge) 是真实远端跟踪分支命名空间 → 一律照扫（不得遮罩）
     cases = [("refs/pull/21/merge", True), ("refs/pull/21/head", True),
-             ("refs/remotes/origin/pull/21/merge", True), ("refs/remotes/origin/pull/21/head", True),
+             ("refs/remotes/origin/pull/21/merge", False), ("refs/remotes/origin/pull/21/head", False),
              ("refs/remotes/pull/21/merge", False), ("refs/remotes/origin/pull/real", False),
              ("refs/remotes/pull/main", False), ("refs/heads/feature/pull/real", False),
              ("refs/heads/pull/evil", False), ("refs/tags/release/pull/1", False),
@@ -146,8 +147,14 @@ def main():
         _git(rsrc, "update-ref", "-d", "refs/remotes/origin/pull/real")
         _git(rsrc, "update-ref", "refs/remotes/origin/pull/21/merge", bad_sha)
         fails_s, rc_s = pgc.check_identity(rsrc)
-        checks.append(("合成 origin/pull/21/merge gmail → 不误红 PASS rc=0",
-                       rc_s == 0 and not fails_s, fails_s[:2]))
+        checks.append(("远端 origin/pull/21/merge gmail → 照扫 FAIL rc=1（迭代9-R2a：不再遮罩）",
+                       rc_s == 1 and any("outside@example.com" in f for f in fails_s), fails_s[:2]))
+        _git(rsrc, "update-ref", "-d", "refs/remotes/origin/pull/21/merge")
+        _git(rsrc, "update-ref", "refs/pull/21/merge", bad_sha)
+        fails_s2, rc_s2 = pgc.check_identity(rsrc)
+        checks.append(("合成 refs/pull/21/merge gmail → 不误红 PASS rc=0",
+                       rc_s2 == 0 and not fails_s2, fails_s2[:2]))
+        _git(rsrc, "update-ref", "-d", "refs/pull/21/merge")
         # 3d-4 evidence：白名单静态（GIT_CONFIG_GLOBAL 指向 outside@example.com 也不被收进白名单）
         gcfg = os.path.join(tmp, "gitconfig_outside")
         open(gcfg, "w").write("[user]\n\temail = outside@example.com\n\tname = Outsider\n")

@@ -246,17 +246,21 @@ def check_identity(root: Path):
         return ["UNVERIFIED(no-git-worktree)：root 不是 git 工作树（或空目录），身份守卫无法判定"], _V.UNVERIFIED
     # 迭代8-R2a：浅克隆不再先短路 rc=2 —— 先扫可见范围（看见红就是红），扫完无违规才叠 UNVERIFIED。
     shallow = _is_shallow(root)
-    # 不用 --all（连 detached HEAD 一起算，CI 里 HEAD 是 PR 临时 merge），也不用 --exclude glob
-    # （git ref glob 的 * 不跨 /，refs/pull/* 匹配不到 refs/pull/21/merge）：for-each-ref 取
-    # heads/tags/remotes 后**只精确排除**合成 PR 命名空间（refs/pull/* 与
-    # refs/remotes/[remote/]pull/*，见 _SYNTHETIC_PR_REF），真实分支/tag（含 feature/pull/real）
-    # 一律扫，再逐个 ref 喂给 git log。
+    # 迭代9-R2a：合成 PR 排除只认 refs/pull/<N>/(head|merge)（GitHub 自有命名空间）；
+    # refs/remotes/<remote>/pull/<N>/(head|merge) 是真实远端跟踪分支（origin/pull/21/head 等）→ 照扫不排除。
+    # detached HEAD 不在 for-each-ref 里 —— 单独取 HEAD sha 也加入扫描。
     rp = subprocess.run(["git", "-C", str(root), "for-each-ref", "--format=%(refname)",
                          "refs/heads", "refs/tags", "refs/remotes"], capture_output=True, text=True)
     if rp.returncode != 0:
         return [f"UNVERIFIED(refs-unreadable)：for-each-ref 失败 rc={rp.returncode}"], _V.UNVERIFIED
     refs = [x.strip() for x in rp.stdout.splitlines()
             if x.strip() and not _is_synthetic_pr_ref(x.strip())]
+    sym = subprocess.run(["git", "-C", str(root), "symbolic-ref", "-q", "HEAD"], capture_output=True, text=True)
+    if sym.returncode != 0:
+        hd = subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", "HEAD"], capture_output=True, text=True)
+        dsha = hd.stdout.strip() if hd.returncode == 0 else ""
+        if dsha and dsha not in refs:
+            refs.append(dsha)
     if not refs:
         return ["UNVERIFIED(empty-repo)：0 条 refs（无 heads/tags/remotes），身份守卫无法判定"], _V.UNVERIFIED
     r = subprocess.run(["git", "-C", str(root), "log",
@@ -365,16 +369,19 @@ def selftest():
     psha = _git(gd, "rev-parse", "HEAD").stdout.strip()
     _git(gd, "checkout", "-q", "main")
     _git(gd, "update-ref", "refs/pull/21/merge", psha)
-    _git(gd, "update-ref", "refs/remotes/origin/pull/21/merge", psha)
-    # 迭代8-R2a：refs/remotes/pull/21/merge 不再是合成 ref（remote 名不能是 pull），必须照扫 → 归到下面 negative 夹具
     _git(gd, "branch", "-q", "-D", "pull-tmp")
     f, rc = check_identity(gd)
     print("SELFTEST identity pull-ref-excluded rc=%d %s" % (rc, f)); ok &= rc == 0
-    # CI 形态：actions/checkout 把 PR 临时 merge 检成 detached HEAD ⇒ 也必须不判红
+    # 迭代9-R2a：refs/remotes/<remote>/pull/<N>/(head|merge) 是真实远端跟踪分支 → 照扫，挂 gmail 必 FAIL
+    _git(gd, "update-ref", "refs/remotes/origin/pull/21/merge", psha)
+    f, rc = check_identity(gd)
+    print("SELFTEST identity remote-pull-merge-bad rc=%d %s" % (rc, f)); ok &= rc == 1
+    _git(gd, "update-ref", "-d", "refs/remotes/origin/pull/21/merge")
+    # 迭代9-R2a：CI 把 PR 临时 merge 检成 detached HEAD —— 也纳入扫描 → 挂 gmail 必 FAIL
     _git(gd, "checkout", "-q", "--detach", psha)
     f, rc = check_identity(gd)
     _git(gd, "checkout", "-q", "main")
-    print("SELFTEST identity detached-head-excluded rc=%d %s" % (rc, f)); ok &= rc == 0
+    print("SELFTEST identity detached-head-bad rc=%d %s" % (rc, f)); ok &= rc == 1
     bd = d / "ident_bad"; bd.mkdir()
     _git(bd, "init", "-q", "-b", "main")
     (bd / "a.txt").write_text("x\n", encoding="utf-8")
@@ -439,9 +446,12 @@ def selftest():
     psha2 = _git(gd2, "rev-parse", "HEAD").stdout.strip()
     _git(gd2, "checkout", "-q", "main"); _git(gd2, "branch", "-q", "-D", "tmp")
     _git(gd2, "update-ref", "refs/pull/21/merge", psha2)
-    _git(gd2, "update-ref", "refs/remotes/origin/pull/21/merge", psha2)
     f, rc = check_identity(gd2)
     print("SELFTEST identity synth-pr-still-green rc=%d %s" % (rc, f)); ok &= rc == 0
+    # 迭代9-R2a：远端命名空间里的 pull 形状不再算合成 → 挂 gmail 必 FAIL
+    _git(gd2, "update-ref", "refs/remotes/origin/pull/21/head", psha2)
+    f, rc = check_identity(gd2)
+    print("SELFTEST identity remote-pull-head-bad rc=%d %s" % (rc, f)); ok &= rc == 1
 
     # 迭代7-Q：--depth 1 浅克隆不得假绿（rc=2 + UNVERIFIED/PARTIAL）
     sh_src = d / "sh_src"; sh_src.mkdir()
