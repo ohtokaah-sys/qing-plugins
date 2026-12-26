@@ -407,6 +407,27 @@ def git_identity_log(root):
     return _V.PASS, p.stdout
 
 
+def identity_allowed(ident: str, sha: str = "") -> bool:
+    """身份单一谓词（迭代9-R3a）：evidence.evaluate_identity 与 pr_gate_checks.check_identity 共用**同一个**判定。
+
+    允许：① sha ∈ ALLOWED_IDENT_HASHES（历史例外，静态带理由）② ident ∈ ALLOWED_IDENTS（精确白名单）
+    ③ 邮箱是 GitHub noreply 形状（*@users.noreply.github.com 或 noreply@github.com）。
+    输入全是静态常量/待判字符串，**不读 git config user.email、不读仓 HEAD 作者**。
+    """
+    if sha and sha in ALLOWED_IDENT_HASHES:
+        return True
+    s = (ident or "").strip()
+    if not s:
+        return False
+    if s in ALLOWED_IDENTS:
+        return True
+    if "<" in s and ">" in s:
+        mail = s[s.rfind("<") + 1:s.rfind(">")].strip().lower()
+    else:
+        mail = s.lower()
+    return mail.endswith("@users.noreply.github.com") or mail == "noreply@github.com"
+
+
 def evaluate_identity(rc, out):
     s = (out or "").strip()
     if s.startswith("UNVERIFIED"):
@@ -428,14 +449,14 @@ def evaluate_identity(rc, out):
         if sha in ALLOWED_IDENT_HASHES:
             hits += 1
             continue
-        if len(idents) < 2 or any(x not in allowed for x in idents):
+        if len(idents) < 2 or not all(identity_allowed(x, sha) for x in idents):
             bad.append(r)
     if bad:
         tally = {}
         for r in bad:
             for part in r.split("|")[1:]:
                 part = part.strip()
-                if part not in allowed:
+                if not identity_allowed(part, r.split("|")[0].strip()):
                     tally[part] = tally.get(part, 0) + 1
         top = ", ".join(f"{k}×{v}" for k, v in sorted(tally.items(), key=lambda kv: -kv[1])[:3])
         return False, f"FAIL {len(bad)}/{len(rows)} 行身份不符；非白名单身份：{top}"

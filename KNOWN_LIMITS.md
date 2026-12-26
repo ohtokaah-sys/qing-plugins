@@ -422,3 +422,20 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
   `pr_gate_checks.py` 的 `_detached_head_sha`；浅克隆 detached 挂 gmail → FAIL）。
 - 复跑：`python3 tools/check_name_hygiene.py --selftest`；`python3 tools/verdict.py`（无 CLI，selftest 见
   `tests/meta/test_r3_invariants.py` 的 verdict 夹具）；`python3 tools/pr_gate_checks.py --selftest`。
+
+## 2026-12-26 迭代9-R3a · patterns 单一权威 + 身份单谓词
+
+- **patterns 单一权威**：`packages/destructive-gate/patterns.json` = canonical；`patterns.yaml` 是**生成物**
+  （文件头标 GENERATED；`python3 tools/check_patterns_mirror.py --generate` 从 JSON 重生成）。
+  判定：JSON 严格读（重复键/尾随垃圾/空文档/非法常量 → FAIL；结构校验：顶层映射、patterns 非空列表、每项有 id+regex、
+  无重复 id）+ `yaml 文本 == render(json)` 字节级比较 + 有 PyYAML 时附加严格 YAML 解析与语义对照。
+  **无 PyYAML 的结论不依赖 YAML 解析器**（旧设计：无 PyYAML 走 stdlib 子集解析各读各的 → 已删）。
+  夹具：14 条输入在「有 PyYAML 进程内」与「PYTHONPATH 注入假 yaml 子进程」**两侧同结论**（基线/重复键/尾随垃圾/
+  空文档/空集合/重复 id/顺序/条数/缺字段/未知结构/flow yaml/日期 yaml）。
+- **身份单谓词**：`tools/evidence.py::identity_allowed(ident, sha="")` 是唯一判定（静态 `ALLOWED_IDENTS` +
+  GitHub noreply 形状（`*@users.noreply.github.com` / `noreply@github.com`）+ `ALLOWED_IDENT_HASHES` 历史例外，
+  不读 git config）；`pr_gate_checks._is_noreply` 改为委托它；两处扫描范围/三态语义仍各自保留；selftest 加
+  `identity-predicate-single` 6 条同输入同结论夹具。
+- 清理：`check_declaration_consistency._visible_history_caps`（R1 后无调用）已删。
+- 复跑：`python3 tools/check_patterns_mirror.py`（含双矩阵 selftest）；
+  `python3 tools/check_patterns_mirror.py --generate`（改 JSON 后必须重生成 yaml）。

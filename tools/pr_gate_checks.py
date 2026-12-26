@@ -37,6 +37,24 @@ def _load_verdict():
 _V = _load_verdict()
 
 
+def _load_evidence():
+    """迭代9-R3a：身份谓词单一化 —— 从 tools/evidence.py 加载（同一份 identity_allowed）。"""
+    import importlib.util as _iu
+    _n = "_qing_evidence"
+    if _n in sys.modules:
+        return sys.modules[_n]
+    _sp = _iu.spec_from_file_location(_n, Path(__file__).resolve().parent / "evidence.py")
+    if _sp is None or _sp.loader is None:
+        raise ImportError("evidence.py 缺失：身份谓词单一来源找不到")
+    _m = _iu.module_from_spec(_sp)
+    sys.modules[_n] = _m
+    _sp.loader.exec_module(_m)
+    return _m
+
+
+_EVID = _load_evidence()
+
+
 # 迭代7-R2：输入信任边界表 + 前置条件（R3 元测试断言这两者非空；改判定式前先看这里）。
 INPUT_BOUNDARY = {
     "trusted": ["tools/schemas/refs_guard.json", "IDENT_ALLOW_HASHES（静态白名单+理由）",
@@ -228,10 +246,9 @@ def _is_shallow(root: Path) -> bool:
     return rs.returncode == 0 and rs.stdout.strip() == "true"
 
 
-def _is_noreply(ident: str) -> bool:
-    m = re.search(r"<([^>]+)>", ident or "")
-    mail = (m.group(1) if m else ident or "").strip().lower()
-    return mail.endswith("@users.noreply.github.com") or mail == "noreply@github.com"
+def _is_noreply(ident: str, sha: str = "") -> bool:
+    """迭代9-R3a：身份谓词单一化 —— 委托 evidence.identity_allowed（不再有第二套判定/白名单）。"""
+    return _EVID.identity_allowed(ident, sha)
 
 
 def check_identity(root: Path):
@@ -280,7 +297,7 @@ def check_identity(root: Path):
         sha, author, committer = parts
         if sha in IDENT_ALLOW_HASHES:
             continue
-        if not _is_noreply(author) or not _is_noreply(committer):
+        if not _is_noreply(author, sha) or not _is_noreply(committer, sha):
             fails.append(f"{sha[:10]} author={author} committer={committer} 非 noreply")
     if fails:
         return fails, _V.FAIL
@@ -513,6 +530,19 @@ def selftest():
     f, rc = check_identity(er)
     print("SELFTEST identity empty-repo-unverified rc=%d %s" % (rc, f))
     ok &= (rc == 2 and "UNVERIFIED" in " ".join(f))
+
+    # 迭代9-R3a：身份谓词单一 —— evidence.identity_allowed 与 pr_gate 的 _is_noreply 同输入同结论
+    _id_allow = "aab117d0fb7d95982bd08d1fb031d97f5bda4d84"
+    _id_cases = [("ohtokaah-sys <ohtok@users.noreply.github.com>", "", True),
+                 ("GitHub <noreply@github.com>", "", True),
+                 ("bot <12345+bot@users.noreply.github.com>", "", True),
+                 ("outsider <outside@example.com>", "", False),
+                 ("outsider <outside@example.com>", _id_allow, True),
+                 ("", "", False)]
+    same = all(_EVID.identity_allowed(i, s) == _is_noreply(i, s) == want
+               for i, s, want in _id_cases)
+    print("SELFTEST identity-predicate-single %s" % (same,))
+    ok &= same
 
     # 状态契约聚合：FAIL > UNVERIFIED > PASS
     vm = (_V.max_severity(0, 2), _V.max_severity(0, 1, 2), _V.max_severity(0, 0))

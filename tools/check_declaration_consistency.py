@@ -184,23 +184,6 @@ def _cap_of(text):
     return int(m.group(1)) if m else None
 
 
-def _visible_history_caps():
-    """可见 git 历史里 declaration_grandfather.txt 每个版本的 ENTRY_CAP（去重）。"""
-    r = subprocess.run(["git", "log", "--format=%H", "--", "tools/declaration_grandfather.txt"],
-                       cwd=ROOT, capture_output=True, text=True)
-    if r.returncode != 0:
-        return []
-    caps = []
-    for rev in r.stdout.split()[:200]:
-        s = subprocess.run(["git", "show", f"{rev}:tools/declaration_grandfather.txt"],
-                           cwd=ROOT, capture_output=True, text=True)
-        if s.returncode == 0:
-            c = _cap_of(s.stdout)
-            if c is not None:
-                caps.append(c)
-    return caps
-
-
 def baseline_cap():
     """tools/entry_cap_baseline.json 记的下限；缺/坏 → None（不阻断老仓，偏严由历史兜）。"""
     try:
