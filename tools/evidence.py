@@ -307,6 +307,14 @@ ALLOWED_IDENT_HASHES = {
         "历史 merge commit（作者为个人邮箱，未重写历史；见 KNOWN_LIMITS「提交身份」）",
 }
 
+# 只精确排除 GitHub 合成 PR 临时命名空间（迭代7-Q）；真实 heads/tags（含 feature/pull/real、
+# pull/evil）一律照扫 —— 旧子串 `"/pull/" not in ref` 会把这些真实 ref 一起跳过（假绿）。
+_SYNTHETIC_PR_REF = re.compile(r"^(?:refs/pull/|refs/remotes/(?:[^/]+/)?pull/)")
+
+
+def _is_synthetic_pr_ref(ref: str) -> bool:
+    return bool(_SYNTHETIC_PR_REF.match(ref or ""))
+
 
 def git_identity_log(root):
     """身份检查口径（2026-12-26，迭代6-Q S5）：**覆盖 merge 提交（不再 --no-merges）**。
@@ -321,15 +329,22 @@ def git_identity_log(root):
     `refs/remotes/pull/N/merge`（本地可能被 fetch 成 `refs/pull/N/merge` 或
     `refs/remotes/origin/pull/N/merge`，或 detached HEAD）。git ref glob 的 `*` **不跨 `/`**
     （实测 `refs/pull/*` 匹配不到 `refs/pull/21/merge`），所以不用 `--exclude` glob，直接
-    `for-each-ref` 枚举 heads/tags/remotes 并排除任何 ref 名含 `/pull/` 的，再逐个 ref 喂给
-    git log。那笔 commit 的作者是 PR 账号的个人邮箱（非 noreply）、不在真实历史，
+    `for-each-ref` 枚举 heads/tags/remotes 并**只精确排除**合成 PR 命名空间
+    （`refs/pull/*` 与 `refs/remotes/[remote/]pull/*`），再逐个 ref 喂给 git log。
+    真实分支/tag 即使含 `/pull/`（`feature/pull/real`、`pull/evil`）也必须照扫（迭代7-Q）。
+    浅克隆（`--is-shallow-repository=true`）只含当前边界，返回 rc=2 + 哨兵 `SHALLOW`，
+    evaluate_identity 输出 `UNVERIFIED/PARTIAL`（迭代7-Q，不再假绿），提示 `git fetch --unshallow`。
+    那笔 commit 的作者是 PR 账号的个人邮箱（非 noreply）、不在真实历史，
     纳入它会把每张 PR 的 evidence 打红。
     """
+    sh, _ = run(["git", "rev-parse", "--is-shallow-repository"], root)
+    if sh.returncode == 0 and sh.stdout.strip() == "true":
+        return 2, "SHALLOW"
     rp, _ = run(["git", "for-each-ref", "--format=%(refname)",
                  "refs/heads", "refs/tags", "refs/remotes"], root)
     refout = rp.stdout
     keep = [x.strip() for x in (refout or "").splitlines()
-            if x.strip() and "/pull/" not in x.strip()]
+            if x.strip() and not _is_synthetic_pr_ref(x.strip())]
     if rp.returncode != 0 or not keep:
         return 1, ""
     p, _ = run(["git", "log", "--format=%H|%an <%ae>|%cn <%ce>"] + keep, root)
@@ -337,6 +352,9 @@ def git_identity_log(root):
 
 
 def evaluate_identity(rc, out):
+    if rc == 2 and (out or "").strip() == "SHALLOW":
+        return False, ("UNVERIFIED/PARTIAL：浅克隆（--is-shallow-repository=true）只含当前边界，"
+                       "提交身份无法完整核验；请 git fetch --unshallow 后重跑")
     rows = [ln for ln in (out or "").splitlines() if ln.strip()]
     if rc != 0:
         return False, f"git log 失败 rc={rc}"
@@ -344,16 +362,19 @@ def evaluate_identity(rc, out):
         return False, "0 条提交 —— 空历史不可信"
     allowed = set(ALLOWED_IDENTS)
     bad = []
+    hits = 0
     for r in rows:
         parts = [x.strip() for x in r.split("|")]
         sha = parts[0] if parts else ""
         idents = parts[1:3]
         if sha in ALLOWED_IDENT_HASHES:
+            hits += 1
             continue
         if len(idents) < 2 or any(x not in allowed for x in idents):
             bad.append(r)
     if not bad:
-        return True, f"{len(rows)} 行身份均合规（含 merge；白名单 {IDENT} / GitHub noreply，例外 hash {len(ALLOWED_IDENT_HASHES)} 笔）"
+        return True, (f"{len(rows)} 行身份均合规（含 merge；白名单 {IDENT} / GitHub noreply，"
+                      f"例外 hash 实测命中 {hits} 笔 / 白名单登记 {len(ALLOWED_IDENT_HASHES)} 笔）")
     tally = {}
     for r in bad:
         for part in r.split("|")[1:]:
@@ -544,10 +565,21 @@ def evaluate_message(rc, out):
                   f"人名维度外部清单 {n_terms} 条 0 命中")
 
 
+def is_shallow(root):
+    """浅克隆检测（迭代7-Q）：`git rev-parse --is-shallow-repository` == true。"""
+    p, _ = run(["git", "rev-parse", "--is-shallow-repository"], root)
+    return p.returncode == 0 and p.stdout.strip() == "true"
+
+
 def check_git():
-    rc, out = git_identity_log(ROOT)
-    ok, ev = evaluate_identity(rc, out)
-    record("git-meta-identity", ok, ev)
+    if is_shallow(ROOT):
+        record("git-meta-identity", False,
+               "UNVERIFIED/PARTIAL：浅克隆（--is-shallow-repository=true）只含当前边界，"
+               "历史提交身份无法完整核验；请 git fetch --unshallow 后重跑")
+    else:
+        rc, out = git_identity_log(ROOT)
+        ok, ev = evaluate_identity(rc, out)
+        record("git-meta-identity", ok, ev)
 
     ok2, ev2, recs = evaluate_message_history(ROOT)
     for r in recs:  # 逐条列依据：不被 record() 的 200 字截断吞掉，也不静默归零

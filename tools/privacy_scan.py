@@ -65,7 +65,7 @@ NON_USER = {
     "user", "users", "public", "shared", "share",
     "documents", "desktop", "downloads", "library", "applications",
     "pictures", "music", "movies", "videos",
-    "hermes-local", "kaah", "projects", "src", "code", "repos", "repo",
+    "hermes-local", "projects", "src", "code", "repos", "repo",
     "work", "workspace", "data", "docs", "notes", "tmp", "temp",
     "bin", "opt", "etc", "var", "usr", "lib", "local", "sbin",
     "home", "root", "media", "mnt", "run", "proc", "sys", "dev",
@@ -382,8 +382,11 @@ def _stdout(argv):
 # 夹具表放在模块级：selftest 只留断言流程，函数体不至于越界（结构债门禁按函数计行数）。
 SELFTEST_CASES = [
     ("PATH", PROBE_PATH, True),
+    ("PATH", "/home/kaah/notes.md", True),                  # 迭代7-Q：kaah 是真实家目录名，不得静默放行
+    ("PATH", "/home/zhangsan/notes.md", True),
     ("PATH", "~/hermes-local/journey/x.md", False),
     ("PATH", "/home/user/notes.md", False),
+    ("PATH", "/home/documents/x.md", False),
     ("PATH", "/home/<user>/x", False),
     ("HOST", PROBE_HOST, True),
     ("HOST", PROBE_HOST.upper() + "_IP", True),            # 主机名当标识符前缀：下划线不得被当成词内续写

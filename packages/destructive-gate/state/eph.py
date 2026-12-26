@@ -14,6 +14,7 @@ import time
 from typing import Any
 
 from ..rules.patterns import logger
+from ..rules.repotree import in_repo_tree
 from .s2d_bridge import s2d_disabled_note, s2d_enabled, s2d_gate_path
 
 # ── E21（2026-11-14 t_025c1a51）：批量豁免判定的缓存与边界 ────────────────────
@@ -70,6 +71,9 @@ def _s2d_ephemeral_check(path: str) -> 'tuple[bool, str]':
     人把「不可用」误当「跳过/放行」）。子命令调用异常/超时仍 `S2D-EXEMPT-CHECK-FAILED …`。
     静默降级成放行是绝对不允许的。
     """
+    if in_repo_tree(path):
+        # 迭代7-Q：仓树内路径永不因 helper 返回 ephemeral 而豁免（单路径入口边界）。
+        return False, ""
     if not s2d_enabled():
         # 上游评审 #171163 第 1 条：助手脚本不在包内 ⇒ 不再假装能判定，也不再引导用户去跑
         # 一个不存在的脚本。停用即放行（§2D 整套判据不参与），但**必须出声**：s2d_bridge
@@ -136,7 +140,8 @@ def _s2d_prefetch_exempt(paths: 'list[str]') -> None:
     **失败即置 batch_failed**，之后本线程未命中的路径一律「不豁免、也不再逐个补跑」
     （fail-closed + 有界），避免退回 N×5s 把框架上限再烧穿一次。
     """
-    uniq = list(dict.fromkeys(p for p in (paths or []) if p))
+    # 迭代7-Q：仓树内路径不进批量判定/缓存（helper 结果对仓内无豁免权）。
+    uniq = list(dict.fromkeys(p for p in (paths or []) if p and not in_repo_tree(p)))
     _EPH_STATE["batch_failed"] = False
     if len(uniq) <= 1:
         return  # 单/零路径：走原来的单次判定，省一层协议
@@ -194,6 +199,8 @@ def _eph_batch_fail(msg: str, detail: str = '') -> None:
 def _eph_cache_fill(todo: 'list[str]', rows: 'list[list[str]]', now: float, cache: dict) -> None:
     """批量结果写进缓存；结果行少于入参 ⇒ 置 batch_failed（缺失项一律「不豁免且不补跑」）。"""
     for path, parts in zip(todo, rows):
+        if in_repo_tree(path):
+            continue  # 纵深防御：批量结果也绝不为仓内路径写豁免缓存
         eph = parts[0] == "0"
         why = parts[2] if len(parts) > 2 else ""
         owner = parts[3] if len(parts) > 3 else ""

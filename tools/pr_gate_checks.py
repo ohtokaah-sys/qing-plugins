@@ -14,6 +14,7 @@
 """
 import argparse
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -166,6 +167,21 @@ IDENT_ALLOW_HASHES = {
         "历史 merge commit 作者为个人邮箱（未重写历史，见 KNOWN_LIMITS「提交身份」）",
 }
 
+# 只精确排除 GitHub 合成的 PR 临时命名空间（迭代7-Q）：
+#   refs/pull/<N>/... 与 refs/remotes/[<remote>/]pull/<N>/...
+# 不得用子串 "/pull/" 一刀切 —— 真实 heads/tags 如 feature/pull/real、pull/evil、release/pull/1 必须照扫。
+_SYNTHETIC_PR_REF = re.compile(r"^(?:refs/pull/|refs/remotes/(?:[^/]+/)?pull/)")
+
+
+def _is_synthetic_pr_ref(ref: str) -> bool:
+    return bool(_SYNTHETIC_PR_REF.match(ref or ""))
+
+
+def _is_shallow(root: Path) -> bool:
+    rs = subprocess.run(["git", "-C", str(root), "rev-parse", "--is-shallow-repository"],
+                        capture_output=True, text=True)
+    return rs.returncode == 0 and rs.stdout.strip() == "true"
+
 
 def _is_noreply(ident: str) -> bool:
     m = re.search(r"<([^>]+)>", ident or "")
@@ -181,16 +197,20 @@ def check_identity(root: Path):
     例外：IDENT_ALLOW_HASHES 里的 hash（必须带理由）；新提交即使同邮箱也必红。
     """
     import subprocess
+    if _is_shallow(root):
+        return ["UNVERIFIED/PARTIAL：浅克隆（git rev-parse --is-shallow-repository=true）"
+                "只含当前边界，历史提交身份无法完整核验；请 git fetch --unshallow 后重跑"], 2
     # 不用 --all（连 detached HEAD 一起算，CI 里 HEAD 是 PR 临时 merge），也不用 --exclude glob
     # （git ref glob 的 * 不跨 /，refs/pull/* 匹配不到 refs/pull/21/merge）：for-each-ref 取
-    # heads/tags/remotes 后排除任何 ref 名含 "/pull/" 的（refs/pull/*、refs/remotes/pull/*、
-    # refs/remotes/origin/pull/* 全覆盖），再逐个 ref 喂给 git log。
+    # heads/tags/remotes 后**只精确排除**合成 PR 命名空间（refs/pull/* 与
+    # refs/remotes/[remote/]pull/*，见 _SYNTHETIC_PR_REF），真实分支/tag（含 feature/pull/real）
+    # 一律扫，再逐个 ref 喂给 git log。
     rp = subprocess.run(["git", "-C", str(root), "for-each-ref", "--format=%(refname)",
                          "refs/heads", "refs/tags", "refs/remotes"], capture_output=True, text=True)
     if rp.returncode != 0:
         return [f"for-each-ref 失败 rc={rp.returncode}"], 2
     refs = [x.strip() for x in rp.stdout.splitlines()
-            if x.strip() and "/pull/" not in x.strip()]
+            if x.strip() and not _is_synthetic_pr_ref(x.strip())]
     if not refs:
         return ["0 条 refs（无 heads/tags/remotes）—— 空历史不可信"], 1
     r = subprocess.run(["git", "-C", str(root), "log",
@@ -334,6 +354,61 @@ def selftest():
     _git(md, "merge", "--no-ff", "--no-edit", "-q", "feat")
     f, rc = check_identity(md)
     print("SELFTEST identity merge-gmail-bad rc=%d %s" % (rc, f)); ok &= rc == 1
+
+    # 迭代7-Q 负向夹具：真实分支名含 /pull/ 不得被当合成 PR ref 跳过
+    fb = d / "ident_real_pull_branch"; fb.mkdir()
+    _git(fb, "init", "-q", "-b", "main")
+    (fb / "a.txt").write_text("x\n", encoding="utf-8"); _git(fb, "add", "a.txt")
+    _git(fb, "-c", "user.name=ohtokaah-sys", "-c", "user.email=ohtok@users.noreply.github.com",
+         "commit", "-qm", "base")
+    _git(fb, "checkout", "-q", "-b", "feature/pull/real")
+    (fb / "b.txt").write_text("y\n", encoding="utf-8"); _git(fb, "add", "b.txt")
+    _git(fb, "-c", "user.name=outsider", "-c", "user.email=outside@example.com",
+         "commit", "-qm", "gmail on feature/pull/real")
+    _git(fb, "checkout", "-q", "main")
+    f, rc = check_identity(fb)
+    print("SELFTEST identity real-feature-pull-branch-bad rc=%d %s" % (rc, f)); ok &= rc == 1
+    _git(fb, "checkout", "-q", "-b", "pull/evil")
+    (fb / "c.txt").write_text("z\n", encoding="utf-8"); _git(fb, "add", "c.txt")
+    _git(fb, "-c", "user.name=outsider", "-c", "user.email=outside@example.com",
+         "commit", "-qm", "gmail on pull/evil")
+    _git(fb, "checkout", "-q", "main")
+    f, rc = check_identity(fb)
+    print("SELFTEST identity real-pull-evil-branch-bad rc=%d %s" % (rc, f)); ok &= rc == 1
+    # 合成 PR 命名空间（refs/pull/* 与 refs/remotes/*/pull/*）仍不误红
+    gd2 = d / "ident_synth_pr_only"; gd2.mkdir()
+    _git(gd2, "init", "-q", "-b", "main")
+    (gd2 / "a.txt").write_text("x\n", encoding="utf-8"); _git(gd2, "add", "a.txt")
+    _git(gd2, "-c", "user.name=ohtokaah-sys", "-c", "user.email=ohtok@users.noreply.github.com",
+         "commit", "-qm", "base")
+    _git(gd2, "checkout", "-q", "-b", "tmp")
+    (gd2 / "p.txt").write_text("p\n", encoding="utf-8"); _git(gd2, "add", "p.txt")
+    _git(gd2, "-c", "user.name=pr-merge-bot", "-c", "user.email=pr-merge@example.com",
+         "commit", "-qm", "pr merge")
+    psha2 = _git(gd2, "rev-parse", "HEAD").stdout.strip()
+    _git(gd2, "checkout", "-q", "main"); _git(gd2, "branch", "-q", "-D", "tmp")
+    _git(gd2, "update-ref", "refs/pull/21/merge", psha2)
+    _git(gd2, "update-ref", "refs/remotes/pull/21/merge", psha2)
+    _git(gd2, "update-ref", "refs/remotes/origin/pull/21/merge", psha2)
+    f, rc = check_identity(gd2)
+    print("SELFTEST identity synth-pr-still-green rc=%d %s" % (rc, f)); ok &= rc == 0
+
+    # 迭代7-Q：--depth 1 浅克隆不得假绿（rc=2 + UNVERIFIED/PARTIAL）
+    sh_src = d / "sh_src"; sh_src.mkdir()
+    _git(sh_src, "init", "-q", "-b", "main")
+    (sh_src / "a.txt").write_text("1\n", encoding="utf-8"); _git(sh_src, "add", "a.txt")
+    _git(sh_src, "-c", "user.name=ohtokaah-sys", "-c", "user.email=ohtok@users.noreply.github.com",
+         "commit", "-qm", "c1")
+    (sh_src / "a.txt").write_text("2\n", encoding="utf-8")
+    _git(sh_src, "-c", "user.name=ohtokaah-sys", "-c", "user.email=ohtok@users.noreply.github.com",
+         "commit", "-qam", "c2")
+    sh_dst = d / "sh_clone"
+    cl = _sp.run(["git", "clone", "-q", "--depth", "1", "file://" + str(sh_src), str(sh_dst)],
+                 capture_output=True, text=True)
+    f, rc = check_identity(sh_dst)
+    txt = " ".join(f)
+    print("SELFTEST identity shallow-unverified rc=%d %s" % (rc, f))
+    ok &= (cl.returncode == 0 and rc == 2 and "UNVERIFIED" in txt and "PARTIAL" in txt)
 
     print("PRGATE SELFTEST " + ("ALL PASS" if ok else "FAIL"))
     return 0 if ok else 1

@@ -4,7 +4,9 @@
 钉住两条「空集合就算过」的假绿：
 
   1. metrics.compare(actual, expect={}) —— 旧实现 `tuple()` ⇒ checks 0/0 判通过。
-     现在必须红（返回一条 expect_keys 失败 Check）；要空表得显式 allow_empty="理由"。
+     现在必须红（返回一条 expect_keys 失败 Check）；`allow_empty` 口已移除（传即 TypeError），
+     `min_checks=0` 也按地板 1 处理。未知键与 null 断言（`{"unknown": null}` / `{"x": null}`）
+     必须红（迭代7-Q：旧实现 actual.get(...) == None 让 1/1 假绿）。
   2. path_audit.classify([], ...) —— 旧实现 0 条记录 ⇒ missing=[] ⇒ PATHS OK。
      现在必须红（records=0 ⇒ ok=False）；且 expected 必须 ⊆ 实际观测到的读取，
      文件在盘上但没读也算 missing（不再用 Path.is_file() 顶账）。
@@ -57,15 +59,60 @@ def main() -> int:
     _check("metrics.normal-green", len(checks) == 2 and all(c.ok for c in checks),
            f"checks={[(c.name, c.ok) for c in checks]}", failures)
 
-    # 1d) 显式 allow_empty 带理由才允许空表（豁免必须有字面理由）
-    checks = metrics.compare({"x": 1}, {}, allow_empty="本节刻意不设期望值（理由示例）")
+    # 1d) 迭代7-Q：allow_empty 口已移除（传即 TypeError）；min_checks=0 也不能放行空表
+    try:
+        metrics.compare({"x": 1}, {}, **{"allow_empty": "本节刻意不设期望值（理由示例）"})  # type: ignore[call-arg]
+        allow_empty_gone = False
+    except TypeError:
+        allow_empty_gone = True
     total += 1
-    _check("metrics.allow-empty-with-reason", checks == (),
-           f"checks={checks}", failures)
-    checks = metrics.compare({"x": 1}, {}, allow_empty="   ")
+    _check("metrics.allow-empty-kwarg-rejected", allow_empty_gone,
+           f"TypeError raised={allow_empty_gone}", failures)
+    checks = metrics.compare({"x": 1}, {}, min_checks=0)
     total += 1
-    _check("metrics.blank-reason-not-enough", len(checks) == 1 and not checks[0].ok,
+    _check("metrics.min-checks-zero-still-red", len(checks) == 1 and not checks[0].ok,
            f"checks={[(c.name, c.ok) for c in checks]}", failures)
+
+    # 1e) 迭代7-Q：未知键 + null ⇒ 必红（旧实现 1/1 假绿）；null 断言已知键也必红
+    checks = metrics.compare({"x": 1}, {"not_a_metric": None})
+    total += 1
+    _check("metrics.unknown-null-red",
+           len(checks) == 1 and not checks[0].ok and checks[0].name == "not_a_metric",
+           f"checks={[(c.name, c.ok, c.actual, c.expect) for c in checks]}", failures)
+    checks = metrics.compare({"x": 1}, {"x": None})
+    total += 1
+    _check("metrics.null-assertion-red", len(checks) == 1 and not checks[0].ok,
+           f"checks={[(c.name, c.ok) for c in checks]}", failures)
+    checks = metrics.compare({"x": 1}, {"x_min": 0, "x_max": 5})
+    total += 1
+    _check("metrics.bounded-normal-green", len(checks) == 2 and all(c.ok for c in checks),
+           f"checks={[(c.name, c.ok) for c in checks]}", failures)
+    checks = metrics.compare({"x": 1}, {"missing_min": 0})
+    total += 1
+    _check("metrics.bounded-unknown-key-red", len(checks) == 1 and not checks[0].ok,
+           f"checks={[(c.name, c.ok) for c in checks]}", failures)
+
+    # 1f) 迭代7-Q：CLI --check 夹具（未知键+null 的 expect ⇒ RC≠0；正常 expect ⇒ RC=0）
+    import json
+    import subprocess
+    expect_file = HERE / "expect.json"
+    expect_orig = expect_file.read_text(encoding="utf-8")
+    try:
+        expect_file.write_text(json.dumps({"not_a_metric": None}), encoding="utf-8")
+        r_bad = subprocess.run([sys.executable, "run.py", "--check"], cwd=str(HERE),
+                               capture_output=True, text=True)
+    finally:
+        expect_file.write_text(expect_orig, encoding="utf-8")
+    total += 1
+    _check("cli.unknown-null-expect-rc-nonzero", r_bad.returncode != 0,
+           f"rc={r_bad.returncode} tail={r_bad.stdout.strip().splitlines()[-1] if r_bad.stdout.strip() else ''}",
+           failures)
+    r_ok = subprocess.run([sys.executable, "run.py", "--check"], cwd=str(HERE),
+                          capture_output=True, text=True)
+    total += 1
+    _check("cli.normal-expect-green", r_ok.returncode == 0,
+           f"rc={r_ok.returncode} tail={r_ok.stdout.strip().splitlines()[-1] if r_ok.stdout.strip() else ''}",
+           failures)
 
     # 2) path_audit：临时假仓（本机 gettempdir 的兄弟都行，只要不是解释器目录）
     repo = Path(tempfile.mkdtemp(prefix="vacuity-repo-"))

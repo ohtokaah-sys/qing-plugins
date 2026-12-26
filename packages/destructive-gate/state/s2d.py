@@ -78,10 +78,11 @@ def _s2d_exempt(path: str) -> bool:
     """
     if _is_backup_artifact(path):
         return True
-    # 迭代6-Q S1：仓树内路径永不被 '/tmp/' 豁免（raw 或 realpath 落在仓内都算）
-    _in_repo = in_repo_tree(path)
-    if any(path.startswith(prefix) for prefix in _S2D_EXEMPT_PREFIXES
-           if not (prefix == "/tmp/" and _in_repo)):
+    # 迭代7-Q：仓树内路径**永不被 §2D 豁免** —— 不仅是 '/tmp/'，也覆盖 HERMES_S2D_EXEMPT_EXTRA 注入前缀、
+    # 一次性 helper 单次/批量结果与 _EPH_STATE 缓存（仓内路径不因任何前缀/缓存/helper 返回 ephemeral 放行）。
+    if in_repo_tree(path):
+        return False
+    if any(path.startswith(prefix) for prefix in _S2D_EXEMPT_PREFIXES):
         return True
     # E21：先看本次调用批量预取的结果；批量判据失败时**不补跑**（有界 + fail-closed）。
     _hit = _EPH_STATE["cache"].get(path)
