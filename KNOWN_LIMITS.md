@@ -388,3 +388,19 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
   子命令 + 变异夹具（noreply 绿 / gmail 红 / merge 带 gmail 红）。
 - 复跑：`python3 tools/pr_gate_checks.py identity .; echo "RC=$?"` ⇒ `PRGATE_IDENTITY PASS rc=0`；
   正向夹具：`python3 tools/pr_gate_checks.py --selftest` 里 `identity *-good/bad` 三行。
+
+## 2026-12-26 迭代9-R1 · 可信根外锚 + 扩权开关披露（维护者）
+
+- **HERMES_HOME → 可信根的口子已堵**：可信运行时根基准改为 passwd 锚定的账号 `~/.hermes`（不看 `$HOME`/`$HERMES_HOME`）；
+  `$HERMES_HOME` 只在通过校验（存在、落在账号 `~/.hermes` 树内、不与他仓树相交、自带 worktree 只能是账号 `~/.hermes`）
+  时作 env_derived 根；任何「根 inside 仓树 / 仓树 inside 根」双向包含 → 拒绝。显式根只能走 `register_trusted_root()`
+  （写 `TRUSTED-ROOT-EXPLICIT` 日志），不经 env。
+- **披露：`HERMES_S2D_EXEMPT_EXTRA` 是用户可配置的扩权开关**（env，`:` 分隔）。它给 s2d 豁免前缀表追加前缀——
+  即让这些路径不经 §2D 备份/回滚流程即可写；命中否决区（`~/kaah`、`~/.hermes/{memories,state}`、`/mnt/nas/`、
+  restic 仓名片段）或否决区父目录 → 整条丢弃。默认未设置 = 不扩权。
+- **否决表补全**：`~/kaah`、restic 仓名（`restic-daily-repo` / `restic-kaah-repo`）此前写在声明里、表里没有，本轮加入；
+  `~/.hermes/{memories,state}` 另按 passwd 锚定补一份（改 env `HERMES_HOME` 也挡得住）。
+- **ENTRY_CAP 基线改外部锚**：`prior_cap()` 只读受保护 base（远端 main 与 HEAD 的 merge-base，或 `--base <rev>`）；
+  base 不可锚 / base 上 baseline 与 ENTRY_CAP 都读不到 → `UNVERIFIED(rc=2)`，不给绿。CI checkout 改 `fetch-depth: 0`。
+- 复跑：`python3 tools/check_declaration_consistency.py; echo "RC=$?"`（在带远端 main 引用的克隆上）；无 base 的临时仓
+  `python3 tools/check_declaration_consistency.py; echo "RC=$?"` ⇒ `UNVERIFIED(no-base-anchor)`、`RC=2`。

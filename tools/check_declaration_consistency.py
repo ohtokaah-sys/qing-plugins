@@ -9,9 +9,10 @@
 grandfather 白名单（tools/declaration_grandfather.txt）只许下降，不许新增：
   - 每行 = 文档路径 \t 引用路径 \t 理由与失效判据（第三列必填，缺了直接 FAIL）
   - 文件头必须有 `# ENTRY_CAP=<n>`；条目数 > 上限 → FAIL
-  - ENTRY_CAP 相对上一提交（HEAD~1）只许降不许升 → 升了 FAIL
+  - ENTRY_CAP 相对受保护 base（origin/main 的 merge-base / --base <rev>）只许降不许升 → 升了 FAIL
+    迭代9-R1：base 不可锚或 base 上 baseline/ENTRY_CAP 都读不到 → UNVERIFIED(rc=2)，不给绿；
+    不再看同仓 HEAD~1 与工作区 baseline 自证。CI 需能读 origin/main（fetch-depth: 0）或显式 --base。
   - 条目已失效（引用现在存在 / 文档已不再引用）→ FAIL，逼你删条目
-  CI 的 portable job 用 actions/checkout fetch-depth: 2，保证 HEAD~1 可读；本检查只需要 HEAD~1，不要求全历史。
 
 退出码：A/B 有违规 → 2；只有 WARN → 0。
 """
@@ -31,12 +32,92 @@ INPUT_BOUNDARY = {
     "untrusted": ["README/md 反引号里的路径文本", "文件系统扫描结果（可能与 git 索引不一致）"],
     "derived": ["tracked_files（git ls-files）", "grandfather 条目与上限"],
 }
-PRECONDITIONS = ("git_worktree", "head_prev_readable")
+PRECONDITIONS = ("git_worktree", "base_anchor")
 
 
 def _git_ok(*args: str) -> bool:
     r = subprocess.run(["git", *args], cwd=str(ROOT), capture_output=True, text=True)
     return r.returncode == 0
+
+
+def _git(*args: str):
+    return subprocess.run(["git", *args], cwd=str(ROOT), capture_output=True, text=True)
+
+
+def _rev_commit(rev: str) -> str:
+    if not rev:
+        return ""
+    r = _git("rev-parse", "--verify", "--quiet", rev + "^{commit}")
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def _explicit_base_arg() -> str:
+    """显式 `--base <rev>` / `--base=<rev>`（argv，显式留痕）。"""
+    argv = list(sys.argv[1:])
+    for i, a in enumerate(argv):
+        if a == "--base" and i + 1 < len(argv):
+            return argv[i + 1]
+        if a.startswith("--base="):
+            return a.split("=", 1)[1]
+    return ""
+
+
+# 受保护 base 候选（远程跟踪分支——只有维护者能推进；PR 作者改不了）
+PROTECTED_BASE_REFS = ("origin/main", "origin/master", "refs/remotes/origin/main", "refs/remotes/origin/master")
+
+
+def base_anchor():
+    """迭代9-R1 外部锚：受保护 base 提交 → (sha, source)；取不到 → ("", 原因)。
+
+    顺序：① 显式 --base <rev> ② origin/main（origin/master）与 HEAD 的 merge-base
+    ③ HEAD == origin/main 头（push 到受保护分支）→ origin/main 的第一父
+    ④ HEAD 是 merge commit（PR merge checkout，≥2 父）→ 第一父 ⑤ 没有 → 不可锚。
+    为什么不认 HEAD~1：同分支可写，攻击者一次 commit 就能把锚一起抬走（迭代8 被判自证）。
+    """
+    ex = _explicit_base_arg()
+    if ex:
+        sha = _rev_commit(ex)
+        return (sha, "explicit:" + ex) if sha else ("", "explicit-invalid:" + ex)
+    head = _rev_commit("HEAD")
+    for ref in PROTECTED_BASE_REFS:
+        if not _rev_commit(ref):
+            continue
+        if not head:
+            break
+        mb = _git("merge-base", head, ref).stdout.strip()
+        if mb and mb != head:
+            return mb, "merge-base:" + ref
+        if mb == head:
+            parent = _rev_commit(ref + "^1")
+            if parent and parent != head:
+                return parent, "protected-parent:" + ref
+    if head:
+        toks = _git("rev-list", "--parents", "-n", "1", head).stdout.split()
+        if len(toks) >= 3:                      # sha + ≥2 父 = merge commit（PR merge checkout）
+            return _rev_commit(toks[1]), "merge-first-parent"
+    return "", "no-protected-base"
+
+
+def _show_file(rev: str, rel: str):
+    r = _git("show", f"{rev}:{rel}")
+    return r.stdout if r.returncode == 0 else ""
+
+
+def anchor_cap(rev: str = ""):
+    """锚定提交上的 ENTRY_CAP 下限 = min(base 上的 ENTRY_CAP, base 上的 entry_cap_baseline 的 min_entry_cap)。
+    任一样缺/不可读 → None（调用方按 UNVERIFIED 处理，不给绿）。"""
+    sha = rev or base_anchor()[0]
+    if not sha:
+        return None
+    gc = _cap_of(_show_file(sha, "tools/declaration_grandfather.txt"))
+    try:
+        import json
+        v = json.loads(_show_file(sha, "tools/entry_cap_baseline.json") or "{}").get("min_entry_cap")
+    except (ValueError, TypeError, AttributeError):
+        v = None
+    if gc is None or not isinstance(v, int) or isinstance(v, bool):
+        return None
+    return min(gc, v)
 
 
 def precondition_failures() -> list[str]:
@@ -45,8 +126,11 @@ def precondition_failures() -> list[str]:
     if not _git_ok("rev-parse", "--is-inside-work-tree"):
         unmet.append("no-git-worktree")
     else:
-        if not _git_ok("rev-parse", "--verify", "HEAD~1"):
-            unmet.append("no-head-prev")
+        sha, _why = base_anchor()
+        if not sha:
+            unmet.append("no-base-anchor")
+        elif anchor_cap(sha) is None:
+            unmet.append("no-base-baseline")
     return unmet
 PATH_RE = re.compile(r"`([A-Za-z0-9_./-]+)`")
 PKG_CELL_RE = re.compile(r"`([a-z0-9][a-z0-9-]{2,40})`")
@@ -129,25 +213,12 @@ def baseline_cap():
 
 
 def prior_cap():
-    """已提交/历史里的 ENTRY_CAP 下限（迭代8-R3 长记忆）：取四处的最小值 ——
-      ① 可见 git 历史里该文件的每个版本（全量克隆 = 真历史最小值）
-      ② tools/entry_cap_baseline.json 的 min_entry_cap（浅克隆窗口外的记忆）
-      ③ HEAD ④ HEAD~1（工作区脏时 HEAD 就是上一版；CI 干净 checkout 时 HEAD~1 是真上一版）
-    为什么这样洗不掉「抬上限 + 补空提交」：全量克隆里旧的低值永远在历史里；浅克隆窗口只剩
-    新高值时，baseline 文件记着旧低值（改它 = 改受审文件，会进 diff），所以补空提交不改变任何 inputs。
+    """ENTRY_CAP 下限（迭代9-R1：外部锚）—— 只认受保护 base 上的值（见 base_anchor()）：
+    base 版 declaration_grandfather 的 ENTRY_CAP 与 base 版 entry_cap_baseline.json 取最小。
+    base 不可锚 / 两样都读不到 → None → precondition_failures() 判 UNVERIFIED（不给绿）。
+    为什么洗不掉「同提交抬 ENTRY_CAP + baseline」：比的是 base 上的旧值，被审提交里怎么改都不参与比较。
     """
-    caps = list(_visible_history_caps())
-    b = baseline_cap()
-    if b is not None:
-        caps.append(b)
-    for ref in ("HEAD", "HEAD~1"):
-        r = subprocess.run(["git", "show", f"{ref}:tools/declaration_grandfather.txt"],
-                           cwd=ROOT, capture_output=True, text=True)
-        if r.returncode == 0:
-            c = _cap_of(r.stdout)
-            if c is not None:
-                caps.append(c)
-    return min(caps) if caps else None
+    return anchor_cap()
 
 
 def check_packages(readme_text, tracked_files, fails):
@@ -255,11 +326,13 @@ def _audit_cap(entries, cap, fails):
     elif len(entries) > cap:
         fails.append(f"grandfather 条目数 {len(entries)} > ENTRY_CAP {cap}（只许下降，不许新增）")
 
-    # 5) ENTRY_CAP 相对已提交版本只许降不许升（迭代8-R3：历史扫描 + baseline 长记忆）
+    # 5) ENTRY_CAP 相对受保护 base 只许降不许升（迭代9-R1：外部锚，不再看同仓 HEAD~1/baseline 自证）
     prev = prior_cap()
-    if prev is not None and cap is not None and cap > prev:
+    if prev is None:
+        fails.append("ENTRY_CAP 无法与受保护 base 比较（base 锚/基线不可读）—— UNVERIFIED，不给绿")
+    elif cap is not None and cap > prev:
         fails.append(f"grandfather ENTRY_CAP {prev} → {cap}：上限只许下降不许上升"
-                     f"（历史最小值/baseline 记着旧低值；补提交洗不掉）")
+                     f"（受保护 base 上的旧值；同提交改 baseline 也不参与比较）")
     # 6) baseline 与当前上限一致：下调后必须同步把 baseline 写成新值（否则下一次抬升会被旧 baseline 放过）
     b = baseline_cap()
     if b is not None and cap is not None and b > cap:
@@ -285,8 +358,10 @@ def _report(files, tracked_files, entries, cap, missing, warns, fails):
 def main():
     unmet = precondition_failures()
     if unmet:
-        print("UNVERIFIED(%s)：声明核对需要 git 工作树 + HEAD~1（浅克隆 fetch-depth=2 即可，不要求全历史）；"
-              "在非 git 导出包或 HEAD~1 不可读的克隆上不能给 0（在仓库里重跑）" % ",".join(unmet))
+        print("UNVERIFIED(%s)：声明核对需要 git 工作树 + 受保护 base（origin/main 的 merge-base，"
+              "或显式 --base <rev>；CI 用 fetch-depth: 0 让 origin/main 可读）；"
+              "在非 git 导出包、无 base 锚、或 base 上 baseline/ENTRY_CAP 不可读时不能给 0（在仓库里重跑或跑 --base）"
+              % ",".join(unmet))
         return 2
     tracked_files = tracked()
     files = md_files()

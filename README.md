@@ -323,6 +323,14 @@ TOTAL 1
 - 没有 CI 覆盖的路径：真实网关内的 hook 调度顺序、并发会话下的熔断行为。这两处只能在实际环境验证。
 - 隐私扫描的人名维度默认关闭（`SCANNED` 行里 `person_rule=off`），要靠 `PRIVACY_PERSON_RX` 注入才查；
   **git 历史里的人和路径没人扫**——gitleaks 只覆盖密钥形态。要查历史请单独跑一次注入版扫描配人工复核。
+- **环境变量 `HERMES_S2D_EXEMPT_EXTRA` 是用户可配置的扩权开关**（`:` 分隔前缀列表）：它把路径追加进 s2d
+  豁免前缀表，即这些路径不经 §2D 备份/回滚流程即可写。命中否决区（`~/kaah`、`~/.hermes/{memories,state}`、
+  `/mnt/nas/`、restic 仓名）或否决区父目录的条目整条丢弃；默认不设置 = 不扩权。详见 KNOWN_LIMITS。
+- 可信运行时根（临时目录放行）以 **passwd 锚定的账号 `~/.hermes`** 为基准，不读 `$HOME`/`$HERMES_HOME`；
+  `$HERMES_HOME` 只在校验通过（落在账号 `~/.hermes` 树内且不是别的 git 仓）时作 env_derived 根，
+  「根在仓树里 / 含仓树」一律拒绝。显式根只能走 `register_trusted_root()`（写日志），不经 env。
+- `ENTRY_CAP` 只许下降的对照来自**受保护 base**（远端 main 分支与 HEAD 的 merge-base，或 `--base <rev>`）；
+  读不到 base 或 baseline → `UNVERIFIED(rc=2)`，不给绿。
 
 ## 许可
 

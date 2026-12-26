@@ -6,14 +6,17 @@ import time
 
 # 迭代7-R3：输入信任边界表 + 前置条件（R3 元测试 test_registry 断言非空）
 INPUT_BOUNDARY = {
-    "trusted": ["静态前缀表 _S2D_EXEMPT_PREFIXES（仓内常量 + 校验后的 EXEMPT_EXTRA）", "_EPH_STATE 缓存（由 eph 写入）"],
-    "untrusted": ["HERMES_S2D_EXEMPT_EXTRA（env）", "待判路径（含符号链接）", "helper 返回的 ephemeral 判定结果"],
+    "trusted": ["否决前缀表（仓内常量：passwd 锚定 ~/.hermes/{memories,state}、~/kaah、/mnt/nas、restic 仓名片段）",
+                "豁免前缀表的静态项（/tmp/、产出区）与 _EPH_STATE 缓存（由 eph 写入）"],
+    "untrusted": ["HERMES_S2D_EXEMPT_EXTRA（env）—— 命中否决区/父目录整条丢弃，见 KNOWN_LIMITS 披露",
+                  "HERMES_HOME（env）派生的 cron/output、cache 前缀（env_derived，只当豁免前缀；永在 veto/in_repo_tree 之后）",
+                  "待判路径（含符号链接）", "helper 返回的 ephemeral 判定结果"],
     "derived": ["in_repo_tree(path)（仓内文件永不走豁免）", "path 的 abspath/realpath 形态"],
 }
 PRECONDITIONS = ()
 
 from ..rules.patterns import _hermes_root, logger
-from ..rules.repotree import in_repo_tree
+from ..rules.repotree import _account_home, in_repo_tree
 from .backup import _is_backup_artifact
 from .eph import (_EPH_STATE, _S2D_EPH_BATCH_MAX, _S2D_EPH_BATCH_TIMEOUT, _S2D_EPH_CACHE_TTL,
                   _eph_cache_fresh, _s2d_batch_budget, _s2d_ephemeral_check, _s2d_prefetch_exempt)
@@ -44,8 +47,13 @@ _S2D_FILE_RULES = ('FILE-001', 'FILE-002', 'FILE-003', 'FILE-004')
 _S2D_VETO_PREFIXES = (
     os.path.join(_hermes_root(), "memories") + os.sep,
     os.path.join(_hermes_root(), "state") + os.sep,
+    os.path.join(_account_home(), ".hermes", "memories") + os.sep,   # 迭代9-R1：passwd 锚定，改 env HERMES_HOME 也挡住
+    os.path.join(_account_home(), ".hermes", "state") + os.sep,
+    os.path.join(_account_home(), "kaah") + os.sep,                  # 迭代9-R1：声明里有、表里漏
     "/mnt/nas/",
 )
+# 迭代9-R1：restic 仓库（声明里有、表里漏）按路径段名判——不依赖 /mnt/nas 前缀是否命中
+_veto_name_fragments = ("restic-daily-repo", "restic-kaah-repo")
 
 
 def _s2d_hits_veto(path) -> bool:
@@ -56,6 +64,10 @@ def _s2d_hits_veto(path) -> bool:
     except Exception:  # noqa: BLE001  # reason: 路径解析失败时只剩 raw 参与否决判定，不会因此放宽
         pass
     for c in cands:
+        low = str(c).lower()
+        for frag in _veto_name_fragments:
+            if frag in low:
+                return True   # 迭代9-R1：restic 仓库（任意位置）
         cs = str(c).rstrip(os.sep) + os.sep
         for v in _S2D_VETO_PREFIXES:
             if cs.startswith(v) or v.startswith(cs):

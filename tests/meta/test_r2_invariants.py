@@ -205,7 +205,8 @@ def main():
         _git(src2, "init", "-q")
         open(os.path.join(src2, "README.md"), "w").write("# t\n")
         open(os.path.join(src2, "tools", "declaration_grandfather.txt"), "w").write("# ENTRY_CAP=0\n")
-        _git(src2, "add", "README.md", "tools/declaration_grandfather.txt")
+        open(os.path.join(src2, "tools", "entry_cap_baseline.json"), "w").write('{"min_entry_cap": 0}\n')
+        _git(src2, "add", "README.md", "tools/declaration_grandfather.txt", "tools/entry_cap_baseline.json")
         _git(src2, "commit", "-q", "-m", "c1")
         open(os.path.join(src2, "README.md"), "a").write("ok\n")
         _git(src2, "add", "README.md")
@@ -226,8 +227,8 @@ def main():
         setattr(claims, "GRANDFATHER", __import__("pathlib").Path(d1) / "tools" / "declaration_grandfather.txt")
         unmet_d1 = claims.precondition_failures()
         rc_d1 = claims.main()
-        checks.append(("claims 浅克隆 depth=1 → unmet 含 no-head-prev 且 main rc=2",
-                       "no-head-prev" in unmet_d1 and rc_d1 == 2, {"unmet": unmet_d1, "rc": rc_d1}))
+        checks.append(("claims 浅克隆 depth=1 → 无 base 锚（unmet 含 no-base-anchor）且 main rc=2（迭代9-R1：不给绿）",
+                       "no-base-anchor" in unmet_d1 and rc_d1 == 2, {"unmet": unmet_d1, "rc": rc_d1}))
 
         # 4) 迭代8-P：patterns-mirror 空集合必须红（旧实现 --no-selftest 空==空 假绿）
         mir_script = os.path.join(REPO, "tools", "check_patterns_mirror.py")

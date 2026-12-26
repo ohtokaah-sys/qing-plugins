@@ -288,6 +288,7 @@ def main():
         r8 = _run_child_env(base_r2b, "probe", tj)
         _checks_exemption_shapes(r8, checks)
         _checks_exemption_env(tmp, f, fake_home, tj, base_r2b, checks)
+        _checks_t1_anchor(tmp, repo, checks)
         # 3) 浅克隆 identity 三态 / 洗红 / 非 git / 空仓
         _checks_identity(tmp, checks)
 
@@ -300,6 +301,57 @@ def main():
         shutil.rmtree(tmp, ignore_errors=True)
         if os.path.exists(STUB_GATE):
             os.remove(STUB_GATE)
+
+
+def _checks_t1_anchor(tmp, repo, checks):
+    """迭代9-R1：可信根外锚 —— HERMES_HOME 指仓内不再变可信；否决表补全；INPUT_BOUNDARY 不冒充 static。"""
+    _load_pkg()
+    rep = importlib.import_module(NS + ".rules.repotree")
+    s2d = importlib.import_module(NS + ".state.s2d")
+    jp = os.path.join(tmp, "t1_probe.json")
+    tgt = os.path.join(repo, "cache", "x.txt")
+    os.makedirs(os.path.dirname(tgt), exist_ok=True)
+    open(tgt, "w").write("x\n")
+    json.dump({"cache_in_repo": tgt}, open(jp, "w"))
+    before = os.environ.get("HERMES_HOME")
+    try:
+        # ① HERMES_HOME 指到仓内 → 仓内 cache 仍算仓内（旧实现：被当静态可信根 → 变豁免）
+        out1 = _run_child_env({"HERMES_HOME": repo, "HERMES_DG_S2D": "on",
+                               "HERMES_DG_S2D_GATE": STUB_GATE}, "probe", jp)
+        checks.append(("T1 HERMES_HOME=仓内 → 仓内 cache 仍 in_repo 且不豁免（旧实现会假绿）",
+                       out1["cache_in_repo"]["in_repo"] is True
+                       and out1["cache_in_repo"]["exempt"] is False, out1["cache_in_repo"]))
+        # ② HERMES_HOME=指向仓的符号链接 → 同样不算可信根
+        lnk = os.path.join(tmp, "t1_lnk_home")
+        if not os.path.lexists(lnk):
+            os.symlink(repo, lnk)
+        out2 = _run_child_env({"HERMES_HOME": lnk, "HERMES_DG_S2D": "on",
+                               "HERMES_DG_S2D_GATE": STUB_GATE}, "probe", jp)
+        checks.append(("T1 HERMES_HOME=符号链接到仓 → 仍 in_repo 且不豁免",
+                       out2["cache_in_repo"]["in_repo"] is True
+                       and out2["cache_in_repo"]["exempt"] is False, out2["cache_in_repo"]))
+        # ③ 显式 register_trusted_root(仓) → 拒绝（双向包含）
+        _c, ok = rep.register_trusted_root(repo, "t1-fixture")
+        checks.append(("T1 register_trusted_root(仓内) → 拒绝", ok is False, ok))
+        # ④ 否决表补全：~/kaah、restic 名、passwd 锚定 memories（改 env HERMES_HOME 也挡得住）
+        os.environ["HERMES_HOME"] = os.path.join(tmp, "t1_other_home")
+        checks.append(("T1 veto 命中 ~/kaah", s2d._s2d_hits_veto(
+            os.path.join(rep._account_home(), "kaah", "a.md")) is True, None))
+        checks.append(("T1 veto 命中 restic 仓名（任意位置）",
+                       s2d._s2d_hits_veto("/data/restic-kaah-repo/objects/x") is True, None))
+        checks.append(("T1 veto passwd 锚定 memories（env HERMES_HOME 改了也挡）",
+                       s2d._s2d_hits_veto(os.path.join(rep._account_home(), ".hermes",
+                                                       "memories", "MEMORY.md")) is True, None))
+        # ⑤ INPUT_BOUNDARY：env 派生不得标 static/trusted
+        tb = " ".join(rep.INPUT_BOUNDARY.get("trusted", []))
+        ub = " ".join(rep.INPUT_BOUNDARY.get("untrusted", []))
+        checks.append(("T1 INPUT_BOUNDARY trusted 不含 $HERMES_HOME 静态措辞",
+                       "$HERMES_HOME" not in tb and "HERMES_HOME" in ub, tb[:60]))
+    finally:
+        if before is None:
+            os.environ.pop("HERMES_HOME", None)
+        else:
+            os.environ["HERMES_HOME"] = before
 
 
 def _run_child_env(env_extra, mode, *args):

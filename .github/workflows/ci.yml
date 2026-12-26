@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2   # 声明一致性检查要读 HEAD~1 的 grandfather 上限（只许下降）
+          fetch-depth: 0   # 迭代9-R1：声明一致性检查要读受保护 base（origin/main）的 grandfather 上限（只许下降）；浅克隆读不到 → UNVERIFIED
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
@@ -41,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2   # 声明一致性检查要读 HEAD~1 的 grandfather 上限
+          fetch-depth: 0   # 迭代9-R1：同 portable——声明一致性检查要读受保护 base（origin/main）的 grandfather 上限
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"

@@ -69,6 +69,7 @@ PRECOND_CHECKER_KEYWORD = {
     "refs_readable": "for-each-ref",
     "full_history": "shallow",
     "head_prev_readable": "head~1",
+    "base_anchor": "merge-base",      # 迭代9-R1：ENTRY_CAP 外部锚（受保护 base）
     "schema_readable": "load_expect_schema",
 }
 
@@ -226,47 +227,120 @@ def main():
     pending_r4 = ["H13 跨仓声明数字（profile 类别数 / KB 60 题；forest 88→92 已在 fe6270f）— 另一线 D2"]
     checks.append(("回放未修 1 条显式 pending（不写假断言）", len(pending_r4) == 1, None))
 
-    # ---- 5) 迭代8-R3：ENTRY_CAP 长记忆（抬上限 + 补空提交洗完不掉）------------------
+    # ---- 5) 迭代9-R1：ENTRY_CAP 外部锚（受保护 base）—— 同提交抬 cap+baseline 洗不掉 -----------
     import importlib.util as _iu
     import shutil as _sh
     import tempfile as _tf
     spec = _iu.spec_from_file_location("_cdc_r3", os.path.join(REPO, "tools", "check_declaration_consistency.py"))
     cdc_mod = _iu.module_from_spec(spec)
     spec.loader.exec_module(cdc_mod)
-    capd = _tf.mkdtemp(prefix="r3cap-", dir="/tmp")
+    capb = _tf.mkdtemp(prefix="r3cap-", dir="/tmp")
     old_root, old_base = cdc_mod.ROOT, cdc_mod.CAP_BASELINE
-    try:
-        _git_init = lambda d: subprocess.run(["git", "init", "-q", "-b", "main"], cwd=d, check=True)
-        _git_c = lambda d, m: subprocess.run(
-            ["git", "-c", "user.name=ohtokaah-sys", "-c", "user.email=ohtok@users.noreply.github.com",
-             "commit", "-q", "--allow-empty", "-m", m], cwd=d, check=True)
-        _git_init(capd)
-        os.makedirs(os.path.join(capd, "tools"), exist_ok=True)
-        gf = os.path.join(capd, "tools", "declaration_grandfather.txt")
-        bl = os.path.join(capd, "tools", "entry_cap_baseline.json")
-        open(gf, "w").write("# ENTRY_CAP=2\n")
-        open(bl, "w").write('{"min_entry_cap": 2}\n')
-        subprocess.run(["git", "add", "-A"], cwd=capd, check=True)
-        _git_c(capd, "cap=2")
-        open(gf, "w").write("# ENTRY_CAP=5\n")            # 抬上限
-        subprocess.run(["git", "add", "-A"], cwd=capd, check=True)
-        _git_c(capd, "raise to 5")
-        _git_c(capd, "empty commit after raise")           # 补一空提交洗绿
-        cdc_mod.ROOT = pathlib.Path(capd)
-        cdc_mod.CAP_BASELINE = pathlib.Path(bl)
-        checks.append(("ENTRY_CAP 长记忆：全量仓 抬上限+补空提交 → prior_cap 仍=2",
-                       cdc_mod.prior_cap() == 2, {"prior": cdc_mod.prior_cap()}))
-        shd = capd + "-shallow"
-        subprocess.run(["git", "clone", "-q", "--depth", "2", "file://" + capd, shd],
+    origin = os.path.join(capb, "origin.git")
+    seed = os.path.join(capb, "seed")
+
+    def _g(d, *a):
+        return subprocess.run(["git", "-c", "user.name=ohtokaah-sys", "-c",
+                               "user.email=ohtok@users.noreply.github.com", *a],
+                              cwd=d, capture_output=True, text=True)
+
+    def _clone(dst, *extra):
+        subprocess.run(["git", "clone", "-q", *extra, "file://" + origin, dst],
                        capture_output=True, text=True, check=True)
-        cdc_mod.ROOT = pathlib.Path(shd)
-        cdc_mod.CAP_BASELINE = pathlib.Path(os.path.join(shd, "tools", "entry_cap_baseline.json"))
-        checks.append(("ENTRY_CAP 长记忆：浅克隆窗口只见新高值 → baseline 兜底 prior_cap 仍=2",
-                       cdc_mod.prior_cap() == 2, {"prior": cdc_mod.prior_cap()}))
+
+    def _use(d):
+        cdc_mod.ROOT = pathlib.Path(d)
+        cdc_mod.GRANDFATHER = pathlib.Path(os.path.join(d, "tools", "declaration_grandfather.txt"))
+        cdc_mod.CAP_BASELINE = pathlib.Path(os.path.join(d, "tools", "entry_cap_baseline.json"))
+
+    try:
+        os.makedirs(origin, exist_ok=True)
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", origin], check=True)
+        _clone(seed)
+        os.makedirs(os.path.join(seed, "tools"), exist_ok=True)
+        gf0 = os.path.join(seed, "tools", "declaration_grandfather.txt")
+        bl0 = os.path.join(seed, "tools", "entry_cap_baseline.json")
+        open(gf0, "w").write("# ENTRY_CAP=2\n")
+        open(bl0, "w").write('{"min_entry_cap": 2}\n')
+        _g(seed, "add", "-A")
+        _g(seed, "commit", "-q", "-m", "cap=2")
+        _g(seed, "push", "-q", "origin", "main")
+
+        # ① 同提交抬 ENTRY_CAP + baseline=5，再补空提交 → prior_cap 仍取受保护 base 的 2
+        raise_dir = os.path.join(capb, "raise")
+        _clone(raise_dir)
+        open(os.path.join(raise_dir, "tools", "declaration_grandfather.txt"), "w").write("# ENTRY_CAP=5\n")
+        open(os.path.join(raise_dir, "tools", "entry_cap_baseline.json"), "w").write('{"min_entry_cap": 5}\n')
+        _g(raise_dir, "add", "-A")
+        _g(raise_dir, "commit", "-q", "-m", "raise both to 5")
+        _g(raise_dir, "commit", "-q", "--allow-empty", "-m", "empty after raise")
+        _use(raise_dir)
+        prior_raise = cdc_mod.prior_cap()
+        entries_raise, cap_raise = cdc_mod.load_grandfather()
+        fails_raise = []
+        cdc_mod._audit_cap(entries_raise, cap_raise, fails_raise)
+        checks.append(("ENTRY_CAP 外锚：同提交抬 ENTRY_CAP+baseline + 补空提交 → prior_cap 仍=2",
+                       prior_raise == 2, {"prior": prior_raise}))
+        checks.append(("ENTRY_CAP 外锚：抬到 5 → _audit_cap 必红（只许降不许升）",
+                       any("只许下降不许上升" in m for m in fails_raise), fails_raise[:2]))
+
+        # ② 正常只降（2→1）→ 绿
+        down_dir = os.path.join(capb, "down")
+        _clone(down_dir)
+        open(os.path.join(down_dir, "tools", "declaration_grandfather.txt"), "w").write("# ENTRY_CAP=1\n")
+        open(os.path.join(down_dir, "tools", "entry_cap_baseline.json"), "w").write('{"min_entry_cap": 1}\n')
+        _g(down_dir, "add", "-A")
+        _g(down_dir, "commit", "-q", "-m", "lower to 1")
+        _use(down_dir)
+        e_d, c_d = cdc_mod.load_grandfather()
+        fails_down = []
+        cdc_mod._audit_cap(e_d, c_d, fails_down)
+        checks.append(("ENTRY_CAP 外锚：只降（2→1）→ prior=2 且不报",
+                       cdc_mod.prior_cap() == 2 and not fails_down, fails_down[:2]))
+
+        # ③ 无 base 锚（本地仓，无 origin/main、非 merge commit）→ UNVERIFIED(rc=2)，不是 PASS
+        nobase = os.path.join(capb, "nobase")
+        subprocess.run(["git", "init", "-q", "-b", "main", nobase], check=True)
+        os.makedirs(os.path.join(nobase, "tools"), exist_ok=True)
+        open(os.path.join(nobase, "tools", "declaration_grandfather.txt"), "w").write("# ENTRY_CAP=2\n")
+        open(os.path.join(nobase, "tools", "entry_cap_baseline.json"), "w").write('{"min_entry_cap": 2}\n')
+        _g(nobase, "add", "-A")
+        _g(nobase, "commit", "-q", "-m", "c1")
+        _use(nobase)
+        unmet_nb = cdc_mod.precondition_failures()
+        rc_nb = cdc_mod.main()
+        checks.append(("ENTRY_CAP 外锚：无 base 锚 → unmet 含 no-base-anchor 且 main rc=2",
+                       "no-base-anchor" in unmet_nb and rc_nb == 2, {"unmet": unmet_nb, "rc": rc_nb}))
+
+        # ④ base 上 baseline 被删（grandfather 还在）→ UNVERIFIED（no-base-baseline），不给绿
+        nobl = os.path.join(capb, "nobaseline")
+        _clone(nobl)
+        os.remove(os.path.join(nobl, "tools", "entry_cap_baseline.json"))
+        _g(nobl, "add", "-A")
+        _g(nobl, "commit", "-q", "-m", "drop baseline")
+        open(os.path.join(nobl, "README.md"), "w").write("t\n")
+        _g(nobl, "add", "-A")
+        _g(nobl, "commit", "-q", "-m", "c2 after drop")
+        _g(nobl, "push", "-q", "origin", "main")
+        _use(nobl)
+        unmet_nbl = cdc_mod.precondition_failures()
+        checks.append(("ENTRY_CAP 外锚：受保护 base 上 baseline 缺 → unmet 含 no-base-baseline",
+                       "no-base-baseline" in unmet_nbl, {"unmet": unmet_nbl}))
+        # 复位 origin/main=2 供 ⑤ 用
+        _g(seed, "push", "-q", "-f", "origin", "main")
+
+        # ⑤ 浅窗口（depth=2）看不到旧值 → 用 base 锚：仍不假绿
+        _g(raise_dir, "push", "-q", "origin", "HEAD:refs/heads/feat")
+        shd = os.path.join(capb, "shallow2")
+        _clone(shd, "--depth", "2", "--branch", "feat")
+        _use(shd)
+        prior_shd = cdc_mod.prior_cap()
+        rc_shd = cdc_mod.main()
+        checks.append(("ENTRY_CAP 外锚：depth=2 浅克隆不因看不到旧值而假绿（prior∈{None,2} 且 rc≠0）",
+                       prior_shd in (None, 2) and rc_shd == 2, {"prior": prior_shd, "rc": rc_shd}))
     finally:
         cdc_mod.ROOT, cdc_mod.CAP_BASELINE = old_root, old_base
-        _sh.rmtree(capd, ignore_errors=True)
-        _sh.rmtree(capd + "-shallow", ignore_errors=True)
+        _sh.rmtree(capb, ignore_errors=True)
 
     failed = [c for c in checks if not c[1]]
     for name, ok, data in checks:

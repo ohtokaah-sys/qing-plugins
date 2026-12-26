@@ -22,18 +22,26 @@
 迭代8-R2b：**弃用 `.gitignore` / `git check-ignore` 作为安全边界**（它是输入方可改写的代理属性：
 目标仓往 `.gitignore` 加 `*.md` 就能把文件判成「仓外」）。判据改回**本质属性**——路径（raw 与
 realpath 两向）在任意 git worktree 内，或在本包仓树内 → 仓内；唯一例外是**静态可信临时根**
-（`$HERMES_HOME/cache`，默认 TMPDIR 落点 `~/.hermes/cache/scratch` 在此之下），它不是靠 `.gitignore`
+（passwd 锚定 `~/.hermes/cache`，默认 TMPDIR 落点 `~/.hermes/cache/scratch` 在此之下；`$HERMES_HOME`
+只作校验过的 env_derived 根，不再直接从 env 派生，迭代9-R1），它不是靠 `.gitignore`
 开的口子。目标仓即使在 `/tmp` 也照受保护。符号链接按 raw/real 两向都判，指向仓里/从仓里指出去都算仓内。
 """
+import logging
 import os
 
+_LOG = logging.getLogger(__name__)
+
 # 迭代8-R2b：输入信任边界表 + 前置条件（R3 元测试断言非空）
+# 迭代9-R1：env 派生不得标 static/trusted —— 可信根基准改 passwd 锚定的账号 ~/.hermes（不读 $HOME），
+#   $HERMES_HOME（env）只在校验通过（落账号 .hermes 树内、非他仓、不与他仓树相交）时作 env_derived 根。
 INPUT_BOUNDARY = {
     "trusted": ["静态常量 REPO_TREE（由模块位置推出）", "静态白名单（.git 目录形态）",
-                "静态可信临时根（$HERMES_HOME/cache，含其下 TMPDIR）"],
+                "静态可信临时根（passwd 锚定 ~/.hermes/cache 与 ~/.hermes/cron/output，含其下 TMPDIR）"],
     "untrusted": ["HERMES_DG_REPO_ROOT（env）", "任意路径（含符号链接/相对路径/不存在路径）",
                   ".gitignore / git check-ignore 输出（输入方可改写的代理属性，已弃用）",
-                  "TMPDIR（仅当它落在 Hermes cache 下才信）"],
+                  "HERMES_HOME（env）—— 只作 env_derived 根，须过校验且永不标 static/trusted",
+                  "TMPDIR（仅当它落在可信 cache 根下才信）",
+                  "显式 --trusted-root 之外的任何运行时根参数"],
     "derived": ["_safe_abspath(path)（realpath 后）",
                 "_in_git_worktree(path)（worktree 本质属性；不再看 gitignore）"],
 }
@@ -108,18 +116,80 @@ def _account_home() -> str:
         return os.path.expanduser("~")
 
 
+# 迭代9-R1：显式可信根登记（--trusted-root 的库内接口）—— 不经 env，显式调用才生效，写日志留痕。
+_EXPLICIT_TRUSTED_ROOTS = []
+
+
+def _account_hermes_tree() -> str:
+    """passwd 锚定的账号 ~/.hermes（不看 $HOME / $HERMES_HOME env）。"""
+    return _safe_abspath(os.path.join(_account_home(), ".hermes"))
+
+
+def _root_intersects_repo(r: str) -> bool:
+    """双向包含校验（迭代9-R1）：根 inside 仓树 或 仓树 inside 根 → 拒绝/不信任。"""
+    rr = _safe_abspath(r)
+    return _under(rr, REPO_TREE) or _under(REPO_TREE, rr)
+
+
+def _validated_env_hermes_home() -> str:
+    """$HERMES_HOME（env）校验（迭代9-R1）—— 通过才作 env_derived 根，永不标 static/trusted。
+
+    通过条件：存在且是目录；落在账号 ~/.hermes 树内（profile 目录）；不与他仓树相交；
+    自身最近的 git worktree 只能是账号 ~/.hermes 本身（指到某个仓里 → 丢弃）。
+    """
+    raw = (os.environ.get("HERMES_HOME") or "").strip()
+    if not raw:
+        return ""
+    cand = _safe_abspath(raw)
+    acct = _account_hermes_tree()
+    if not os.path.isdir(cand) or not _under(cand, acct):
+        return ""
+    if _root_intersects_repo(cand):
+        return ""
+    w = _git_worktree_root(cand)
+    if w and _safe_abspath(w) != acct:
+        return ""
+    return cand
+
+
+def register_trusted_root(path: str, note: str = "") -> tuple:
+    """显式可信根（迭代9-R1，--trusted-root 的库内接口）：同样过双向包含校验 + worktree 校验，日志留痕。"""
+    cand = _safe_abspath(path)
+    w = _git_worktree_root(cand)
+    wt_ok = (not w) or _safe_abspath(w) == _account_hermes_tree()
+    ok = os.path.isdir(cand) and not _root_intersects_repo(cand) and wt_ok
+    if ok:
+        _EXPLICIT_TRUSTED_ROOTS.append(cand)
+        _LOG.warning("TRUSTED-ROOT-EXPLICIT %s note=%r", cand, note)
+    else:
+        _LOG.warning("TRUSTED-ROOT-REJECTED %s note=%r (inside repo tree / contains repo tree)",
+                     cand, note)
+    return cand, ok
+
+
 def _trusted_runtime_roots() -> list:
-    bases = {_hermes_root(), os.path.join(_account_home(), ".hermes")}
+    """可信运行时根（迭代9-R1）：基准只认 passwd 锚定的 ~/.hermes；$HERMES_HOME 只作校验过的
+    env_derived 根；任何与仓树有包含关系的根一律拒绝（不再从 env 直接派生可信根）。"""
+    bases = [_account_hermes_tree()]
+    envh = _validated_env_hermes_home()
+    if envh:
+        bases.append(envh)
     roots = []
     for b in bases:
+        if _root_intersects_repo(b):
+            continue
         for sub in _TRUSTED_RUNTIME_SUBDIRS:
-            roots.append(_safe_abspath(os.path.join(b, sub)))
+            r = _safe_abspath(os.path.join(b, sub))
+            if not _root_intersects_repo(r):
+                roots.append(r)
+    for r in list(_EXPLICIT_TRUSTED_ROOTS):
+        if not _root_intersects_repo(r):
+            roots.append(r)
     t = (os.environ.get("TMPDIR") or "").strip()
     if t:
         tp = _safe_abspath(t)
-        cache = _safe_abspath(os.path.join(_hermes_root(), "cache"))
-        # TMPDIR 只有在它落在 Hermes cache 下才信；否则忽略（防 env 把 TMPDIR 指到仓内开口子）
-        if _under(tp, cache):
+        # TMPDIR 只有在它落在可信 cache 根下才信；否则忽略（防 env 把 TMPDIR 指到仓内开口子）
+        if any(_under(tp, r) for r in roots) and not _root_intersects_repo(tp):
             roots.append(tp)
     return roots
 
