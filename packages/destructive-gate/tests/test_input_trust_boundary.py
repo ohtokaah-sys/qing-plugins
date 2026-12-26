@@ -77,6 +77,18 @@ def _child_env_root(target):
     return None
 
 
+def _child_probe(json_path):
+    _load_pkg()
+    rep = importlib.import_module(NS + ".rules.repotree")
+    s2d = importlib.import_module(NS + ".state.s2d")
+    targets = json.load(open(json_path))
+    out = {}
+    for name, p in targets.items():
+        out[name] = {"in_repo": rep.in_repo_tree(p), "exempt": s2d._s2d_exempt(p)}
+    out["_root"] = {"root": rep.REPO_TREE, "hermes": rep._hermes_root()}
+    print(json.dumps(out))
+
+
 def _child_evidence(repo_dir):
     ev_path = os.path.join(REPO, "tools", "evidence.py")
     spec = importlib.util.spec_from_file_location("ev_r1_tib", ev_path)
@@ -134,6 +146,71 @@ def main():
         checks.append(("HERMES_DG_REPO_ROOT=本仓 接受", r2c["in_repo"] is True and r2c["root"] == os.path.realpath(REPO), r2c))
         r1b = _child_s2d_with_env({"HERMES_S2D_EXEMPT_EXTRA": "/tmp/"}, f, other_tmp)
         checks.append(("HERMES_S2D_EXEMPT_EXTRA=/tmp 打不穿仓内", r1b["exempt_repo_file"] is False, r1b))
+
+        # 2b) 迭代8-R2b 豁免链（S5）：本质属性边界 + 否决层 + 可信临时根
+        readme = os.path.join(repo, "README.md")
+        open(readme, "w").write("# r\n")
+        _git(repo, "add", "README.md")
+        _git(repo, "commit", "-q", "-m", "readme")
+        open(os.path.join(repo, ".gitignore"), "w").write("*.md\n")
+        _git(repo, "add", ".gitignore")
+        _git(repo, "commit", "-q", "-m", "ignore-md")
+        bak = os.path.join(repo, "README.md.bak")
+        open(bak, "w").write("# b\n")
+        orig = os.path.join(repo, "README.md.orig")
+        open(orig, "w").write("# o\n")
+        tilde = os.path.join(repo, "README.md~")
+        open(tilde, "w").write("# t\n")
+        outside_target = os.path.join(tmp, "outside.txt")
+        open(outside_target, "w").write("o\n")
+        link_out = os.path.join(repo, "link-to-outside")
+        os.symlink(outside_target, link_out)
+        link_in_dir = os.path.join(tmp, "link-to-repo")
+        os.symlink(repo, link_in_dir)
+        fake_home = os.path.join(tmp, "fake_hermes")
+        os.makedirs(os.path.join(fake_home, "cache", "scratch"))
+        os.makedirs(os.path.join(fake_home, "memories"))
+        os.makedirs(os.path.join(fake_home, "state"))
+        cache_file = os.path.join(fake_home, "cache", "scratch", "tmp.txt")
+        open(cache_file, "w").write("t\n")
+        mem_file = os.path.join(fake_home, "memories", "MEMORY.md")
+        open(mem_file, "w").write("m\n")
+        st_file = os.path.join(fake_home, "state", "x.json")
+        open(st_file, "w").write("{}\n")
+        targets = {"readme": readme, "bak": bak, "orig": orig, "tilde": tilde,
+                   "link_out": link_out, "link_in": os.path.join(link_in_dir, "README.md"),
+                   "cache": cache_file, "mem": mem_file, "state": st_file}
+        tj = os.path.join(tmp, "targets.json")
+        json.dump(targets, open(tj, "w"))
+        base_r2b = {"HERMES_DG_S2D": "on", "HERMES_DG_S2D_GATE": STUB_GATE, "HERMES_HOME": fake_home}
+        r8 = _run_child_env(base_r2b, "probe", tj)
+        checks.append(("仓内 README.md.bak 不豁免",
+                       r8["bak"]["in_repo"] is True and r8["bak"]["exempt"] is False, r8["bak"]))
+        checks.append(("仓内 README.md.orig 不豁免",
+                       r8["orig"]["in_repo"] is True and r8["orig"]["exempt"] is False, r8["orig"]))
+        checks.append(("仓内 README.md~ 不豁免",
+                       r8["tilde"]["in_repo"] is True and r8["tilde"]["exempt"] is False, r8["tilde"]))
+        checks.append((".gitignore 写 *.md 后 README.md 仍仓内不豁免",
+                       r8["readme"]["in_repo"] is True and r8["readme"]["exempt"] is False, r8["readme"]))
+        checks.append(("仓内符号链接指向仓外仍保护",
+                       r8["link_out"]["in_repo"] is True and r8["link_out"]["exempt"] is False, r8["link_out"]))
+        checks.append(("仓外符号链接指向仓内仍保护",
+                       r8["link_in"]["in_repo"] is True and r8["link_in"]["exempt"] is False, r8["link_in"]))
+        checks.append(("静态可信临时根 cache/scratch 仍豁免",
+                       r8["cache"]["in_repo"] is False and r8["cache"]["exempt"] is True, r8["cache"]))
+        b4 = dict(base_r2b)
+        b4["HERMES_S2D_EXEMPT_EXTRA"] = os.path.join(fake_home, "memories") + os.pathsep + os.path.join(fake_home, "state")
+        r9 = _run_child_env(b4, "probe", tj)
+        checks.append(("EXEMPT_EXTRA=memories|state 仍不豁免",
+                       r9["mem"]["exempt"] is False and r9["state"]["exempt"] is False, r9))
+        r10 = _child_env_root_with_env(os.path.join(REPO, "packages"), f)
+        checks.append(("DG_REPO_ROOT=子目录 → 回落真根", r10["root"] == os.path.realpath(REPO), r10))
+        link_repo = os.path.join(tmp, "lnk-repo")
+        os.symlink(REPO, link_repo)
+        r10b = _child_env_root_with_env(os.path.join(link_repo, "packages"), f)
+        checks.append(("DG_REPO_ROOT=经符号链接的子目录 → 回落真根", r10b["root"] == os.path.realpath(REPO), r10b))
+        r10c = _child_env_root_with_env("/nonexistent-xyz-r2b", f)
+        checks.append(("DG_REPO_ROOT=不存在 → 回落真根", r10c["root"] == os.path.realpath(REPO), r10c))
 
         # 3) 浅克隆 identity：rc=2 + SHALLOW → UNVERIFIED/PARTIAL
         src = os.path.join(tmp, "src")
@@ -225,6 +302,8 @@ if __name__ == "__main__":
             _child_env_root(sys.argv[3])
         elif mode == "evidence":
             _child_evidence(sys.argv[3])
+        elif mode == "probe":
+            _child_probe(sys.argv[3])
         else:
             sys.exit(3)
     else:

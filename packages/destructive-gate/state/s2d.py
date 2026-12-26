@@ -40,6 +40,40 @@ _S2D_FILE_RULES = ('FILE-001', 'FILE-002', 'FILE-003', 'FILE-004')
 #    豁免路径 = 纯生成物（cron 输出/kaah 产出/tmp），非生产配置。生产文件（scripts/plugins/config/state 等）不豁免。
 # 2026-10-10 审查 bef4c5b3 修：前两条同样走 _hermes_root()——否则非 default profile 下，
 #   本 profile 的 cron 产出/缓存**不在**豁免面内 ⇒ 正常作业被误拦（方向相反、同一根因）。
+# 迭代8-R2b：否决目录（静态）—— 这些目录永不被 §2D 豁免，也不接受 HERMES_S2D_EXEMPT_EXTRA 放行。
+_S2D_VETO_PREFIXES = (
+    os.path.join(_hermes_root(), "memories") + os.sep,
+    os.path.join(_hermes_root(), "state") + os.sep,
+    "/mnt/nas/",
+)
+
+
+def _s2d_hits_veto(path) -> bool:
+    """路径命中否决区（子路径，或父路径覆盖到否决区）→ True。raw / real 两向都看。"""
+    cands = {str(path)}
+    try:
+        cands.add(os.path.realpath(os.path.abspath(os.path.expanduser(str(path)))))
+    except Exception:  # noqa: BLE001  # reason: 路径解析失败时只剩 raw 参与否决判定，不会因此放宽
+        pass
+    for c in cands:
+        cs = str(c).rstrip(os.sep) + os.sep
+        for v in _S2D_VETO_PREFIXES:
+            if cs.startswith(v) or v.startswith(cs):
+                return True
+    return False
+
+
+def _s2d_extra_prefixes():
+    """HERMES_S2D_EXEMPT_EXTRA：只收**非否决**前缀；覆盖到否决区（含其父目录）的整条丢弃。"""
+    out = []
+    for p in filter(None, (os.environ.get("HERMES_S2D_EXEMPT_EXTRA") or "").split(os.pathsep)):
+        pref = os.path.expanduser(p).rstrip(os.sep) + os.sep
+        if _s2d_hits_veto(pref):
+            continue  # 迭代8-R2b：env extra 不得给否决目录开口子
+        out.append(pref)
+    return out
+
+
 _S2D_EXEMPT_PREFIXES = (
     os.path.join(_hermes_root(), "cron", "output") + os.sep,
     os.path.join(_hermes_root(), "cache") + os.sep,
@@ -47,8 +81,7 @@ _S2D_EXEMPT_PREFIXES = (
     os.path.expanduser("~/hermes-local/产出区/"),  # v5: 产出隔离区（门禁重定向目标，防循环）
     # 2026-12-20 公开仓隐私清理：私有产出目录不再写死路径，改由 HERMES_S2D_EXEMPT_EXTRA 注入
     #   （os.pathsep 分隔）；未设置时**不额外豁免任何目录** —— 方向偏严，不会放宽判定。
-    *[os.path.expanduser(p).rstrip(os.sep) + os.sep for p in
-      filter(None, (os.environ.get("HERMES_S2D_EXEMPT_EXTRA") or "").split(os.pathsep))],
+    *_s2d_extra_prefixes(),
 )
 
 
@@ -84,12 +117,15 @@ def _s2d_exempt(path: str) -> bool:
     在备份根上失去了 §2D 拦截。误豁免看不见（备份没了），机械档瞎掉看得见（红警/死锁）。
     这里**不另抄任何名单**，仍然只消费 gate 的退出码 + 转述 gate 的出声行。
     """
-    if _is_backup_artifact(path):
-        return True
+    if _s2d_hits_veto(path):
+        return False
     # 迭代7-Q：仓树内路径**永不被 §2D 豁免** —— 不仅是 '/tmp/'，也覆盖 HERMES_S2D_EXEMPT_EXTRA 注入前缀、
     # 一次性 helper 单次/批量结果与 _EPH_STATE 缓存（仓内路径不因任何前缀/缓存/helper 返回 ephemeral 放行）。
+    # 迭代8-R2b：仓树判定**先于**备份语义 —— 仓内 README.md.bak/.orig/~ 仍属仓内，不得因备份形状而免 §2D。
     if in_repo_tree(path):
         return False
+    if _is_backup_artifact(path):
+        return True
     if any(path.startswith(prefix) for prefix in _S2D_EXEMPT_PREFIXES):
         return True
     # E21：先看本次调用批量预取的结果；批量判据失败时**不补跑**（有界 + fail-closed）。

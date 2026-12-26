@@ -19,7 +19,10 @@
   B claim fixtures（packages/destructive-gate/tests/test_claim_fixtures.py）rc=0
   C legacy_xcopy 夹具（legacy/destructive-gate/legacy_xcopy_backup_20261122.py）rc=0 且 fail=0
     - C3/C5（空白 HOME/helper 缺）：skip>0 且可见（CASES 行带 skip 计数）
-    - C1/C2/C4（HOME 有 .hermes 或至少 helper 在）：skip 必须=0（跑全套）
+    - C1/C2/C4（HOME 有 .hermes 或至少 helper 在）：fail=0，skip 必须**只**来自公开部署不可判定的
+      3 条（N5 / N5b / C15，公开仓不含私有判据）——迭代8-R2b 起逐名核对 SKIP-DETAIL：
+      出现任何新的意外 SKIP 判 FAIL。旧版写「skip 必须=0」与实测不符（实测恒 skip=3），
+      且用 `with_helper=True → 恒 True` 放行，已删。
 
 用法：python3 tools/env_matrix.py [--json]   rc 0=全格通过 / 1=有红
 """
@@ -38,6 +41,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = sys.executable or "python3"
 IGNORE = shutil.ignore_patterns(".git", "__pycache__", "*.pyc", ".pytest_cache")
 CASES_RE = re.compile(r"CASES pass=(\d+) fail=(\d+) skip=(\d+) of (\d+)")
+SKIP_DETAIL_RE = re.compile(r"^SKIP-DETAIL (.+?) · ", flags=re.M)
+# 迭代8-R2b：公开仓里**结构性**不可判定的 3 条（私有部署判据/示例外挂盘不在公开仓）。
+# helper 格的 skip 必须逐名等于这三条 —— 出现任何新 SKIP 即 FAIL（不再 with_helper→恒 True）。
+PUBLIC_ONLY_SKIPS = frozenset({
+    "N5 同目录 .bak.s2d-<ts>→放行",
+    "N5b 同目录 .bak(mtime)→放行",
+    "C15 自动发现根→放行",
+})
 
 
 def _make_tree(base: str, repo_parent: str, with_helper: bool) -> tuple[str, str]:
@@ -117,8 +128,13 @@ def _cell(name, *, repo_in_tmp, home_tmp_home, tmpdir_tmp, with_helper):
         p, f, s, n = map(int, m.groups())
         rec["legacy_skip"], rec["legacy_fail"] = s, f
         got_skip = f"pass={p} fail={f} skip={s} of {n}"
-        # 有 helper 的格：只要求不 FAIL；空白 HOME/helper 缺的格：必须显式 SKIP（skip>0）
-        cond = (f == 0) and (s > 0 if not with_helper else True)
+        skip_names = set(SKIP_DETAIL_RE.findall(out))
+        # 迭代8-R2b：helper 格不再恒 True —— skip 必须逐名等于「公开部署不可判定」三条；
+        # 缺 helper / 空白 HOME 的格：必须有显式 SKIP（skip>0）。
+        if with_helper:
+            cond = (f == 0) and (skip_names == PUBLIC_ONLY_SKIPS) and (s == len(PUBLIC_ONLY_SKIPS))
+        else:
+            cond = (f == 0) and (s > 0)
         rec["checks"]["legacy_xcopy"] = ("PASS " if cond else "FAIL ") + got_skip
         rec["ok"] = rec["ok"] and cond
         if not with_helper:

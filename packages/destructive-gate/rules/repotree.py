@@ -19,25 +19,31 @@
 缺省按包位置（`packages/<pkg>/…`）向上找 `.git` 或 `packages/destructive-gate` 目录，找不到时按包布局上溯 4 层兜底。
 
 另外（迭代7-Q）：插件从 HOME 加载、Agent 实际目标仓在 `/tmp` 时，目标仓内路径同样必须受保护。
-判定是**性质**而不是**位置**（迭代7-R1b 修正）：路径在任意 git worktree 内 **且未被 git 忽略**
-（`git -C <root> check-ignore` rc=0 ⇒ 忽略 ⇒ 不算仓内）才算仓内。只看"在某个 `.git` 下面"会误伤
-落在 git 仓库工作区里的缓存/临时目录（例：`~/.hermes` 本身是 git 仓，其 `cache/` 被 `.gitignore` 忽略，
-而 `TMPDIR` 就在 `~/.hermes/cache/scratch`）。check-ignore 出错一律 fail-closed ⇒ 算仓内。
-不缓存（新建仓/新 .gitignore 后不会拿陈旧结论）。
+迭代8-R2b：**弃用 `.gitignore` / `git check-ignore` 作为安全边界**（它是输入方可改写的代理属性：
+目标仓往 `.gitignore` 加 `*.md` 就能把文件判成「仓外」）。判据改回**本质属性**——路径（raw 与
+realpath 两向）在任意 git worktree 内，或在本包仓树内 → 仓内；唯一例外是**静态可信临时根**
+（`$HERMES_HOME/cache`，默认 TMPDIR 落点 `~/.hermes/cache/scratch` 在此之下），它不是靠 `.gitignore`
+开的口子。目标仓即使在 `/tmp` 也照受保护。符号链接按 raw/real 两向都判，指向仓里/从仓里指出去都算仓内。
 """
 import os
-import subprocess
 
-# 迭代7-R3：输入信任边界表 + 前置条件（R3 元测试 test_registry 断言非空）
+# 迭代8-R2b：输入信任边界表 + 前置条件（R3 元测试断言非空）
 INPUT_BOUNDARY = {
-    "trusted": ["静态常量 REPO_TREE（由模块位置推出）", "静态白名单（.git 目录形态）"],
+    "trusted": ["静态常量 REPO_TREE（由模块位置推出）", "静态白名单（.git 目录形态）",
+                "静态可信临时根（$HERMES_HOME/cache，含其下 TMPDIR）"],
     "untrusted": ["HERMES_DG_REPO_ROOT（env）", "任意路径（含符号链接/相对路径/不存在路径）",
-                  "git check-ignore 输出（可能出错）"],
-    "derived": ["_safe_abspath(path)（realpath 后）", "_in_git_worktree(path)（worktree ∧ 未被 git 忽略，判不了 fail-closed）"],
+                  ".gitignore / git check-ignore 输出（输入方可改写的代理属性，已弃用）",
+                  "TMPDIR（仅当它落在 Hermes cache 下才信）"],
+    "derived": ["_safe_abspath(path)（realpath 后）",
+                "_in_git_worktree(path)（worktree 本质属性；不再看 gitignore）"],
 }
 PRECONDITIONS = ()
 
 _MAX_WALK = 64
+
+
+def _hermes_root() -> str:
+    return os.environ.get("HERMES_HOME") or os.path.join(os.path.expanduser("~"), ".hermes")
 
 
 def _safe_abspath(raw: str) -> str:
@@ -51,26 +57,8 @@ def _under(path: str, root: str) -> bool:
     return p == r or p.startswith(r)
 
 
-def _valid_env_root() -> str:
-    """HERMES_DG_REPO_ROOT 校验：无效值一律忽略（回落自动探测），不得成为绕过口。"""
-    env = (os.environ.get("HERMES_DG_REPO_ROOT") or "").strip()
-    if not env:
-        return ""
-    cand = _safe_abspath(env)
-    here = _safe_abspath(__file__)
-    if not cand or not here:
-        return ""
-    if not os.path.isdir(cand) or not _under(here, cand):
-        return ""
-    if not os.path.isdir(os.path.join(cand, "packages", "destructive-gate")):
-        return ""
-    return cand
-
-
-def _detect_repo_tree() -> str:
-    env = _valid_env_root()
-    if env:
-        return env
+def _module_repo_root() -> str:
+    """本包实际所在仓根（按 __file__ 真实祖先锚定，静态事实，不吃 env）。"""
     here = _safe_abspath(__file__)
     d = os.path.dirname(here)
     for _ in range(_MAX_WALK):
@@ -84,7 +72,60 @@ def _detect_repo_tree() -> str:
     return os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(here))))
 
 
+def _valid_env_root() -> str:
+    """HERMES_DG_REPO_ROOT 校验（迭代8-R2b）：只接受与 __file__ 锚定仓根**完全相同**的 realpath。
+
+    子目录 / 符号链接指到他处 / 不存在 / 无关目录 → 一律回落真根（E8 B2 的「收窄绕过」关闭）。
+    指到真根自己的符号链接（realpath 后相等）等价真根 → 放行，与自动探测同一结果。
+    """
+    env = (os.environ.get("HERMES_DG_REPO_ROOT") or "").strip()
+    if not env:
+        return ""
+    cand = _safe_abspath(env)
+    root = _module_repo_root()
+    if not root or cand != root or not os.path.isdir(cand):
+        return ""
+    return cand
+
+
+def _detect_repo_tree() -> str:
+    return _valid_env_root() or _module_repo_root()
+
+
 REPO_TREE = _detect_repo_tree()
+
+# 迭代8-R2b：静态可信运行时根 —— 只有这里面的路径不算「仓内」（即便 $HERMES_HOME 本身是 git 仓）。
+# 名单写死在代码里（不读被审仓的 .gitignore）：cache（含 TMPDIR 默认落点 scratch）与 cron/output。
+_TRUSTED_RUNTIME_SUBDIRS = ("cache", os.path.join("cron", "output"))
+
+
+def _account_home() -> str:
+    """账号真实 home（passwd 查，不看 $HOME）：HOME 被清空/改写时可信根仍锚在真实位置。"""
+    try:
+        import pwd
+        return pwd.getpwuid(os.getuid()).pw_dir
+    except Exception:  # noqa: BLE001  # reason: 无 passwd（容器/异常环境）→ 退回 expanduser，方向偏严
+        return os.path.expanduser("~")
+
+
+def _trusted_runtime_roots() -> list:
+    bases = {_hermes_root(), os.path.join(_account_home(), ".hermes")}
+    roots = []
+    for b in bases:
+        for sub in _TRUSTED_RUNTIME_SUBDIRS:
+            roots.append(_safe_abspath(os.path.join(b, sub)))
+    t = (os.environ.get("TMPDIR") or "").strip()
+    if t:
+        tp = _safe_abspath(t)
+        cache = _safe_abspath(os.path.join(_hermes_root(), "cache"))
+        # TMPDIR 只有在它落在 Hermes cache 下才信；否则忽略（防 env 把 TMPDIR 指到仓内开口子）
+        if _under(tp, cache):
+            roots.append(tp)
+    return roots
+
+
+def _is_trusted_tmp(path: str) -> bool:
+    return any(_under(path, r) for r in _trusted_runtime_roots())
 
 
 def _git_worktree_root(path: str) -> str:
@@ -103,42 +144,23 @@ def _git_worktree_root(path: str) -> str:
     return ""
 
 
-def _git_ignored(path: str, root: str):
-    """三态：True=ignored；False=未忽略；None=无法判断（出错/超时/缺 git/不在 root 下）。"""
-    try:
-        rel = os.path.relpath(path, root)
-    except ValueError:
-        return None
-    try:
-        r = subprocess.run(["git", "-C", root, "check-ignore", "-q", "--", rel],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
-    except Exception:  # noqa: BLE001
-        # reason: git 缺失/超时/被拦 → 判断不了是否忽略 → 上层按仓内 fail-closed
-        return None
-    if r.returncode == 0:
-        return True
-    if r.returncode == 1:
-        return False
-    return None
-
-
 def _in_git_worktree(path: str) -> bool:
-    """在 git worktree 内且未被忽略 → True。新建/不存在路径同样按 .gitignore 规则判。
-    无法判断（None）⇒ fail-closed 当仓内（宁可多拦，不可放行仓内文件）。"""
-    root = _git_worktree_root(path)
-    if not root:
-        return False
-    ign = _git_ignored(path, root)
-    if ign is None:
-        return True
-    return not ign
+    """在任意 git worktree 内 → True。迭代8-R2b：弃用 `.gitignore`（代理属性）作安全边界。"""
+    return bool(_git_worktree_root(path))
 
 
 def in_repo_tree(path: str) -> bool:
-    """路径落在本包仓树内，或在任意 git worktree 内且未被忽略 → True（raw / realpath 两向都算）。"""
+    """路径落在本包仓树内，或在任意 git worktree 内 → True（raw / realpath 两向都算）。
+
+    例外：静态可信运行时根（$HERMES_HOME/cache、/cron/output 与 cache 下 TMPDIR）不算仓内。
+    迭代8-R2b：不再使用 `git check-ignore` / `.gitignore` —— 目标仓加 `*.md` 到 .gitignore
+    不得把 `README.md` 变成「仓外」。
+    """
     raw = os.path.abspath(os.path.expanduser(str(path)))
     real = _safe_abspath(raw) or raw
     for p in (raw, real):
+        if _is_trusted_tmp(p):
+            continue
         if _under(p, REPO_TREE) or _in_git_worktree(p):
             return True
     return False
