@@ -73,6 +73,8 @@ STEPS = (
     # 它们红时 ci_entry 必须非 0（迭代7 时这两条 0 引用：红了 ci_entry 仍 23/23 —— 纸做的）。
     ("meta_r3", ["tests/meta/test_r3_invariants.py"], False),
     ("name_hygiene", ["tools/check_name_hygiene.py"], False),
+    # 迭代9-R3b：声明数字生成化 —— KNOWN_LIMITS 别名计数生成块与现算对账（手改文档/新提交含别名 → 红）
+    ("declarations", ["tools/gen_declarations.py", "--check"], False),
     # 30 分钟切片（examples/governed-agent-30min）：--check 对 expect.json；
     # --selftest-paths 断言运行期只读仓内文件（脱离宿主的机械证据）。
     # 目录被移走 ⇒ 子进程起不来 ⇒ 本步记 fail（不是「目录在仓里没人跑」）。
