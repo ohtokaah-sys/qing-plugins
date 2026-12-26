@@ -459,3 +459,17 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
 - 清理：`check_declaration_consistency._visible_history_caps`（R1 后无调用）已删。
 - 复跑：`python3 tools/check_patterns_mirror.py`（含双矩阵 selftest）；
   `python3 tools/check_patterns_mirror.py --generate`（改 JSON 后必须重生成 yaml）。
+
+## 2026-12-26 迭代9-R3c · 攻击面枚举表 + 棘轮
+
+- **表**：`tools/attack_surface.json`（25 行；维度 env × 判定点 × ref/路径形状 × 路径形态；每行 id/input/decision_point/
+  expected∈{PASS,FAIL,UNVERIFIED,break}/fixture=`path::needle`/status）；人读版 `docs/ATTACK_SURFACE.md` 由
+  `python3 tools/attack_surface_check.py --generate` 生成（手改 md → 红）。
+- **oracle**（`tools/attack_surface_check.py --check`，已接 `ci_entry`，26→27）四件事：① scope.env_sources（repotree/s2d/
+  evidence/pr_gate/hygiene/declaration）里代码直读的 env 必须全部入表（4 个：HERMES_HOME、HERMES_DG_REPO_ROOT、TMPDIR、
+  HERMES_S2D_EXEMPT_EXTRA；HOME/GIT_CONFIG_GLOBAL 走 env_extra_with_reason 说明非直读）；② tested 行的 fixture 文件与断言
+  字面必须在仓里找得到；③ 棘轮 untested ≤ 2（当前 2：TMPDIR / HOME 无独立夹具——如实列，不假绿）；④ md 与 JSON 逐字一致。
+- `--selftest`（6 条）：基线绿 / 加 untested 超棘轮红 / 删 fixture 红 / 代码加 env 未入表红 / 手改 md 红 / `--generate` 恢复绿。
+- 已知未覆盖（留后续）：packages/destructive-gate 其它模块（gate.py/patterns.py 等）与 examples/ 的 env 尚未纳入 env_sources；
+  TMPDIR/HOME 两行无夹具（棘轮锁 2，只许降）。
+- 复跑：`python3 tools/attack_surface_check.py --check`；`--selftest`；`--generate`。

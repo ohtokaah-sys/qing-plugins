@@ -75,6 +75,8 @@ STEPS = (
     ("name_hygiene", ["tools/check_name_hygiene.py"], False),
     # 迭代9-R3b：声明数字生成化 —— KNOWN_LIMITS 别名计数生成块与现算对账（手改文档/新提交含别名 → 红）
     ("declarations", ["tools/gen_declarations.py", "--check"], False),
+    # 迭代9-R3c：攻击面枚举表完整性 + 棘轮（env 覆盖 / fixture 存在 / md 一致；手改或漏格 → 红）
+    ("attack_surface", ["tools/attack_surface_check.py", "--check"], False),
     # 30 分钟切片（examples/governed-agent-30min）：--check 对 expect.json；
     # --selftest-paths 断言运行期只读仓内文件（脱离宿主的机械证据）。
     # 目录被移走 ⇒ 子进程起不来 ⇒ 本步记 fail（不是「目录在仓里没人跑」）。
