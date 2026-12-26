@@ -4,6 +4,14 @@ import os
 import subprocess
 import time
 
+# 迭代7-R3：输入信任边界表 + 前置条件（R3 元测试 test_registry 断言非空）
+INPUT_BOUNDARY = {
+    "trusted": ["静态前缀表 _S2D_EXEMPT_PREFIXES（仓内常量 + 校验后的 EXEMPT_EXTRA）", "_EPH_STATE 缓存（由 eph 写入）"],
+    "untrusted": ["HERMES_S2D_EXEMPT_EXTRA（env）", "待判路径（含符号链接）", "helper 返回的 ephemeral 判定结果"],
+    "derived": ["in_repo_tree(path)（仓内文件永不走豁免）", "path 的 abspath/realpath 形态"],
+}
+PRECONDITIONS = ()
+
 from ..rules.patterns import _hermes_root, logger
 from ..rules.repotree import in_repo_tree
 from .backup import _is_backup_artifact

@@ -13,6 +13,15 @@ import sys
 import time
 from typing import Any
 
+# 迭代7-R3：输入信任边界表 + 前置条件（R3 元测试 test_registry 断言非空）
+INPUT_BOUNDARY = {
+    "trusted": ["_EPH_STATE（本模块缓存）", "_S2D_EPH_BATCH_* 常量（仓内）"],
+    "untrusted": ["helper（s2d_gate.py）的 stdout/退出码", "env（HERMES_DG_S2D / HERMES_DG_S2D_GATE）",
+                  "待判路径（含符号链接）"],
+    "derived": ["in_repo_tree(path)（仓内文件不豁免、不进缓存）", "abspath/realpath 形态"],
+}
+PRECONDITIONS = ()
+
 from ..rules.patterns import logger
 from ..rules.repotree import in_repo_tree
 from .s2d_bridge import s2d_disabled_note, s2d_enabled, s2d_gate_path

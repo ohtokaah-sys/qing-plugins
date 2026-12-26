@@ -20,6 +20,5 @@
     "failinject_rule_id",
     "failinject_rule_id_empty"
   ],
-  "derived_keys": ["failinject_rule_id_empty"],
   "non_comparable_keys": ["note"]
 }

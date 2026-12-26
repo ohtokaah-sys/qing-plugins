@@ -31,7 +31,7 @@ INPUT_BOUNDARY = {
     "untrusted": ["README/md 反引号里的路径文本", "文件系统扫描结果（可能与 git 索引不一致）"],
     "derived": ["tracked_files（git ls-files）", "grandfather 条目与上限"],
 }
-PRECONDITIONS = ("git_worktree", "refs_readable", "full_history", "head_prev_readable")
+PRECONDITIONS = ("git_worktree", "full_history", "head_prev_readable")
 
 
 def _git_ok(*args: str) -> bool:

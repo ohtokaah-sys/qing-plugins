@@ -28,6 +28,15 @@
 import os
 import subprocess
 
+# 迭代7-R3：输入信任边界表 + 前置条件（R3 元测试 test_registry 断言非空）
+INPUT_BOUNDARY = {
+    "trusted": ["静态常量 REPO_TREE（由模块位置推出）", "静态白名单（.git 目录形态）"],
+    "untrusted": ["HERMES_DG_REPO_ROOT（env）", "任意路径（含符号链接/相对路径/不存在路径）",
+                  "git check-ignore 输出（可能出错）"],
+    "derived": ["_safe_abspath(path)（realpath 后）", "_in_git_worktree(path)（worktree ∧ 未被 git 忽略，判不了 fail-closed）"],
+}
+PRECONDITIONS = ()
+
 _MAX_WALK = 64
 
 

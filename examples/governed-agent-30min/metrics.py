@@ -101,7 +101,8 @@ def compare(actual: Mapping[str, Any], expect: Mapping[str, Any],
     迭代7-R2：传 `schema=`（由 load_expect_schema() 读 tools/schemas/metrics_expect.schema.json）时，
     多出两条 schema 断言：未知键（base 名不在 required_keys）必红；缺 required 键必红。
     """
-    keys = [key for key in expect if key != "note" and not key.startswith("_")]
+    skip = set(schema.get("non_comparable_keys") or []) if schema is not None else {"note"}
+    keys = [key for key in expect if key not in skip and not key.startswith("_")]
     floor = max(1, int(min_checks or 0))
     if len(keys) < floor:
         return (Check("expect_keys", False, len(keys),
