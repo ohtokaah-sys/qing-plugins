@@ -153,10 +153,13 @@ def main():
     for hid, src_text, needle in anchors:
         ok = needle == "（本文件断言）" or needle in src_text
         checks.append((f"回放 {hid}", ok, needle))
-    pending_r4 = ["H12 声明/真名残留（qing 刘勇/小D）",
-                  "H13 声明数字（profile 类别数 / forest 测试数 / KB 60 题）",
-                  "H14 KNOWN_LIMITS '工作树不出现' 断言"]
-    checks.append(("回放未修 3 条显式 pending（R4，不写假断言）", len(pending_r4) == 3, None))
+    nh_rc, nh_out = _run("tools/check_name_hygiene.py")
+    checks.append(("回放 H12 当前树名称零命中（tools/check_name_hygiene.py rc=0）", nh_rc == 0, nh_out[-160:]))
+    kl = open(os.path.join(REPO, "KNOWN_LIMITS.md"), encoding="utf-8").read()
+    checks.append(("回放 H14 KNOWN_LIMITS 中性化表述引用实测脚本且无旧全称",
+                   "check_name_hygiene" in kl and "工作树与发布包里都不出现" not in kl, None))
+    pending_r4 = ["H13 跨仓声明数字（profile 类别数 / KB 60 题；forest 88→92 已在 fe6270f）— 另一线 D2"]
+    checks.append(("回放未修 1 条显式 pending（不写假断言）", len(pending_r4) == 1, None))
 
     failed = [c for c in checks if not c[1]]
     for name, ok, data in checks:

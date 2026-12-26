@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """G3 可移植性加严扫描（三项）+ 陌生 HOME 行为夹具 —— 给 scripts/portability_check.sh 调用。
 
-三项（与 2026-12-24 小D 结论对齐）：
+三项（与 2026-12-24 复核结论对齐）：
   P1 出包引用：`Path(__file__)...parents[k]` 超出「文件所在目录到包根的层数」⇒ 越出包目录
      · 豁免只能来自仓库外的显式例外清单，代码里的 inline 注释不再有效
   P2 ~/.hermes 硬编码：包内 .py 的「路径样子」字符串字面量含 .hermes
      · **无条件禁豁免**（例外清单对 hermes 不生效）——必须写成 Path.home()/".hermes" 形态
   P3 host_only 规则：依赖本机 /mnt/ 挂载的条目必须标 host_only: true；patterns.py 必须按 HERMES_DG_HOST_RULES 过滤
 
-外部例外清单（小D 裁决 #2b：不随代码自改）：
+外部例外清单（评审裁决 #2b：不随代码自改）：
   路径 = env HERMES_DG_PORTABILITY_EXEMPTIONS，缺省 <repo 父目录>/portability_exemptions.yaml
   每条必填非空：file（仓库相对路径）、rule（仅 parents）、contains（命中行子串）、reason、signer。
   缺字段 / rule 非法 → fail-closed 报红；hermes 类条目一律不接受。

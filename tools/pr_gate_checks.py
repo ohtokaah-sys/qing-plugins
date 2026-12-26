@@ -90,7 +90,7 @@ def check_claims(plugin_dir: Path, catalog: Path | None = None):
         fails.append(f"README 宣称的规则 id 不在 patterns.yaml 实现里: {missing}")
     if not claimed:
         fails.append("README 未点名任何规则 id（无法对账）")
-    # 2026-12-24 小D #2d：claims 扩到 plugin.yaml / catalog 元数据
+    # 2026-12-24 评审 #2d：claims 扩到 plugin.yaml / catalog 元数据
     man_txt = _read(plugin_dir / "plugin.yaml")
     man = {}
     hooks = None

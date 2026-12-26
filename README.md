@@ -269,7 +269,8 @@ sha 与历史口径：基线文件里的 sha / 工作树状态**由命令写入*
 
 ### 人名规则：默认不查，但会把「没查」说出来
 
-公开仓不内置任何真实姓名或别名，因此 PERSON 维度默认**不做检查**。关键是它不装作查过：
+`privacy_scan.py` 的 PERSON 维度不做机械扫描（人名规则表不放进公开仓；扫描器以 `person_rule=off` 明示「这一维没扫」）。
+当前工作树里内部别名/真名为 0 命中由 `tools/check_name_hygiene.py` 独立核对（扫描 `git ls-files` 全部 tracked 文件，别名表以码点转义存放，脚本自身不带字面）；历史披露见 `KNOWN_LIMITS.md`（历史 commit 信息）。关键是它不装作查过：
 
 ```bash
 $ python3 tools/privacy_scan.py

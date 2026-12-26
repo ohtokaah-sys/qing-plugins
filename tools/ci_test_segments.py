@@ -4,7 +4,7 @@
 都转发到这里，谁都不许另写一套）。
 
 为什么有它：这四段原来写在 Makefile 的 recipe 里（shell 拼 rc），于是「跑回归」这件事硬依赖 make。
-Windows 上没装 make 时 `tools/gen_baseline.py` 直接 `FileNotFoundError: 'make'`（刘勇实测）。
+Windows 上没装 make 时 `tools/gen_baseline.py` 直接 `FileNotFoundError: 'make'`（Windows 无 make 环境实测）。
 把四段收进纯标准库 Python 后，基线生成不再需要 make；判据（哪四段、什么顺序、怎么汇总 rc）
 也只在这里写一次，Makefile 只是转发，不会各写一套。
 

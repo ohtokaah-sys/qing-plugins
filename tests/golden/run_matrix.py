@@ -70,7 +70,7 @@ def _link_hermes_into_home(home, sandbox_home):
 
     Linux/macOS：符号链接，零拷贝且与真机目录结构一致（行为不变）。
     Windows：普通用户默认没有 SeCreateSymbolicLinkPrivilege，os.symlink 直接抛
-    OSError(1314, 客户端没有所需的特权)（刘勇 2026-12-15 Win11 + py3.13 实跑），
+    OSError(1314, 客户端没有所需的特权)（维护者 2026-12-15 Win11 + py3.13 实跑），
     所以退两档——① junction（cmd /c mklink /J，不需要提升权限，仍是同一处目录，S* 用例
     依赖「~/.hermes 与 HERMES_HOME 同一处」的语义得以保留）；② junction 也建不起来才用
     目录副本（copytree）并把语义降级**出声**：副本模式下两处不再共享文件，谁靠这条不变量的

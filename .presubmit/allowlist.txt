@@ -1,7 +1,7 @@
 # P2 白名单（pr_presubmit_gate.py）：`路径:片段 → 理由｜复核：<人> <YYYY-MM-DD>`
 # 缺理由或缺复核人 = 整条不合格（脚本判 FAIL），白名单是"承认误报"的凭据，不是免检通道。
-scripts/portability_check.sh:sdir/app.py → 模板字符串里的示例占位路径，不是真实引用｜复核：小D 2026-12-20
-scripts/portability_check.sh:cdir/app.py → 同上（示例占位）｜复核：小D 2026-12-20
-tests/ci/test_ci_checks_degenerate.py:PLANTED_PROBE.py → 退化测试故意植入的不存在文件，用于验证判据会红｜复核：小D 2026-12-20
-tools/bump_catalog.md:catalog条目.yaml → 文档示例名，不是引用｜复核：小D 2026-12-20
-tools/bump_catalog.py:catalog.yaml → 脚本内示例名，不是引用｜复核：小D 2026-12-20
+scripts/portability_check.sh:sdir/app.py → 模板字符串里的示例占位路径，不是真实引用｜复核：维护者 2026-12-20
+scripts/portability_check.sh:cdir/app.py → 同上（示例占位）｜复核：维护者 2026-12-20
+tests/ci/test_ci_checks_degenerate.py:PLANTED_PROBE.py → 退化测试故意植入的不存在文件，用于验证判据会红｜复核：维护者 2026-12-20
+tools/bump_catalog.md:catalog条目.yaml → 文档示例名，不是引用｜复核：维护者 2026-12-20
+tools/bump_catalog.py:catalog.yaml → 脚本内示例名，不是引用｜复核：维护者 2026-12-20

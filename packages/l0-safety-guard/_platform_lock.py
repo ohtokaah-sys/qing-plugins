@@ -1,6 +1,6 @@
 """跨平台文件锁：Linux 走 fcntl.flock，Windows 走 msvcrt.locking。
 
-为什么单列（刘勇 2026-12-15 / Windows 11 + py3.13 实跑）：`import fcntl` 在 Windows 上不存在，
+为什么单列（维护者 2026-12-15 / Windows 11 + py3.13 实跑）：`import fcntl` 在 Windows 上不存在，
 顶层 import 会让整个包在 **import 阶段**就 ImportError —— 插件根本不加载，连「门禁没生效」
 这条告警都发不出来（比门禁失效更坏）。平台差异收在这一个薄模块里，调用点只认
 lock_fd / try_lock_fd / unlock_fd 三个名字。
