@@ -228,6 +228,45 @@ def main():
         rc_d1 = claims.main()
         checks.append(("claims 浅克隆 depth=1 → unmet 含 no-head-prev 且 main rc=2",
                        "no-head-prev" in unmet_d1 and rc_d1 == 2, {"unmet": unmet_d1, "rc": rc_d1}))
+
+        # 4) 迭代8-P：patterns-mirror 空集合必须红（旧实现 --no-selftest 空==空 假绿）
+        mir_script = os.path.join(REPO, "tools", "check_patterns_mirror.py")
+        y_empty = os.path.join(tmp, "p_empty.yaml")
+        j_empty = os.path.join(tmp, "p_empty.json")
+        open(y_empty, "w").write("")
+        open(j_empty, "w").write("{}")
+        r_empty = subprocess.run([sys.executable, mir_script, "--yaml", y_empty, "--json", j_empty,
+                                  "--no-selftest"], capture_output=True, text=True, timeout=60)
+        checks.append(("patterns-mirror 空 yaml + 空 json（--no-selftest）→ rc≠0",
+                       r_empty.returncode != 0, {"rc": r_empty.returncode, "out": r_empty.stdout[-200:]}))
+        y_zero = os.path.join(tmp, "p_zero.yaml")
+        j_zero = os.path.join(tmp, "p_zero.json")
+        open(y_zero, "w").write("patterns: []\n")
+        open(j_zero, "w").write('{"patterns": []}')
+        r_zero = subprocess.run([sys.executable, mir_script, "--yaml", y_zero, "--json", j_zero,
+                                 "--no-selftest"], capture_output=True, text=True, timeout=60)
+        checks.append(("patterns-mirror 两边空 patterns 列表（--no-selftest）→ rc≠0",
+                       r_zero.returncode != 0, {"rc": r_zero.returncode, "out": r_zero.stdout[-200:]}))
+        y_one = os.path.join(tmp, "p_one.yaml")
+        j_one = os.path.join(tmp, "p_one.json")
+        open(y_one, "w").write("patterns: []\n")
+        open(j_one, "w").write('{"patterns": [{"id": "A", "block": true}]}')
+        r_one = subprocess.run([sys.executable, mir_script, "--yaml", y_one, "--json", j_one,
+                                "--no-selftest"], capture_output=True, text=True, timeout=60)
+        checks.append(("patterns-mirror 单边空（yaml 0 / json 1）→ rc≠0",
+                       r_one.returncode != 0, {"rc": r_one.returncode, "out": r_one.stdout[-200:]}))
+        y_none = os.path.join(tmp, "p_none.yaml")
+        j_none = os.path.join(tmp, "p_none.json")
+        open(y_none, "w").write("version: 1\n")
+        open(j_none, "w").write('{"version": 1}')
+        r_none = subprocess.run([sys.executable, mir_script, "--yaml", y_none, "--json", j_none,
+                                 "--no-selftest"], capture_output=True, text=True, timeout=60)
+        checks.append(("patterns-mirror 两边缺 patterns 字段 → rc≠0",
+                       r_none.returncode != 0, {"rc": r_none.returncode, "out": r_none.stdout[-200:]}))
+        r_ok = subprocess.run([sys.executable, mir_script, "--no-selftest"],
+                              capture_output=True, text=True, timeout=60, cwd=REPO)
+        checks.append(("patterns-mirror 正常 33 条基线（--no-selftest）→ rc=0",
+                       r_ok.returncode == 0, {"rc": r_ok.returncode, "out": r_ok.stdout[-200:]}))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

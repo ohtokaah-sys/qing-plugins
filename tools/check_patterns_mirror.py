@@ -57,20 +57,34 @@ def compare_struct(yaml_obj, json_obj) -> list[str]:
     都看不见 ⇒ 假绿）。判据：顶层键全等；patterns 是列表且条数相等；各自无重复 id
     （缺 id 也按 None 参与，重复同样报）；逐下标 id 一致 + 每项全部字段语义相等；
     多出/少掉的条目逐条列下标与 id。
+
+    迭代8-P：**空集合必红**（旧实现两边都缺 `patterns` 或都是空列表时 yp==jp==[]
+    ⇒ 空==空 假绿）。判据：顶层须是映射、两边都须有 `patterns` 键、且两边条数都 >0；
+    缺字段/空列表/空文件（None）逐条列出差异，rc=1。
     """
     y, j = _norm(yaml_obj), _norm(json_obj)
+    diffs: list[str] = []
+    if not isinstance(y, dict):
+        diffs.append(f"yaml 顶层不是映射: {type(y).__name__}")
+    if not isinstance(j, dict):
+        diffs.append(f"json 顶层不是映射: {type(j).__name__}")
     yd = y if isinstance(y, dict) else {}
     jd = j if isinstance(j, dict) else {}
-    diffs: list[str] = []
     for key in sorted(set(yd) | set(jd)):
         if key == "patterns":
             continue
         if yd.get(key) != jd.get(key):
             diffs.append(f"顶层键 {key}: yaml={yd.get(key)!r} json={jd.get(key)!r}")
-    yp, jp = yd.get("patterns", []), jd.get("patterns", [])
+    if "patterns" not in yd:
+        diffs.append("yaml 缺 patterns 字段")
+    if "patterns" not in jd:
+        diffs.append("json 缺 patterns 字段")
+    yp, jp = yd.get("patterns"), jd.get("patterns")
     if not isinstance(yp, list) or not isinstance(jp, list):
         diffs.append(f"patterns 不是列表: yaml={type(yp).__name__} json={type(jp).__name__}")
         return diffs
+    if not yp or not jp:
+        diffs.append(f"patterns 集合为空（空==空 不算一致）: yaml={len(yp)} json={len(jp)}")
     if len(yp) != len(jp):
         diffs.append(f"规则条数不同: yaml={len(yp)} json={len(jp)}")
     for side, lst in (("yaml", yp), ("json", jp)):
@@ -186,8 +200,41 @@ def main(argv=None) -> int:
         if compare_struct(y2, j2):
             print("FAIL patterns-mirror selftest 还原后仍红")
             return 1
-        print(f"OK patterns-mirror selftest 变异→红（{red[0]}），重复id/顺序/条数→红，还原→绿"
-              f"（基线 {len(j0.get('patterns', []))} 条）")
+        # 迭代8-P 夹具：空集合/缺字段必须红（旧实现 空==空 假绿）；正常基线必须绿
+        empty_y = os.path.join(tmpd, "fy.yaml")
+        empty_j = os.path.join(tmpd, "fj.json")
+        one = copy.deepcopy(j0)
+        one["patterns"] = one["patterns"][:1]
+        zero = copy.deepcopy(j0)
+        zero["patterns"] = []
+
+        def _rc_for(yw, jw):
+            with open(empty_y, "w", encoding="utf-8") as fh:
+                if yw is None:
+                    fh.write("")
+                else:
+                    yaml.safe_dump(yw, fh, allow_unicode=True, sort_keys=False)
+            with open(empty_j, "w", encoding="utf-8") as fh:
+                json.dump(jw, fh, ensure_ascii=False, indent=1)
+            return main(["--yaml", empty_y, "--json", empty_j, "--no-selftest"])
+
+        p_cases = [
+            ("空 yaml 文件 + 空 json 对象", None, {}),
+            ("两边空 patterns 列表", zero, zero),
+            ("yaml 空列表 / json 单条", zero, one),
+            ("yaml 单条 / json 空列表", one, zero),
+            ("两边缺 patterns 字段", {"version": 1}, {"version": 1}),
+        ]
+        for label, yw, jw in p_cases:
+            rc = _rc_for(yw, jw)
+            if rc == 0:
+                print(f"FAIL patterns-mirror selftest 空集合夹具未变红（假绿）：{label}")
+                return 1
+        if _rc_for(y0, j0) != 0:
+            print("FAIL patterns-mirror selftest 正常基线（有效 patterns）未返 0")
+            return 1
+        print(f"OK patterns-mirror selftest 变异→红（{red[0]}），重复id/顺序/条数→红，"
+              f"空集合/单边空/缺字段→红，还原→绿（基线 {len(j0.get('patterns', []))} 条）")
     finally:
         shutil.rmtree(tmpd, ignore_errors=True)
     return 0
