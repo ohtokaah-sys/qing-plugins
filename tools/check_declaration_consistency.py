@@ -24,6 +24,34 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 GRANDFATHER = ROOT / "tools" / "declaration_grandfather.txt"
 EXTERNAL_PREFIX = ("/", "~", "http://", "https://", "git@")
+
+# 迭代7-R2：输入信任边界表 + 前置条件（R3 元测试断言非空；声明核对依赖 git 证据，缺前置必须显式 UNVERIFIED）
+INPUT_BOUNDARY = {
+    "trusted": ["tools/declaration_grandfather.txt（含 ENTRY_CAP 头）", "git ls-files 输出（固定命令）"],
+    "untrusted": ["README/md 反引号里的路径文本", "文件系统扫描结果（可能与 git 索引不一致）"],
+    "derived": ["tracked_files（git ls-files）", "grandfather 条目与上限"],
+}
+PRECONDITIONS = ("git_worktree", "refs_readable", "full_history", "head_prev_readable")
+
+
+def _git_ok(*args: str) -> bool:
+    r = subprocess.run(["git", *args], cwd=str(ROOT), capture_output=True, text=True)
+    return r.returncode == 0
+
+
+def precondition_failures() -> list[str]:
+    """返回未满足的前置条件名（空=全部满足）。判断不了 ⇒ 算未满足（fail-closed）。"""
+    unmet: list[str] = []
+    if not _git_ok("rev-parse", "--is-inside-work-tree"):
+        unmet.append("no-git-worktree")
+    else:
+        r = subprocess.run(["git", "rev-parse", "--is-shallow-repository"], cwd=str(ROOT),
+                           capture_output=True, text=True)
+        if r.returncode != 0 or r.stdout.strip() != "false":
+            unmet.append("shallow-history")
+        if not _git_ok("rev-parse", "--verify", "HEAD~1"):
+            unmet.append("no-head-prev")
+    return unmet
 PATH_RE = re.compile(r"`([A-Za-z0-9_./-]+)`")
 PKG_CELL_RE = re.compile(r"`([a-z0-9][a-z0-9-]{2,40})`")
 CAP_RE = re.compile(r"^\s*#\s*ENTRY_CAP\s*=\s*(\d+)\s*$", re.M)
@@ -212,6 +240,11 @@ def _report(files, tracked_files, entries, cap, missing, warns, fails):
 
 
 def main():
+    unmet = precondition_failures()
+    if unmet:
+        print("UNVERIFIED(%s)：声明核对需要 git 工作树 + 全历史 + HEAD~1；"
+              "在非 git 导出包/浅克隆上不能给 0（先 git fetch --unshallow 或在仓库里重跑）" % ",".join(unmet))
+        return 2
     tracked_files = tracked()
     files = md_files()
     readme = (ROOT / "README.md")

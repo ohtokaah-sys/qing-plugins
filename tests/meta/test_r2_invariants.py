@@ -1,0 +1,132 @@
+"""迭代7-R2 · 规范数据化 + 前置条件三态：类夹具（stdlib-only）。
+
+跑法：python3 tests/meta/test_r2_invariants.py
+覆盖：refs_guard schema（合成 PR namespace vs 真实分支）、metrics_expect schema（未知键/null/缺键/顺序）、
+前置条件三态（非 git / 空 git 仓 / 浅克隆 / 正常仓；claims 非 git → UNVERIFIED rc=2）。
+"""
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+
+
+def _load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise SystemExit("无法构造 spec: " + path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _git(repo, *args, env=None):
+    e = dict(os.environ)
+    e.update({"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@users.noreply.github.com",
+              "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@users.noreply.github.com"})
+    if env:
+        e.update(env)
+    return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, env=e, timeout=60)
+
+
+def main():
+    checks = []
+    pgc = _load("pgc_r2", os.path.join(REPO, "tools", "pr_gate_checks.py"))
+    m = _load("metrics_r2", os.path.join(REPO, "examples", "governed-agent-30min", "metrics.py"))
+
+    # 1) refs_guard schema：单一来源正则
+    spec = json.loads(open(os.path.join(REPO, "tools", "schemas", "refs_guard.json"), encoding="utf-8").read())
+    checks.append(("refs_guard schema 有 regex", bool(spec.get("synthetic_pr_ref_regex")), spec))
+    cases = [("refs/pull/21/merge", True), ("refs/remotes/origin/pull/21/merge", True),
+             ("refs/remotes/pull/21/merge", True), ("refs/heads/feature/pull/real", False),
+             ("refs/heads/pull/evil", False), ("refs/tags/release/pull/1", False),
+             ("refs/heads/main", False)]
+    for ref, want in cases:
+        got = pgc._is_synthetic_pr_ref(ref)
+        checks.append((f"synth({ref})={want}", got is want, {"got": got}))
+    checks.append(("pr_gate_checks 有 INPUT_BOUNDARY", bool(pgc.INPUT_BOUNDARY.get("untrusted")), None))
+    checks.append(("pr_gate_checks 有 PRECONDITIONS", len(pgc.PRECONDITIONS) >= 2, None))
+
+    # 2) metrics_expect schema
+    sch = m.load_expect_schema()
+    checks.append(("metrics schema required_keys 非空", len(sch.get("required_keys", [])) >= 10, None))
+    # 用真实 expect.json + --check 走一遍（schema 生效）→ run.py 自己返回 0
+    r = subprocess.run([sys.executable, os.path.join(REPO, "examples", "governed-agent-30min", "run.py"), "--check"],
+                       capture_output=True, text=True, timeout=120)
+    checks.append(("run.py --check（带 schema）rc=0", r.returncode == 0, r.stdout[-200:] + r.stderr[-200:]))
+    full_actual = {k: 1 for k in sch["required_keys"]}
+    full_expect = {k: 1 for k in sch["required_keys"]}
+    cs = m.compare(full_actual, full_expect, schema=sch)
+    checks.append(("schema: 全键匹配全过", all(c.ok for c in cs), [(c.name, c.ok) for c in cs if not c.ok][:3]))
+    cs = m.compare(full_actual, dict(full_expect, unknown_key=1), schema=sch)
+    checks.append(("schema: 未知键必红", any((not c.ok) and c.name.startswith("schema_unknown") for c in cs), None))
+    cs = m.compare(full_actual, dict(full_expect, constraints_total=None), schema=sch)
+    checks.append(("schema: null 必红", any((not c.ok) and c.name.startswith("schema_null") for c in cs), None))
+    cs = m.compare(full_actual, {"constraints_total": 1}, schema=sch)
+    checks.append(("schema: 缺 required 必红", any((not c.ok) and c.name == "schema_missing" for c in cs), None))
+    cs = m.compare(full_actual, full_expect, schema=sch)
+    names = [c.name for c in cs if not c.name.startswith("schema_")]
+    checks.append(("schema: 比对顺序=expect 顺序", names == list(full_expect), None))
+
+    # 3) 前置条件三态（identity + claims）
+    tmp = tempfile.mkdtemp(prefix="r2-pre-", dir="/tmp")
+    try:
+        # 3a 非 git 目录
+        nongit = os.path.join(tmp, "nongit")
+        os.makedirs(nongit)
+        fails, rc = pgc.check_identity(__import__("pathlib").Path(nongit))
+        checks.append(("identity 非 git → rc=2 + UNVERIFIED", rc == 2 and any("UNVERIFIED" in f for f in fails), fails))
+        # 3b 空 git 仓（git init 无提交）
+        empty = os.path.join(tmp, "empty")
+        os.makedirs(empty)
+        _git(empty, "init", "-q")
+        fails, rc = pgc.check_identity(empty)
+        checks.append(("identity 空仓 → rc!=0 不假绿", rc != 0, {"rc": rc, "fails": fails[:2]}))
+        # 3c 浅克隆
+        src = os.path.join(tmp, "src")
+        os.makedirs(src)
+        _git(src, "init", "-q")
+        open(os.path.join(src, "a"), "w").write("a\n")
+        _git(src, "add", "a")
+        _git(src, "commit", "-q", "-m", "c1")
+        sh = os.path.join(tmp, "shallow")
+        subprocess.run(["git", "clone", "-q", "--depth", "1", "file://" + src, sh],
+                       capture_output=True, text=True, timeout=60)
+        fails, rc = pgc.check_identity(sh)
+        checks.append(("identity 浅克隆 → rc=2 + UNVERIFIED/PARTIAL", rc == 2 and any("UNVERIFIED" in f for f in fails), fails))
+        # 3d 正常仓（noreply）→ 绿
+        full = os.path.join(tmp, "full")
+        os.makedirs(full)
+        _git(full, "init", "-q")
+        open(os.path.join(full, "b"), "w").write("b\n")
+        _git(full, "add", "b")
+        _git(full, "commit", "-q", "-m", "c1")
+        fails, rc = pgc.check_identity(full)
+        checks.append(("identity 正常仓 → rc=0 绿", rc == 0 and not fails, fails))
+        # 3e claims 前置：ROOT 指向非 git 目录 → precondition 不过、main 返回 2
+        claims = _load("claims_r2", os.path.join(REPO, "tools", "check_declaration_consistency.py"))
+        checks.append(("claims 有 INPUT_BOUNDARY/PRECONDITIONS",
+                       bool(claims.INPUT_BOUNDARY.get("untrusted")) and len(claims.PRECONDITIONS) >= 3, None))
+        setattr(claims, "ROOT", __import__("pathlib").Path(nongit))
+        unmet = claims.precondition_failures()
+        checks.append(("claims 非 git → unmet 含 no-git-worktree", "no-git-worktree" in unmet, unmet))
+        rc_claims = claims.main()
+        checks.append(("claims 非 git → main rc=2", rc_claims == 2, rc_claims))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    failed = [c for c in checks if not c[1]]
+    for name, ok, data in checks:
+        print(("PASS " if ok else "FAIL ") + name if ok else "FAIL " + name + "  data=" + json.dumps(data, default=str)[:300])
+    print(f"CASES pass={len(checks) - len(failed)} fail={len(failed)} of {len(checks)}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

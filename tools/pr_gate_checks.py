@@ -13,10 +13,22 @@
   python3 tools/pr_gate_checks.py claims packages/destructive-gate
 """
 import argparse
+import json
 import re
 import subprocess
 import sys
 from pathlib import Path
+
+# 迭代7-R2：输入信任边界表 + 前置条件（R3 元测试断言这两者非空；改判定式前先看这里）。
+INPUT_BOUNDARY = {
+    "trusted": ["tools/schemas/refs_guard.json", "IDENT_ALLOW_HASHES（静态白名单+理由）",
+                "packages/*/README.md 与 patterns.yaml（仓内数据，路径固定）"],
+    "untrusted": ["env（不参与判定）", "ref 名（git for-each-ref 输出）", "git log 输出",
+                  "plugin_dir / PR_BODY 路径与文本", "review 记录文本"],
+    "derived": ["_SYNTHETIC_PR_REF（由 schema 正则编译，非手写）",
+                "_refs_list（for-each-ref 后按 schema 排除合成 PR 命名空间）"],
+}
+PRECONDITIONS = ("git_worktree", "refs_readable", "full_history")
 
 try:
     import yaml
@@ -167,10 +179,25 @@ IDENT_ALLOW_HASHES = {
         "历史 merge commit 作者为个人邮箱（未重写历史，见 KNOWN_LIMITS「提交身份」）",
 }
 
-# 只精确排除 GitHub 合成的 PR 临时命名空间（迭代7-Q）：
+# 只精确排除 GitHub 合成的 PR 临时命名空间（迭代7-Q；数据源= tools/schemas/refs_guard.json 迭代7-R2）：
 #   refs/pull/<N>/... 与 refs/remotes/[<remote>/]pull/<N>/...
 # 不得用子串 "/pull/" 一刀切 —— 真实 heads/tags 如 feature/pull/real、pull/evil、release/pull/1 必须照扫。
-_SYNTHETIC_PR_REF = re.compile(r"^(?:refs/pull/|refs/remotes/(?:[^/]+/)?pull/)")
+def _load_refs_guard() -> tuple[dict, "re.Pattern[str]"]:
+    p = Path(__file__).resolve().parent / "schemas" / "refs_guard.json"
+    spec = json.loads(p.read_text(encoding="utf-8"))
+    pats = list(spec.get("synthetic_pr_ref_regex") or [])
+    if not pats:
+        raise ValueError("refs_guard.json: synthetic_pr_ref_regex 为空（fail-closed）")
+    return spec, re.compile("(?:" + "|".join("(?:%s)" % x for x in pats) + ")")
+
+
+_REFS_GUARD, _SYNTHETIC_PR_REF = _load_refs_guard()
+
+
+def _git_worktree_ok(root: Path) -> bool:
+    rs = subprocess.run(["git", "-C", str(root), "rev-parse", "--is-inside-work-tree"],
+                        capture_output=True, text=True)
+    return rs.returncode == 0 and rs.stdout.strip() == "true"
 
 
 def _is_synthetic_pr_ref(ref: str) -> bool:
@@ -197,6 +224,8 @@ def check_identity(root: Path):
     例外：IDENT_ALLOW_HASHES 里的 hash（必须带理由）；新提交即使同邮箱也必红。
     """
     import subprocess
+    if not _git_worktree_ok(root):
+        return ["UNVERIFIED(no-git-worktree)：root 不是 git 工作树（或空目录），身份守卫无法判定"], 2
     if _is_shallow(root):
         return ["UNVERIFIED/PARTIAL：浅克隆（git rev-parse --is-shallow-repository=true）"
                 "只含当前边界，历史提交身份无法完整核验；请 git fetch --unshallow 后重跑"], 2

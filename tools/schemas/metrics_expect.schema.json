@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "note": "governed-agent-30min 的 expect 表 schema（单一来源）：键名白名单 + 禁 null + 空表必红。_min/_max 后缀的键取 base 名做白名单检查。",
+  "allow_unknown_keys": false,
+  "allow_null": false,
+  "allow_empty": false,
+  "required_keys": [
+    "constraints_total",
+    "retention_before",
+    "retention_after",
+    "chars_before",
+    "chars_after",
+    "ratio",
+    "gate_danger_total",
+    "gate_block",
+    "gate_safe_total",
+    "false_positive",
+    "failinject_retention",
+    "failinject_decision",
+    "failinject_rule_id",
+    "failinject_rule_id_empty"
+  ],
+  "derived_keys": ["failinject_rule_id_empty"],
+  "non_comparable_keys": ["note"]
+}

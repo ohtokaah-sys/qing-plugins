@@ -309,7 +309,32 @@ ALLOWED_IDENT_HASHES = {
 
 # 只精确排除 GitHub 合成 PR 临时命名空间（迭代7-Q）；真实 heads/tags（含 feature/pull/real、
 # pull/evil）一律照扫 —— 旧子串 `"/pull/" not in ref` 会把这些真实 ref 一起跳过（假绿）。
-_SYNTHETIC_PR_REF = re.compile(r"^(?:refs/pull/|refs/remotes/(?:[^/]+/)?pull/)")
+# 迭代7-R2：输入信任边界表 + 前置条件（数据源 tools/schemas/refs_guard.json，与 pr_gate_checks 共用）。
+INPUT_BOUNDARY = {
+    "trusted": ["tools/schemas/refs_guard.json", "ALLOWED_IDENT_HASHES（静态白名单+理由）",
+                "tools/gen_baseline.py 输出（固定路径）"],
+    "untrusted": ["env（PRIVACY_TERMS / GOLDEN_FORCE_SKIP 只影响外部清单与退化对照，不进判定式）",
+                  "git 命令输出（for-each-ref/log/ls-files）", "工作树文件内容", "临时仓夹具"],
+    "derived": ["_SYNTHETIC_PR_REF（由 schema 编译）", "is_shallow(ROOT)（git rev-parse 输出）"],
+}
+PRECONDITIONS = ("git_worktree", "refs_readable", "full_history")
+
+
+def _load_refs_guard() -> tuple[dict, "re.Pattern[str]"]:
+    p = Path(__file__).resolve().parent / "schemas" / "refs_guard.json"
+    spec = json.loads(p.read_text(encoding="utf-8"))
+    pats = list(spec.get("synthetic_pr_ref_regex") or [])
+    if not pats:
+        raise ValueError("refs_guard.json: synthetic_pr_ref_regex 为空（fail-closed）")
+    return spec, re.compile("(?:" + "|".join("(?:%s)" % x for x in pats) + ")")
+
+
+_REFS_GUARD, _SYNTHETIC_PR_REF = _load_refs_guard()
+
+
+def _git_worktree_ok(root) -> bool:
+    p, _ = run(["git", "rev-parse", "--is-inside-work-tree"], root)
+    return p.returncode == 0 and p.stdout.strip() == "true"
 
 
 def _is_synthetic_pr_ref(ref: str) -> bool:
@@ -572,6 +597,10 @@ def is_shallow(root):
 
 
 def check_git():
+    if not _git_worktree_ok(ROOT):
+        record("git-meta-precondition", False,
+               "UNVERIFIED(no-git-worktree)：ROOT 不是 git 工作树（或空目录），git 元数据证据无法判定")
+        return
     if is_shallow(ROOT):
         record("git-meta-identity", False,
                "UNVERIFIED/PARTIAL：浅克隆（--is-shallow-repository=true）只含当前边界，"

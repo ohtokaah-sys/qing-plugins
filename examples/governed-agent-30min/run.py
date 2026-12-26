@@ -53,7 +53,8 @@ def _compute() -> tuple[metrics.Metrics, tuple[metrics.Check, ...], gate_layer.P
     commands = fixtures.load_commands()
     gate = gate_layer.PatternGate.from_repo(REPO_ROOT)
     result = scenarios.run(household, filler, commands, gate)
-    return result, metrics.compare(result.as_mapping(), fixtures.load_expect()), gate
+    return result, metrics.compare(result.as_mapping(), fixtures.load_expect(),
+                                   schema=metrics.load_expect_schema()), gate
 
 
 def _selftest() -> int:
