@@ -483,3 +483,12 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
   同 cache 下兄弟目录仍 trusted / register(根在仓内或==仓) 拒绝 / HERMES_HOME=仓内仍拒。
 - 复跑：`python3 packages/destructive-gate/tests/test_input_trust_boundary.py`（46/46）。
 - 复跑：`python3 tools/attack_surface_check.py --check`；`--selftest`；`--generate`。
+
+## 2026-12-27 迭代9-R4b-fix · `gen_declarations --check` 浅克隆语义：shallow → UNVERIFIED rc=2
+
+- `tools/gen_declarations.py` 的别名计数依赖 `git log --all --format=%B` 全历史（生成块 15/13/9）。shallow clone（`--depth N`）
+  只见可见提交 → 现算 0 ≠ 生成块 → 曾误红（profile README 第二条命令 `--depth 2` 实测 ci_entry 26/27）。
+- 现：`git rev-parse --is-shallow-repository` 为 `true` → `--check` 返回 **UNVERIFIED rc=2**（消息明写 shallow，请用 full clone 或
+  `git fetch --unshallow`）；`--generate` 在 shallow 亦拒绝（rc=2，不许写 0）；full clone 仍严格 `--check`（rc=0/1）。
+- `--selftest` 增加 shallow 夹具：depth-1 临时 clone → rc=2；`--generate` → rc=2；`fetch --unshallow` 后 → rc=0。
+- 注：`ci_entry` 对 rc=2 仍计 fail（26/27 rc=1）——浅克隆不装绿；README 第二条命令已改全量 clone。

@@ -47,6 +47,13 @@ def _load_alias_module():
 _nh = _load_alias_module()
 
 
+def _is_shallow(root: str = None) -> bool:
+    """git rev-parse --is-shallow-repository == true？（浅克隆：git log --all 只见可见提交，别名计数不可复算）"""
+    r = subprocess.run(["git", "-C", root or ROOT, "rev-parse", "--is-shallow-repository"],
+                       capture_output=True, text=True)
+    return r.returncode == 0 and (r.stdout or "").strip() == "true"
+
+
 def _git_log_bodies(root: str):
     r = subprocess.run(["git", "-C", root, "log", "--all", "--format=%H%x1f%B%x1e"],
                        capture_output=True, text=True)
@@ -114,6 +121,9 @@ def _split_doc(text: str):
 
 def check_doc(doc_path: str = DOC, root: str = None):
     """→ (rc, msg)。rc: 0 一致 / 1 不一致 / 2 UNVERIFIED。"""
+    if _is_shallow(root):
+        return 2, ("UNVERIFIED(shallow)：shallow clone 无法核全历史别名计数（git log --all 只见可见提交，"
+                   "用可见提交算出的 0 不能判 FAIL/PASS）；请用 full clone 或 git fetch --unshallow")
     m = measure(root)
     if m is None:
         return 2, "UNVERIFIED(git-unavailable)：读不到 git log，无法算别名计数"
@@ -133,6 +143,9 @@ def check_doc(doc_path: str = DOC, root: str = None):
 
 
 def generate(doc_path: str = DOC, root: str = None) -> int:
+    if _is_shallow(root):
+        print("UNVERIFIED(shallow)：shallow clone 不能生成别名计数块（见不到全历史，会写出 0）；请用 full clone 或 git fetch --unshallow")
+        return 2
     m = measure(root)
     if m is None:
         print("UNVERIFIED(git-unavailable)：读不到 git log")
@@ -195,6 +208,16 @@ def selftest() -> int:
         generate(doc, repo)
         rc4, m4 = check_doc(doc, repo)
         chk("selftest --generate 恢复→rc=0 且 occ=2", rc4 == 0 and "occ=2" in m4, m4)
+        # 浅克隆夹具（R4b-fix）：depth-1 clone → 不能算 0 判 FAIL/PASS，须 UNVERIFIED rc=2；unshallow 后 rc=0
+        shallow = os.path.join(tmp, "shallow")
+        subprocess.run(["git", "clone", "-q", "--depth", "1", "file://" + repo, shallow], check=True)
+        rc5, m5 = check_doc(doc, shallow)
+        chk("selftest shallow clone→UNVERIFIED rc=2（不装绿/不误红）", rc5 == 2 and "shallow" in m5, (rc5, m5[:60]))
+        rc6 = generate(doc, shallow)
+        chk("selftest shallow --generate→拒写 rc=2", rc6 == 2, rc6)
+        subprocess.run(["git", "-C", shallow, "fetch", "-q", "--unshallow"], check=True)
+        rc7, m7 = check_doc(doc, shallow)
+        chk("selftest unshallow 后→rc=0", rc7 == 0, (rc7, m7[:60]))
     finally:
         import shutil
         shutil.rmtree(tmp, ignore_errors=True)
