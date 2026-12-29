@@ -77,6 +77,9 @@ STEPS = (
     ("declarations", ["tools/gen_declarations.py", "--check"], False),
     # 迭代9-R3c：攻击面枚举表完整性 + 棘轮（env 覆盖 / fixture 存在 / md 一致；手改或漏格 → 红）
     ("attack_surface", ["tools/attack_surface_check.py", "--check"], False),
+    # T12-3 A：manifest/lock 校验与 gate selftest 全量进默认链（不再只手跑）；selftest 每模块超时见 runner
+    ("manifest_check", ["-m", "tools.gate.manifest", "--check"], False),
+    ("gate_selftests", ["tools/run_gate_selftests.py"], False),
     # 30 分钟切片（examples/governed-agent-30min）：--check 对 expect.json；
     # --selftest-paths 断言运行期只读仓内文件（脱离宿主的机械证据）。
     # 目录被移走 ⇒ 子进程起不来 ⇒ 本步记 fail（不是「目录在仓里没人跑」）。

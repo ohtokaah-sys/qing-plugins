@@ -183,6 +183,12 @@ def _decide_reviews(res, policy_raw, event, head_sha, tok, transport, api_base, 
     return _unapproved(res, "no-owner-approval-at-head")
 
 
+def is_neutral_doc(path):
+    """T12-3 C：文档为 neutral（docs/*.md、根 README*/CHANGELOG.md），不得把 control-plane 变更判成 mixed。"""
+    return ((path.startswith("docs/") and path.endswith(".md"))
+            or path in ("README.md", "README.en.md", "CHANGELOG.md", "LICENSE"))
+
+
 def decide_control_change(repo, base_sha, head_sha, event, policy_raw, token=None, *, transport=None,
                           api_base=API_BASE, timeout=15, max_pages=8):
     """→ {"status": "approved"|"unverified", "source": str|None, "not_independent": bool,
@@ -193,7 +199,7 @@ def decide_control_change(repo, base_sha, head_sha, event, policy_raw, token=Non
     if files is None:
         return _unapproved(res, "changed-files-unavailable")
     res["changed_files"] = len(files)
-    mixed = [f for f in files if not is_control_path(f)]
+    mixed = [f for f in files if not is_control_path(f) and not is_neutral_doc(f)]
     if mixed:
         res["mixed_change"] = True
         return _unapproved(res, "control-plane-mixed-change: %s" % ",".join(mixed[:5]))

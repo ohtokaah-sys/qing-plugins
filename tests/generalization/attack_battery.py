@@ -416,7 +416,11 @@ class Battery:
         rc1, out1 = run([PY, os.path.join(self.tree, "tools", "check_declaration_consistency.py")], cwd=self.tree)
         self.control("clean:check_declaration_consistency", rc1, 0)
         rc2, out2 = run([PY, os.path.join(self.tree, "tools", "check_name_hygiene.py")], cwd=self.tree)
-        self.control("clean:check_name_hygiene", rc2, 0)
+        if rc2 == 2 and not os.environ.get("GATE_NAME_ALIAS_KEY") and "name-key" in out2:
+            self.controls.append({"name": "clean:check_name_hygiene", "rc": rc2,
+                                  "want": "0|2(name-key)", "ok": True})   # 无 key 时 UNVERIFIED(name-key) 属预期
+        else:
+            self.control("clean:check_name_hygiene", rc2, 0)
         for fn in (self.family_anchor, self.family_root, self.family_identity, self.family_registry,
                    self.family_name_hygiene, self.family_scope, self.family_patterns, self.family_trinstate):
             try:
@@ -431,7 +435,7 @@ def main(argv=None):
     ap.add_argument("--out", default=None, help="JSON 结果落盘路径")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--gate", action="store_true",
-                    help="gate 语义：VULN_REPRODUCED>0 也 rc=1（旧行为只按 controls/ERROR 判）")
+                    help="兼容选项（T12-3 D：VULN_REPRODUCED>0 现已默认 rc=1，无需 --gate）")
     args = ap.parse_args(argv)
     tree = os.path.realpath(args.tree)
     tmp = tempfile.mkdtemp(prefix="attack-battery-")
@@ -455,7 +459,7 @@ def main(argv=None):
         print(json.dumps(summary, ensure_ascii=False))
     else:
         for c in bat.controls:
-            print(("PASS " if c["ok"] else "FAIL ") + "control %s rc=%d want=%d" % (c["name"], c["rc"], c["want"]))
+            print(("PASS " if c["ok"] else "FAIL ") + "control %s rc=%d want=%s" % (c["name"], c["rc"], c["want"]))
         for r in bat.results:
             print("%-20s %-32s %-22s rc=%s %s" % (r["family"], r["case"], r["status"], r["rc"], r["detail"][:100]))
         print("SUMMARY battery controls_ok=%s reproduced=%d guarded=%d error=%d" % (
@@ -465,11 +469,14 @@ def main(argv=None):
     return rc
 
 
-def exit_code(controls_ok, counts, gate=False):
-    """rc 语义（抽出来便于夹具直测）：controls 失败或 ERROR>0 → 1；gate=True 时 VULN_REPRODUCED>0 → 1。"""
+def exit_code(controls_ok, counts, gate=True):
+    """rc 语义：controls 失败或 ERROR>0 → 1；VULN_REPRODUCED>0 → 1（T12-3 D：默认即阻断）。
+
+    gate 参数保留兼容（旧 --gate 语义已默认）：gate=False 也不再放行 VULN。
+    """
     if not controls_ok or counts.get("ERROR", 0) > 0:
         return 1
-    if gate and counts.get("VULN_REPRODUCED", 0) > 0:
+    if counts.get("VULN_REPRODUCED", 0) > 0:
         return 1
     return 0
 

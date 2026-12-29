@@ -106,15 +106,25 @@ def _alias_entry(a):
     return ("plain", _nh._norm(str(a)))
 
 
+def _hmac_problem(aliases):
+    """T12-3 B：HMAC 别名无 key/错 key 的原因码 → 'name-key' / 'name-key-mismatch' / ''（非 HMAC）。"""
+    _p, hs = _nh._split_aliases(aliases)
+    if not any(alg == "hmac-sha256" for _k, _hx, alg in hs):
+        return ""
+    if not (os.environ.get("GATE_NAME_ALIAS_KEY") or "").strip():
+        return "name-key"
+    return "" if _nh._canary_ok(hs) else "name-key-mismatch"
+
+
 def measure(root: str = None, aliases=None):
-    """→ {"rows": [(alias, occ, commits)], "total_occ", "total_commits"} 或 None（git 不可用）。"""
+    """→ {"rows": [(alias, occ, commits)], "total_occ", "total_commits"} 或 None（git 不可用/无 key/错 key）。"""
     recs = _git_log_bodies(root or ROOT)
     if recs is None:
         return None
     if aliases is None:
         aliases = _policy_aliases(root)
     _plain, _hashes = _nh._split_aliases(aliases)
-    if any(alg == "hmac-sha256" for _k, _hx, alg in _hashes) and not _nh._canary_ok(_hashes):
+    if _hmac_problem(aliases):
         return None
     rows, union, tot = [], set(), 0
     for a in aliases:
@@ -169,6 +179,9 @@ def check_doc(doc_path: str = DOC, root: str = None, aliases=None):
     if _is_shallow(root):
         return 2, ("UNVERIFIED(shallow)：shallow clone 无法核全历史别名计数（git log --all 只见可见提交，"
                    "用可见提交算出的 0 不能判 FAIL/PASS）；请用 full clone 或 git fetch --unshallow")
+    prob = _hmac_problem(_policy_aliases(root) if aliases is None else aliases)
+    if prob:
+        return 2, "UNVERIFIED(%s)：名称别名 HMAC key 缺失或不匹配，无法校验别名计数（不装绿）" % prob
     m = measure(root, aliases)
     if m is None:
         return 2, "UNVERIFIED(git-unavailable)：读不到 git log，无法算别名计数"
@@ -190,6 +203,10 @@ def check_doc(doc_path: str = DOC, root: str = None, aliases=None):
 def generate(doc_path: str = DOC, root: str = None, aliases=None) -> int:
     if _is_shallow(root):
         print("UNVERIFIED(shallow)：shallow clone 不能生成别名计数块（见不到全历史，会写出 0）；请用 full clone 或 git fetch --unshallow")
+        return 2
+    prob = _hmac_problem(_policy_aliases(root) if aliases is None else aliases)
+    if prob:
+        print("UNVERIFIED(%s)：名称别名 HMAC key 缺失或不匹配，拒绝生成别名计数块" % prob)
         return 2
     m = measure(root, aliases)
     if m is None:

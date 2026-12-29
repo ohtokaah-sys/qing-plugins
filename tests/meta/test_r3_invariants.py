@@ -324,7 +324,9 @@ def main():
         ok = needle == "（本文件断言）" or needle in src_text
         checks.append((f"回放 {hid}", ok, needle))
     nh_rc, nh_out = _run("tools/check_name_hygiene.py")
-    checks.append(("回放 H12 当前树名称零命中（tools/check_name_hygiene.py rc=0）", nh_rc == 0, nh_out[-160:]))
+    nh_unk = nh_rc == 2 and not os.environ.get("GATE_NAME_ALIAS_KEY") and "name-key" in nh_out
+    checks.append(("回放 H12 当前树名称零命中（无 key 时接受 UNVERIFIED(name-key)）",
+                   nh_rc == 0 or nh_unk, ("unverified(name-key)" if nh_unk else nh_out[-160:])))
     kl = open(os.path.join(REPO, "KNOWN_LIMITS.md"), encoding="utf-8").read()
     checks.append(("回放 H14 KNOWN_LIMITS 中性化表述引用实测脚本且无旧全称",
                    "check_name_hygiene" in kl and "工作树与发布包里都不出现" not in kl, None))

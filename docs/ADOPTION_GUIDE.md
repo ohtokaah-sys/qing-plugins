@@ -74,7 +74,7 @@
 python3 tests/generalization/gen_synthetic_repos.py --seed 202 --out /tmp/synth
 python3 tests/generalization/test_scope_e2e.py /tmp/synth        # scope 发现 + 名称卫生（HEAD/编码）
 python3 tests/generalization/test_providers_e2e.py               # 4 provider 端到端
-python3 tests/generalization/attack_battery.py --tree .           # 攻击电池：controls 绿 + 期望 0 VULN
+python3 tests/generalization/attack_battery.py --tree . --gate    # 攻击电池：T12-3 D 起 VULN_REPRODUCED>0 默认 rc=1（--gate 兼容）；无 GATE_NAME_ALIAS_KEY 时 clean control 接受 UNVERIFIED(name-key)
 ```
 电池按“族”参数化（自选锚/假 env 根/身份 noreply/声明形态/编码混淆/scope 棘轮/三态折叠…），每个族有 clean
 control；夹具用合成身份（acme/globex…）与合成路径，不含部署字面。`tools/check_portability_literals.py`

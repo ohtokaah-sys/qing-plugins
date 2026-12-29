@@ -34,9 +34,31 @@ class _Resp:
         return False
 
 
+def _pick_base():
+    """T12-3 C：不假设 HEAD~1 恰为 control-plane 提交；回看最近 8 个祖先，选首个「含 control 文件且无 mixed」的 base。
+
+    纯 docs/纯 manifest 提交也可作为 base：docs 为 neutral、manifest 属 control-plane；
+    纯 product 提交无 control 文件→继续回看（diff 到 HEAD 会带入之前的 control 变更）。
+    """
+    from . import context as ctx
+    head = _git("rev-parse", "HEAD")
+    for k in range(1, 9):
+        try:
+            b = _git("rev-parse", "HEAD~%d" % k)
+        except RuntimeError:
+            break
+        files = [x for x in _git("diff", "--name-only", b, head).splitlines() if x]
+        ctrl = [f for f in files if ctx.is_control_path(f)]
+        ctrl_eff = [f for f in ctrl if f not in ("gate-manifest.json", "gate-manifest.lock.json")]
+        mixed = [f for f in files if not ctx.is_control_path(f) and not approval_mod.is_neutral_doc(f) ]
+        if ctrl_eff and not mixed:
+            return b
+    return _git("rev-parse", "HEAD~1")
+
+
 def _run_pr(reviews, token):
     """按 gate.yml 事件 payload 形状构造 event，跑 runner `--mode pr`（in-process，注入 transport）。"""
-    base = _git("rev-parse", "HEAD~1")
+    base = _pick_base()
     head = _git("rev-parse", "HEAD")
     ev = {"pull_request": {"number": 42, "user": {"login": "stranger"},
                            "base": {"sha": base}, "head": {"sha": head}}}
@@ -112,6 +134,46 @@ def _case_no_token(cases):
     cases.append(("mu13_e2e_no_token_fail_closed", ok, a.get("reasons", [])[:1]))
 
 
+def _case_docs_neutral(cases):
+    """T12-3 C 夹具：control+docs 不判 mixed；control+product 仍 mixed（temp 仓，不依赖真实 HEAD~1..HEAD）。"""
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix="t4dfix3-docs-")
+    try:
+        def g(*a):
+            return subprocess.run(["git", "-C", tmp] + list(a), capture_output=True, text=True, check=True).stdout.strip()
+        g("init", "-q", "-b", "main")
+        for rel, c in (("tools/gate/context.py", "x=1\n"), ("docs/ADOPTION_GUIDE.md", "old\n"), ("README.en.md", "old\n"),
+                       ("packages/x.py", "p=1\n")):
+            p = os.path.join(tmp, rel)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            open(p, "w", encoding="utf-8").write(c)
+        g("add", "-A"); g("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base")
+        base = g("rev-parse", "HEAD")
+
+        def commit(files, msg):
+            for rel, c in files:
+                p = os.path.join(tmp, rel)
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                open(p, "w", encoding="utf-8").write(c)
+            g("add", "-A"); g("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", msg)
+            return g("rev-parse", "HEAD")
+
+        ev = {"pull_request": {"user": {"login": "stranger"}, "base": {"sha": base}}}
+        raw = json.loads(open(os.path.join(REPO_ROOT, "gate-policy.json"), encoding="utf-8").read())
+        h_docs = commit((("tools/gate/context.py", "x=2\n"), ("docs/ADOPTION_GUIDE.md", "new\n"),
+                         ("README.en.md", "new\n")), "control+docs")
+        r1 = approval_mod.decide_control_change(tmp, base, h_docs, ev, raw, token=None)
+        ok1 = (not r1.get("mixed_change")) and not any("control-plane-mixed-change" in x for x in r1.get("reasons", []))
+        cases.append(("t9b_control_plus_docs_not_mixed", ok1, (r1.get("mixed_change"), r1.get("reasons", [])[:1])))
+        h_prod = commit((("tools/gate/context.py", "x=3\n"), ("packages/x.py", "p=2\n")), "control+product")
+        r2 = approval_mod.decide_control_change(tmp, base, h_prod, ev, raw, token=None)
+        ok2 = bool(r2.get("mixed_change")) and any("control-plane-mixed-change" in x for x in r2.get("reasons", []))
+        cases.append(("control_plus_product_still_mixed", ok2, (r2.get("mixed_change"), r2.get("reasons", [])[:1])))
+    finally:
+        import shutil
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     cases = []
     head = _git("rev-parse", "HEAD")
@@ -119,6 +181,7 @@ def main():
     _case_approved(cases, owner, head)
     _case_rejected(cases, owner, head)
     _case_no_token(cases)
+    _case_docs_neutral(cases)
     failed = [c for c in cases if not c[1]]
     for name, ok, detail in cases:
         print("CASE %-44s %s  %s" % (name, "PASS" if ok else "FAIL", detail))

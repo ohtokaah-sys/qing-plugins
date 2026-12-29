@@ -33,6 +33,7 @@ jobs:
         run: make ci-degenerate
 
   full:
+    timeout-minutes: 40   # T12-3 A：默认链含 manifest_check + 40 套 gate selftests，显式超时预算
     # make ci 全量 = ci_checks + gen_baseline --check（本机 HOME 与空白 HOME 两口径）+ 退化态夹具。
     # 迭代8-R3：ci_entry 默认链已追加 meta_r3（registry 完备性/类变体）与 name_hygiene（名称卫生守卫），
     # 二者红时 make ci 非 0（不再出现「元测试红了 ci_entry 仍 23/23」—— 0 引用 → 已接线）。
@@ -67,6 +68,7 @@ jobs:
   # 不会静默跑到 15/18）。fetch-depth: 0 是 git 元数据检查要全历史（--all）。
   evidence:
     runs-on: ubuntu-latest
+    timeout-minutes: 40   # T12-3 A：evidence 内含 make ci 全链，显式超时预算
     steps:
       - uses: actions/checkout@v4
         with:
