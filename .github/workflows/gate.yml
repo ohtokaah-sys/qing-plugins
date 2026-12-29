@@ -33,7 +33,7 @@ jobs:
           bz=false
           if [ "$EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE" ] && [ -z "${PUSH_BEFORE//0/}" ]; then
             echo "T8-fix3 F10: push before=000... (new branch, no base commit) -> UNVERIFIED fail-closed (skip checkout/gate)"
-            printf '%s\n' '{"schema":"gate-result-1","verdict":"UNVERIFIED","reasons":["PUSH_BEFORE_ZERO: new-branch push (event.before all zeros) has no base commit"]}' > /tmp/gate_result.json
+            printf '%s\n' '{"schema":"gate-result-1","mode":"push-main","shadow":false,"repo":".","digests":{},"digests_errors":[],"context":null,"items":[],"errors":[],"rc":2,"counts":{"pass":0,"fail":0,"unverified":1,"error":0,"skip":0,"advisory":0},"not_executed":0,"verdict":"UNVERIFIED","reasons":["PUSH_BEFORE_ZERO: new-branch push (event.before all zeros) has no base commit"]}' > /tmp/gate_result.json
             bz=true
           fi
           echo "before_zero=$bz" >> "$GITHUB_OUTPUT"
@@ -93,7 +93,7 @@ jobs:
           python3 -I -P -c 'import os,sys; sys.path.append(os.path.abspath(os.getcwd())); from tools.gate.run import main; raise SystemExit(main(["--repo",".","--mode",sys.argv[1],"--event","/tmp/gate_event.json","--head",sys.argv[2],"--subject","/tmp/gate_subject","--ci-trusted"]))' "$MODE" "$HEAD_SHA" > /tmp/gate_result.json
           RC=$?
           if [ ! -s /tmp/gate_result.json ]; then echo "ERROR: gate_result.json missing/empty (shadow gate crash)" >&2; exit 1; fi
-          python3 -I -P -c 'import json,sys; d=json.load(open("/tmp/gate_result.json", encoding="utf-8")); r=d.get("rc") if isinstance(d, dict) else None; ok=isinstance(r,int) and r in (0,1,2) and r==int(sys.argv[1]); print("gate-shadow validate: proc_rc=%s json_rc=%s ok=%s"%(sys.argv[1],r,ok)); raise SystemExit(0 if ok else 1)' "$RC" || { echo "ERROR: gate_result.json invalid/rc mismatch (shadow gate crash)" >&2; exit 1; }
+          python3 -I -P -c 'import json,os,sys; sys.path.append(os.path.abspath(os.getcwd())); from tools.gate.selfcheck import validate_shadow_result; d=json.load(open("/tmp/gate_result.json", encoding="utf-8")); ok,why=validate_shadow_result(d,int(sys.argv[1])); print("gate-shadow validate: proc_rc=%s json_rc=%s ok=%s why=%s"%(sys.argv[1], d.get("rc") if isinstance(d,dict) else None, ok, why)); raise SystemExit(0 if ok else 1)' "$RC" || { echo "ERROR: gate_result.json invalid contract/rc mismatch (shadow gate crash)" >&2; exit 1; }
           set -e
           cat /tmp/gate_result.json
           echo "gate-shadow rc=$RC (shadow-only: not required, does not block)"

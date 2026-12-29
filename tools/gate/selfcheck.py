@@ -71,3 +71,33 @@ def tree_digest(root):
         oid = hashlib.sha1(("blob %d\0" % len(data)).encode("ascii") + data).hexdigest()
         h.update(("%s\0%s\0%s\0%s\0%s\n" % (rel, mode, "blob", oid, hashlib.sha256(data).hexdigest())).encode("utf-8"))
     return h.hexdigest()
+
+
+SHADOW_SCHEMA = "gate-result-1"
+
+
+def validate_shadow_result(d, proc_rc):
+    """T12-2 B：shadow 结果契约校验 → (ok, why)。
+
+    必需：schema==gate-result-1、mode 非空 str、shadow 严格 bool、rc 严格 int∈{0,1,2} 且==进程 rc、
+    items 为 list；有 counts 时须 dict。（bool 是 int 子类，此处显式排除 True/False 冒充 rc。）
+    """
+    if not isinstance(d, dict):
+        return False, "result-not-object"
+    if d.get("schema") != SHADOW_SCHEMA:
+        return False, "schema!=%s" % SHADOW_SCHEMA
+    mode = d.get("mode")
+    if not isinstance(mode, str) or not mode:
+        return False, "mode-not-str"
+    if type(d.get("shadow")) is not bool:
+        return False, "shadow-not-bool"
+    rc = d.get("rc")
+    if type(rc) is not int or rc not in (0, 1, 2):
+        return False, "rc-not-strict-int-0/1/2"
+    if isinstance(proc_rc, bool) or not isinstance(proc_rc, int) or rc != proc_rc:
+        return False, "rc!=proc_rc"
+    if type(d.get("items")) is not list:
+        return False, "items-not-list"
+    if "counts" in d and type(d.get("counts")) is not dict:
+        return False, "counts-not-dict"
+    return True, "ok"
