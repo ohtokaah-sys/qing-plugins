@@ -85,8 +85,10 @@ def _release_local_cases(rec, d, a1, a2):
 
 
 def _provider_cases(rec, d, a1, a2):
-    sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tools"))
-    import anchor_provider as ap  # noqa: E402
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    spec_ap = importlib.util.spec_from_file_location("t124_anchor_provider", os.path.join(root, "tools", "anchor_provider.py"))
+    ap = importlib.util.module_from_spec(spec_ap)
+    spec_ap.loader.exec_module(ap)   # T12-4d：按文件路径加载（no_third_party 白名单规则：spec_from_file_location）
     ef = os.path.join(d, "ev.json")
     open(ef, "w").write(json.dumps(_pr_ev(a1, "main", a2)))
     old = {k: os.environ.get(k) for k in ("GITHUB_ACTIONS", "GITHUB_EVENT_NAME")}
