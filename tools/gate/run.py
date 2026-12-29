@@ -28,6 +28,7 @@ from . import meta as meta_mod
 from . import policy as policy_mod
 from . import registry as registry_mod
 from . import selfcheck
+from . import timeouts as timeouts_mod
 from .verdict import FAIL, UNVERIFIED, ERROR, aggregate, rc_for, worst_status, exit_code_for
 
 ALLOWED = ("pass", "fail", "unverified", "error", "skip")
@@ -40,10 +41,8 @@ _PY_SAFE_FLAGS = ["-I", "-P"] if sys.version_info >= (3, 11) else ["-I"]
 
 
 def _timeout_s():
-    try:
-        return max(1, int(os.environ.get("GATE_CHECK_TIMEOUT", "30")))
-    except ValueError:
-        return 30
+    """T13 B1：默认外层超时来自 timeouts.py 单源（不再散落硬编码 30/120/900）。"""
+    return timeouts_mod.default_check_timeout_s()
 
 
 def _digests(repo_root, prof_path):
@@ -92,11 +91,27 @@ def _run_check(repo_root, modname, policy_override, timeout_s, subject=None, hea
     cmd = [sys.executable] + _PY_SAFE_FLAGS + ["-B", "-c", wrap, repo_root, modname, repo_root, out_path,
            policy_override or ""]
     try:
+        proc = None
         try:
-            p = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True, timeout=timeout_s, env=env)
-            ret = p.returncode
-        except subprocess.TimeoutExpired:
-            return {"status": ERROR, "rc": 3, "detail": "checker timeout after %ss" % timeout_s}
+            # T13 B1：独立会话跑 checker；超时 killpg 回收 checker 及其探针/子进程（不留孤儿）
+            proc = subprocess.Popen(cmd, cwd=repo_root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    text=True, env=env, start_new_session=True)
+            try:
+                proc.communicate(timeout=timeout_s)
+                ret = proc.returncode
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                except (ProcessLookupError, PermissionError, OSError):
+                    try:
+                        proc.kill()
+                    except OSError:
+                        pass
+                try:
+                    proc.communicate(timeout=10)
+                except Exception:  # noqa: BLE001  # reason: 回收兜底，不掩盖 timeout 结果
+                    pass
+                return {"status": ERROR, "rc": 3, "detail": "checker timeout after %ss" % timeout_s}
         except OSError as e:  # noqa: BLE001
             return {"status": ERROR, "rc": 3, "detail": "checker spawn error: %r" % (e,)}
         try:
@@ -331,7 +346,8 @@ def _run_one_item(result, it, repo_root, by_id, policy_override, unver_rc, tmo, 
         result["items"].append({"id": iid, "kind": "check", "status": FAIL, "rc": 1,
                                 "detail": "runner missing: no registry check for %r" % cid})
         return True
-    r = _run_check(repo_root, modname, policy_override, tmo, subject=subject,
+    eff_tmo = timeouts_mod.effective_timeout_s(cid, tmo)   # T13 B1：按 checker 预算推导（override 优先）
+    r = _run_check(repo_root, modname, policy_override, eff_tmo, subject=subject,
                    head=(meta_ctx or {}).get("head"))
     st, rc, detail = _validate(r, unver_rc)
     fields = r.get("fields") if isinstance(r, dict) and isinstance(r.get("fields"), list) else []
@@ -352,7 +368,7 @@ def _unlink_quiet(path):
         pass
 
 
-def _execute_core(repo_root, profile, mode, base, event, ci_trusted, shadow, result, head=None, subject=None, external_results=None):
+def _execute_core(repo_root, profile, mode, base, event, ci_trusted, shadow, result, head=None, subject=None, external_results=None, timeout_override=None):
     prof_path = profile if os.path.isabs(profile) else os.path.join(repo_root, profile)
     result["profile"] = profile
     dg = _digests(repo_root, prof_path)
@@ -371,7 +387,7 @@ def _execute_core(repo_root, profile, mode, base, event, ci_trusted, shadow, res
     mobj = json.load(open(os.path.join(repo_root, manifest_mod.MANIFEST), encoding="utf-8"))
     disc = registry_mod.discover()
     by_id = {e["contract"]["id"]: e["module"] for e in disc["checks"]}
-    tmo = _timeout_s()
+    tmo = timeout_override   # T13 B1：None=按各 checker 预算推导；显式覆盖已契约校验
     meta_ctx = _build_meta_ctx(repo_root, subject, policy_override or prof_path,
                               external_results, head or (result.get("context") or {}).get("target_sha"))
     n_not_exec = 0
@@ -505,13 +521,22 @@ def execute(repo_root=".", profile="gate-policy.json", mode="shadow", base=None,
         result["items"].append({"id": "cross-tree", "kind": "meta", "status": ERROR, "rc": 3,
                                 "detail": result["errors"][0]})
         result["counts"] = {"pass": 0, "fail": 0, "unverified": 0, "error": 1, "skip": 0}
-        result["rc"] = 3
+        result["rc"] = 2   # T13 B1：对外顶层统一 0/1/2（内部 item 仍 error/rc3 调试）
+        return result
+    _ov, _ov_err = timeouts_mod.resolve_override(os.environ.get("GATE_CHECK_TIMEOUT"))
+    if _ov_err:
+        result["errors"] = [_ov_err]
+        result["items"].append({"id": "timeout-config", "kind": "meta", "status": UNVERIFIED,
+                                "rc": 2, "detail": _ov_err})
+        result["counts"] = {"pass": 0, "fail": 0, "unverified": 1, "error": 0, "skip": 0, "advisory": 0}
+        result["not_executed"] = 0
+        result["rc"] = 2
         return result
     if _head_gate(result, mode, head, event, subject=subject):
         return result
     try:
         if _dirty_gate(result, repo_root, mode, allow_dirty):
-            result = _execute_core(repo_root, profile, mode, base, event, ci_trusted, shadow, result, head=head, subject=subject, external_results=external_results)
+            result = _execute_core(repo_root, profile, mode, base, event, ci_trusted, shadow, result, head=head, subject=subject, external_results=external_results, timeout_override=_ov)
     except Exception as e:  # noqa: BLE001  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
         result["errors"] = result.get("errors", []) + ["runner crashed: %r" % (e,)]
         result["items"].append({"id": "runner", "kind": "meta", "status": ERROR, "rc": 3, "detail": repr(e)[:200]})
@@ -530,6 +555,11 @@ def execute(repo_root=".", profile="gate-policy.json", mode="shadow", base=None,
     except Exception:  # noqa: BLE001  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
         pol_raw = None
     result["not_executed"] = result.get("not_executed", 0)
+    if worst == ERROR:
+        # T13 B1：checker timeout / checker error 折成顶层 UNVERIFIED rc=2，带结构化 reason（保留 timeout 字样）
+        err_txt = "; ".join("%s:%s" % (x.get("id"), x.get("detail", "")) for x in result.get("items", [])
+                            if x.get("status") == ERROR)[:400]
+        result["errors"].append("checker-error folded to UNVERIFIED rc=2: " + err_txt)
     result["rc"] = exit_code_for(worst, pol_raw)
     _fix_meta_rc(result, pol_raw)
     return result

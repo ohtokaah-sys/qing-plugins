@@ -37,6 +37,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -44,6 +45,18 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def _load_timeouts():
+    """T13 B1：预算来自 tools/gate/timeouts.py 单源（spec 静态加载，不动态 import）。"""
+    path = ROOT / "tools" / "gate" / "timeouts.py"
+    spec = importlib.util.spec_from_file_location("evidence_timeouts", str(path))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_TO = _load_timeouts()
 PY = sys.executable or "python3"
 # 迭代6-Q S1/AUD-09：SCRATCH 与 tests/golden/run_matrix.py::_sandbox_base() 共用同一选基逻辑
 #   （旧写法 TMPDIR or gettempdir ⇒ CI 上 TMPDIR=/tmp ⇒ 临时树落在 /tmp 下，基线/豁免判定随环境漂移）。
@@ -118,10 +131,33 @@ def record(name, ok, evidence, sec=None, unverified=False):
     print(f"{tag} {name} | {str(evidence)[:200]}")
 
 
-def run(cmd, cwd=None, env=None, timeout=900):
+def run(cmd, cwd=None, env=None, timeout=None):
+    """T13 B1：独立会话执行；超时 killpg 回收整个子进程组（不留孤儿）+ wait，再抛 TimeoutExpired。"""
+    if timeout is None:
+        timeout = _TO.EVIDENCE_CMD_TIMEOUT_S
     t0 = time.time()
-    p = subprocess.run([str(c) for c in cmd], cwd=str(cwd or ROOT),
-                       capture_output=True, text=True, timeout=timeout, env=env)
+    p = subprocess.Popen([str(c) for c in cmd], cwd=str(cwd or ROOT),
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+                         start_new_session=True)
+    try:
+        out, err = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(os.getpgid(p.pid), signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            try:
+                p.kill()
+            except OSError:
+                pass
+        try:
+            out, err = p.communicate(timeout=10)
+        except Exception:  # noqa: BLE001  # reason: 回收兜底，不掩盖 timeout
+            out, err = "", ""
+        p.stdout = out  # type: ignore[assignment]
+        p.stderr = err  # type: ignore[assignment]
+        raise subprocess.TimeoutExpired(cmd=[str(c) for c in cmd], timeout=timeout, output=out, stderr=err)
+    p.stdout = out  # type: ignore[assignment]
+    p.stderr = err  # type: ignore[assignment]
     return p, time.time() - t0
 
 
@@ -196,7 +232,7 @@ def check_targets():
         try:
             p, sec = run(cmd)
         except subprocess.TimeoutExpired:
-            record(name, False, "超时 900s")
+            record(name, False, "超时 %ss" % _TO.EVIDENCE_CMD_TIMEOUT_S)
             continue
         line = pick(p.stdout, marker)
         ok, ev, unv = _target_verdict(name, marker, p, line, sec)

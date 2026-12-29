@@ -171,7 +171,8 @@ def validate_shadow_result(d, proc_rc):
     if type(d.get("shadow")) is not bool:
         return False, "shadow-not-bool"
     rc = d.get("rc")
-    if type(rc) is not int or rc not in (0, 1, 2):
+    from .verdict import TOP_RC
+    if type(rc) is not int or rc not in TOP_RC:
         return False, "rc-not-strict-int-0/1/2"
     if isinstance(proc_rc, bool) or not isinstance(proc_rc, int) or rc != proc_rc:
         return False, "rc!=proc_rc"
