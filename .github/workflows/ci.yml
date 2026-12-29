@@ -33,8 +33,6 @@ jobs:
         run: make ci-degenerate
 
   full:
-    env:
-      GATE_NAME_ALIAS_KEY: ${{ secrets.GATE_NAME_ALIAS_KEY }}
     # make ci 全量 = ci_checks + gen_baseline --check（本机 HOME 与空白 HOME 两口径）+ 退化态夹具。
     # 迭代8-R3：ci_entry 默认链已追加 meta_r3（registry 完备性/类变体）与 name_hygiene（名称卫生守卫），
     # 二者红时 make ci 非 0（不再出现「元测试红了 ci_entry 仍 23/23」—— 0 引用 → 已接线）。
@@ -60,6 +58,7 @@ jobs:
         run: make ci
         env:
           PYTHONDONTWRITEBYTECODE: "1"
+          GATE_NAME_ALIAS_KEY: ${{ secrets.GATE_NAME_ALIAS_KEY }}
 
   # make evidence：把「四个目标的 RC + 退化输入三分类 + 隐私扫描 + git 元数据 + 基线一致性」
   # 变成一次可复跑的证据链。它比 make ci 重（自己会再跑一遍 make ci/test/golden），所以单列一个 job，
@@ -67,8 +66,6 @@ jobs:
   # 依赖：make/git（runner 自带）+ PyYAML（见下方安装步骤；缺它 Makefile 的 deps-check 会先红，
   # 不会静默跑到 15/18）。fetch-depth: 0 是 git 元数据检查要全历史（--all）。
   evidence:
-    env:
-      GATE_NAME_ALIAS_KEY: ${{ secrets.GATE_NAME_ALIAS_KEY }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -88,6 +85,7 @@ jobs:
         run: make evidence
         env:
           PYTHONDONTWRITEBYTECODE: "1"
+          GATE_NAME_ALIAS_KEY: ${{ secrets.GATE_NAME_ALIAS_KEY }}
 
   secrets:
     runs-on: ubuntu-latest
