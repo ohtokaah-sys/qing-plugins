@@ -189,7 +189,7 @@ def _context_local_and_pr(rec, td, a0, b):
 
     ev = td + ".ev_pr.json"
     with open(ev, "w", encoding="utf-8") as f:
-        json.dump({"pull_request": {"base": {"sha": a0}, "head": {"sha": b}}}, f)
+        json.dump({"pull_request": {"base": {"sha": a0, "ref": "refs/heads/main"}, "head": {"sha": b}}}, f)
     rc, out, raw = run_cli(td, "--mode", "pr", "--event", ev, "--ci-trusted")
     ctx = (out or {}).get("context") or {}
     rec("pr_anchor_context_ok", rc == 2 and ctx.get("anchor_sha") == a0 and ctx.get("control_diff") is False
@@ -208,7 +208,7 @@ def _context_control_change(rec, td, a0):
     c = git_ok(td, "rev-parse", "HEAD")
     ev = td + ".ev_pr.json"
     with open(ev, "w", encoding="utf-8") as f:
-        json.dump({"pull_request": {"base": {"sha": a0}, "head": {"sha": c}}}, f)
+        json.dump({"pull_request": {"base": {"sha": a0, "ref": "refs/heads/main"}, "head": {"sha": c}}}, f)
     rc, out, raw = run_cli(td, "--mode", "pr", "--event", ev, "--ci-trusted")
     ctx = (out or {}).get("context") or {}
     ci = {x["id"]: x for x in (out or {}).get("items", [])}.get("context", {})

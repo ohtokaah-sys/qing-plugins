@@ -61,7 +61,7 @@ def _run_pr(reviews, token):
     base = _pick_base()
     head = _git("rev-parse", "HEAD")
     ev = {"pull_request": {"number": 42, "user": {"login": "stranger"},
-                           "base": {"sha": base}, "head": {"sha": head}}}
+                           "base": {"sha": base, "ref": "refs/heads/main"}, "head": {"sha": head}}}
     orig = approval_mod.urllib.request.urlopen
 
     def fake_urlopen(req, timeout=None):  # noqa: ARG001  # reason: 注入 fake transport
@@ -158,7 +158,7 @@ def _case_docs_neutral(cases):
             g("add", "-A"); g("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", msg)
             return g("rev-parse", "HEAD")
 
-        ev = {"pull_request": {"user": {"login": "stranger"}, "base": {"sha": base}}}
+        ev = {"pull_request": {"user": {"login": "stranger"}, "base": {"sha": base, "ref": "refs/heads/main"}}}
         raw = json.loads(open(os.path.join(REPO_ROOT, "gate-policy.json"), encoding="utf-8").read())
         h_docs = commit((("tools/gate/context.py", "x=2\n"), ("docs/ADOPTION_GUIDE.md", "new\n"),
                          ("README.en.md", "new\n")), "control+docs")

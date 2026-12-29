@@ -171,7 +171,7 @@ def _case_control_pr(rec):
         h = _commit(td, "makefile-only")
         pol = _jload(os.path.join(td, "gate-policy.json"))
         owner = ((pol.get("governance") or {}).get("owners") or [])[0]
-        ev = {"pull_request": {"number": 7, "user": {"login": "stranger"}, "base": {"sha": a0},
+        ev = {"pull_request": {"number": 7, "user": {"login": "stranger"}, "base": {"sha": a0, "ref": "refs/heads/main"},
                                "head": {"sha": h}}}
         orig = approval_mod.urllib.request.urlopen
         approval_mod.urllib.request.urlopen = lambda req, timeout=None: _FakeResp(
@@ -183,7 +183,7 @@ def _case_control_pr(rec):
             approval_mod.urllib.request.urlopen = orig
         rec("p1_5_makefile_pr_approved_not_mixed", rv.get("status") == "approved"
             and rv.get("mixed_change") is False and rv.get("state") == approval_mod.STATE_APPROVED, rv.get("reasons"))
-        ev2 = {"pull_request": {"number": 8, "user": {"login": owner}, "base": {"sha": a0}, "head": {"sha": h}}}
+        ev2 = {"pull_request": {"number": 8, "user": {"login": owner}, "base": {"sha": a0, "ref": "refs/heads/main"}, "head": {"sha": h}}}
         rv2 = approval_mod.decide_control_change(td, a0, h, ev2, pol, token=None)
         rec("p1_5_author_is_owner_not_approved", rv2.get("status") == "unverified"
             and rv2.get("source") == "author-is-owner" and rv2.get("state") == approval_mod.STATE_NEEDS,

@@ -162,7 +162,7 @@ def _n4_digest_case(rec, td):
     _finalize(td, a0)
     h = _git(td, "rev-parse", "HEAD").stdout.strip()
     evp = td + ".event.json"
-    json.dump({"pull_request": {"base": {"sha": a0}, "head": {"sha": h}}}, open(evp, "w", encoding="utf-8"))
+    json.dump({"pull_request": {"base": {"sha": a0, "ref": "refs/heads/main"}, "head": {"sha": h}}}, open(evp, "w", encoding="utf-8"))
     p2 = subprocess.run([sys.executable, "-m", "tools.gate.run", "--repo", ".", "--mode", "pr",
                          "--event", evp, "--ci-trusted"], cwd=td, capture_output=True, text=True, timeout=180)
     res2 = json.loads(p2.stdout)

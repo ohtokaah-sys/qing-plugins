@@ -63,7 +63,7 @@ def _control_diff(td, a0, mutate):
     mutate()
     h = _edit_commit(td)
     _gok(td, "checkout", "-q", "--detach", a0)
-    return context_mod.build_context(td, mode="pr", event={"pull_request": {"base": {"sha": a0}, "head": {"sha": h}}},
+    return context_mod.build_context(td, mode="pr", event={"pull_request": {"base": {"sha": a0, "ref": "refs/heads/main"}, "head": {"sha": h}}},
                                      ci_trusted=True, head=h)
 
 

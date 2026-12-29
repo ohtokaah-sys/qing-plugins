@@ -68,7 +68,7 @@ def _mu7_cases(rec):
 
 def _mu11_cases(rec):
     pol = {"governance": {"owners": ["owner1"]}, "repo": {"slug": "o/r"}}
-    ev = {"pull_request": {"number": 3, "user": {"login": "owner1"}, "base": {"sha": "a" * 40},
+    ev = {"pull_request": {"number": 3, "user": {"login": "owner1"}, "base": {"sha": "a" * 40, "ref": "refs/heads/main"},
                            "head": {"sha": "b" * 40}}}
     td = tempfile.mkdtemp(prefix="gate_t4df2_a_")
     try:
@@ -88,7 +88,7 @@ def _mu11_cases(rec):
         r = ap.decide_control_change(td, base, head, ev, pol)
         rec("mu11_author_is_owner_not_approved", r["status"] == "unverified" and r["source"] == "author-is-owner",
             r)
-        ev2 = {"pull_request": {"number": 3, "user": {"login": "stranger"}, "base": {"sha": base},
+        ev2 = {"pull_request": {"number": 3, "user": {"login": "stranger"}, "base": {"sha": base, "ref": "refs/heads/main"},
                                 "head": {"sha": head}}}
         revs = [{"state": "APPROVED", "user": {"login": "owner1"}, "commit_id": head},
                 {"state": "CHANGES_REQUESTED", "user": {"login": "owner1"}, "commit_id": head}]
@@ -129,7 +129,7 @@ def _mu16_case(rec):
         _gok(td, "commit", "-q", "-m", "rename into control path")
         head = _gok(td, "rev-parse", "HEAD")
         files = ap.changed_files(td, base, head)
-        ev = {"pull_request": {"number": 1, "user": {"login": "someone"}, "base": {"sha": base},
+        ev = {"pull_request": {"number": 1, "user": {"login": "someone"}, "base": {"sha": base, "ref": "refs/heads/main"},
                                "head": {"sha": head}}}
         r = ap.decide_control_change(td, base, head, ev, {"governance": {"owners": ["o"]}})
         rec("mu16_rename_into_control_mixed_change", files is not None and "src/app.py" in files

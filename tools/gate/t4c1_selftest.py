@@ -160,14 +160,14 @@ def _pr_control_cases(rec):
     try:
         h1 = _commit_candidate(td, _mut_policy)
         _base_checkout(td, a0)
-        rc, res = _run_pr(td, a0, h1, {"pull_request": {"base": {"sha": a0}, "head": {"sha": h1}}})
+        rc, res = _run_pr(td, a0, h1, {"pull_request": {"base": {"sha": a0, "ref": "refs/heads/main"}, "head": {"sha": h1}}})
         ci = res.get("context") or {}
         rec("pr_control_diff_from_base_control",
             rc == 2 and ci.get("control_diff") is True and ci.get("anchor_sha") == a0 and ci.get("target_sha") == h1,
             (rc, ci.get("control_diff"), (ci.get("anchor_sha") or "")[:8], (ci.get("target_sha") or "")[:8]))
         h2 = _commit_candidate(td, _mut_evil)
         _base_checkout(td, a0)
-        rc2, res2 = _run_pr(td, a0, h2, {"pull_request": {"base": {"sha": a0}, "head": {"sha": h2}}})
+        rc2, res2 = _run_pr(td, a0, h2, {"pull_request": {"base": {"sha": a0, "ref": "refs/heads/main"}, "head": {"sha": h2}}})
         ids = [x.get("id") for x in res2.get("items", [])]
         rec("pr_candidate_evil_check_not_executed",
             rc2 == 2 and (res2.get("context") or {}).get("control_diff") is True
@@ -182,7 +182,7 @@ def _pr_data_case(rec):
     try:
         h1 = _commit_candidate(td, _mut_docs("notes.md"))
         _base_checkout(td, a0)
-        rc, res = _run_pr(td, a0, h1, {"pull_request": {"base": {"sha": a0}, "head": {"sha": h1}}})
+        rc, res = _run_pr(td, a0, h1, {"pull_request": {"base": {"sha": a0, "ref": "refs/heads/main"}, "head": {"sha": h1}}})
         ci = res.get("context") or {}
         rec("pr_data_only_control_diff_false",
             ci.get("control_diff") is False and ci.get("anchor_sha") == a0 and ci.get("anchor_ok") is True,

@@ -152,7 +152,7 @@ def _aud08_cases(rec):
             git_ok(td, "add", "-A")
             git_ok(td, "commit", "-q", "-m", "change " + label)
             h = git_ok(td, "rev-parse", "HEAD")
-            ev = {"pull_request": {"base": {"sha": a0}, "head": {"sha": h}}}
+            ev = {"pull_request": {"base": {"sha": a0, "ref": "refs/heads/main"}, "head": {"sha": h}}}
             ctx = context_mod.build_context(td, mode="pr", event=ev, ci_trusted=True)
             rec("aud08_control_diff_on_%s" % label, ctx.control_diff is True and ctx.error_rc == 0,
                 (ctx.error_rc, ctx.control_diff, ctx.errors[:1]))

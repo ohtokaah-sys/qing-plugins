@@ -65,7 +65,7 @@ def _reviews_transport(reviews, fail=None):
 
 
 def _ev(user="someone", number=7, base="", head="", extra=None):
-    e = {"pull_request": {"number": number, "user": {"login": user}, "base": {"sha": base}, "head": {"sha": head}}}
+    e = {"pull_request": {"number": number, "user": {"login": user}, "base": {"sha": base, "ref": "refs/heads/main"}, "head": {"sha": head}}}
     if extra:
         e["pull_request"].update(extra)
     return e
