@@ -263,61 +263,91 @@ def find_replace_or_grafts(repo):
     return a[0][1] if a else None
 
 
-def _anchor_pr(repo, h, event, ci_trusted):
-    if not _ci_is_trusted(ci_trusted, ("pull_request", "pull_request_target")):
-        return _bad("ANCHOR_EVENT_UNTRUSTED", "pr anchor only from CI-trusted event payload")
-    if not isinstance(event, dict):
-        return _bad("ANCHOR_EVENT_MISSING", "pr mode needs event payload")
-    pr = event.get("pull_request") or {}
-    cand = (pr.get("base") or {}).get("sha")
-    ev_head = (pr.get("head") or {}).get("sha")
-    if not isinstance(cand, str) or not _HEX40.match(cand):
+DEFAULT_PROTECTED_REFS = ("refs/heads/main", "refs/heads/master")
+INVARIANTS = ("SELF", "REACHABLE", "HEAD_BINDING", "STRICT_ANCESTOR", "PROTECTED_REF", "EVENT_TRUSTED")
+MODE_INVARIANTS = {
+    "pr": frozenset(INVARIANTS),
+    "push-main": frozenset(INVARIANTS),
+    "release": frozenset(("SELF", "REACHABLE", "HEAD_BINDING", "STRICT_ANCESTOR", "EVENT_TRUSTED")),
+    "local-audit": frozenset(("SELF", "REACHABLE")),
+}
+
+
+def _ref_ok(ref, protected_refs):
+    refs = protected_refs if protected_refs is not None else DEFAULT_PROTECTED_REFS
+    if not isinstance(ref, str) or not ref:
+        return False
+    return ref in refs or ("refs/heads/" + ref) in refs
+
+
+def _rel_tag(event):
+    rel = (event or {}).get("release") or {}
+    return rel.get("tag_name") or str((event or {}).get("ref") or "").replace("refs/tags/", "")
+
+
+def _check_invariant(inv, repo, h, mode, event, cand, ci_trusted, protected_refs):
+    """T12-4 A：单条具名不变量判定 → None 或 (reason, detail)。"""
+    ev = event or {}
+    if inv == "SELF":
+        return None if cand != h else ("ANCHOR_SELF", "anchor==target/HEAD")
+    if inv == "REACHABLE":
+        return None if commit_exists(repo, cand) else ("ANCHOR_UNREACHABLE", "anchor %s not in object db" % cand[:12])
+    if inv == "HEAD_BINDING":
+        if mode == "pr":
+            ev_head = ((ev.get("pull_request") or {}).get("head") or {}).get("sha")
+            ok = ev_head == h
+        elif mode == "push-main":
+            ok = ev.get("after") == h
+        elif mode == "release":
+            tag = _rel_tag(ev)
+            ok = bool(tag) and rev_parse(repo, tag + "^{commit}") == h
+        else:
+            ok = True
+        return None if ok else ("ANCHOR_HEAD_MISMATCH", "event head/after/tag != target HEAD")
+    if inv == "STRICT_ANCESTOR":
+        return None if is_ancestor(repo, cand, h) else ("ANCHOR_NOT_ANCESTOR", "anchor is not a strict ancestor of target")
+    if inv == "PROTECTED_REF":
+        if mode == "pr":
+            ref = ((ev.get("pull_request") or {}).get("base") or {}).get("ref")
+        else:
+            ref = ev.get("ref")
+        return None if _ref_ok(ref, protected_refs) else ("ANCHOR_REF_NOT_PROTECTED", "ref %r not protected" % (ref,))
+    if inv == "EVENT_TRUSTED":
+        names = {"pr": ("pull_request", "pull_request_target"), "push-main": ("push",), "release": ("release", "push")}.get(mode, ())
+        ok = isinstance(event, dict) and bool(event) and _ci_is_trusted(ci_trusted, names)
+        return None if ok else ("ANCHOR_EVENT_UNTRUSTED", "mode %s requires CI-trusted event" % mode)
+    return ("ANCHOR_INVARIANT_UNKNOWN", inv)
+
+
+def _sha_field(event, *keys):
+    cur = event or {}
+    for k in keys:
+        if not isinstance(cur, dict):
+            return None
+        cur = cur.get(k)
+    return cur if isinstance(cur, str) and _HEX40.match(cur) else None
+
+
+def _anchor_pr(repo, h, event, ci_trusted, protected_refs=None):
+    pr = (event or {}).get("pull_request") or {}
+    cand = _sha_field({"e": pr}, "e", "base", "sha")
+    ev_head = _sha_field({"e": pr}, "e", "head", "sha")
+    if not cand:
         return _bad("ANCHOR_MISSING", "event.pull_request.base.sha missing/invalid")
-    if not isinstance(ev_head, str) or not _HEX40.match(ev_head):
+    if not ev_head:
         return _bad("ANCHOR_MISSING", "event.pull_request.head.sha missing/invalid (binding required)")
-    return _anchor_pr_checks(repo, h, cand, ev_head)
-
-
-def _anchor_pr_checks(repo, h, cand, ev_head):
-    if ev_head != h:
-        return _bad("ANCHOR_HEAD_MISMATCH", "event head %s != checkout %s" % (ev_head[:12], h[:12]))
-    if cand == h:
-        return _bad("ANCHOR_SELF", "base.sha == HEAD (self anchor)")
-    if not commit_exists(repo, cand):
-        return _bad("ANCHOR_UNREACHABLE", "base %s not in object db" % cand[:12])
-    if merge_base(repo, cand, h) is None:
-        return _bad("ANCHOR_NO_MERGE_BASE", "no merge-base(base, head)")
     return _ok(cand, "event:pr")
 
 
 def _anchor_push(repo, h, event, ci_trusted, protected_refs):
-    if not _ci_is_trusted(ci_trusted, ("push",)):
-        return _bad("ANCHOR_EVENT_UNTRUSTED", "push anchor only from CI-trusted event payload")
-    if not isinstance(event, dict):
-        return _bad("ANCHOR_EVENT_MISSING", "push-main needs event payload")
-    before = event.get("before")
-    after = event.get("after")
-    if not isinstance(before, str) or not _HEX40.match(before):
+    before = (event or {}).get("before")
+    after = (event or {}).get("after")
+    if not isinstance(before, str) or not _HEX40.match(before) or not isinstance(after, str) or not _HEX40.match(after):
         return _bad("ANCHOR_MISSING", "event.before/after missing/invalid")
-    if not isinstance(after, str) or not _HEX40.match(after):
-        return _bad("ANCHOR_MISSING", "event.before/after missing/invalid")
-    return _anchor_push_checks(repo, h, event, before, after, protected_refs)
-
-
-def _anchor_push_checks(repo, h, event, before, after, protected_refs):
     if before == ZERO_SHA:
         return _bad("ANCHOR_ZERO", "first push / new branch: no trusted anchor (bootstrap required)")
-    if before == after or before == h:
-        return _bad("ANCHOR_SELF", "before == after/head (self anchor)")
-    if after != h:
-        return _bad("ANCHOR_HEAD_MISMATCH", "event.after %s != HEAD %s" % (after[:12], h[:12]))
-    if protected_refs is not None and event.get("ref") not in protected_refs:
-        return _bad("ANCHOR_REF_NOT_PROTECTED",
-                    "event.ref %r not in protected_refs %r" % (event.get("ref"), list(protected_refs)))
-    if not commit_exists(repo, before):
-        return _bad("ANCHOR_UNREACHABLE", "before %s not in object db" % before[:12])
-    if not is_ancestor(repo, before, after):
-        return _bad("ANCHOR_NOT_ANCESTOR", "before is not an ancestor of after")
+    if before == after:
+        return _bad("ANCHOR_SELF", "before == after (self anchor)")
     return _ok(before, "event:push")
 
 
@@ -337,28 +367,42 @@ def _prev_stable_tag(tag, tags):
     return prev[0] if prev else None
 
 
+def _tag_signed_allowed(repo, tag, policy_raw):
+    """T12-4 B：tag 必须 verify-tag 通过且签名含 identity.allowed_signing_keys 中的允许 key。"""
+    ident = (policy_raw or {}).get("identity") or {}
+    allowed = [k.strip() for k in (ident.get("allowed_signing_keys") or []) if isinstance(k, str) and k.strip()]
+    if not allowed:
+        return False, "no-allowed_signing_keys"
+    r = _git(repo, ["verify-tag", tag])
+    if r.returncode != 0:
+        return False, "tag-unsigned-or-bad-signature"
+    out = _out(r)
+    if any(k in out for k in allowed):
+        return True, ""
+    return False, "tag-key-not-allowed"
+
+
 def _anchor_release(repo, h, event, policy_raw=None):
     if not isinstance(event, dict):
         return _bad("ANCHOR_EVENT_MISSING", "release needs event payload")
-    rel = event.get("release") or {}
-    tag = rel.get("tag_name") or str(event.get("ref") or "").replace("refs/tags/", "")
+    tag = _rel_tag(event)
     if not tag:
         return _bad("ANCHOR_EVENT_MISSING", "release needs release.tag_name or ref refs/tags/<t>")
     tags, bootstrap_tag = _release_tags(repo, policy_raw)
     if isinstance(bootstrap_tag, str) and bootstrap_tag and tag == bootstrap_tag:
-        return _bad("RELEASE_BOOTSTRAP_REQUIRED",
-                    "tag %r is the bootstrap tag (first tag / bootstrap record not supported)" % tag)
+        return _bad("RELEASE_BOOTSTRAP_REQUIRED", "tag %r is the bootstrap tag" % tag)
+    ok_sig, why = _tag_signed_allowed(repo, tag, policy_raw)
+    if not ok_sig:
+        return _bad("ANCHOR_TAG_UNTRUSTED", "release tag %r: %s" % (tag, why))
     cand_tag = _prev_stable_tag(tag, tags)
     if cand_tag is None:
-        return _bad("RELEASE_BOOTSTRAP_REQUIRED",
-                    "no previous stable tag before %r (first tag / bootstrap not supported)" % tag)
+        return _bad("RELEASE_BOOTSTRAP_REQUIRED", "no previous stable tag before %r (bootstrap not supported)" % tag)
     cand = rev_parse(repo, cand_tag + "^{commit}")
     if not cand:
         return _bad("ANCHOR_UNREACHABLE", "previous tag %s does not peel to a commit" % cand_tag)
-    if cand == h:
-        return _bad("ANCHOR_SELF", "previous tag %s points at HEAD (self anchor)" % cand_tag)
-    if not is_ancestor(repo, cand, h):
-        return _bad("ANCHOR_NOT_ANCESTOR", "previous tag %s is not an ancestor of target" % cand_tag)
+    ok_p, why_p = _tag_signed_allowed(repo, cand_tag, policy_raw)
+    if not ok_p:
+        return _bad("ANCHOR_TAG_UNTRUSTED", "previous tag %r: %s" % (cand_tag, why_p))
     return _ok(cand, "tag:%s" % cand_tag)
 
 
@@ -367,17 +411,17 @@ def _anchor_local(repo, h, base):
         return _bad("LOCAL_BASE_REQUIRED", "local-audit requires explicit --base <sha>", local_only=True)
     if not isinstance(base, str) or not _HEX40.match(base):
         return _bad("ANCHOR_MISSING", "base must be 40-hex sha", local_only=True)
-    if base == h:
-        return _bad("ANCHOR_SELF", "base == HEAD (self anchor)", local_only=True)
-    if not commit_exists(repo, base):
-        return _bad("ANCHOR_UNREACHABLE", "base %s not in object db" % base[:12], local_only=True)
     return _ok(base, "local-arg", local_only=True)
 
 
 def resolve_anchor(repo, *, mode, event=None, base=None, head=None, ci_trusted=None, protected_refs=None,
                    policy_raw=None):
-    """唯一锚入口。返回 AnchorDecision；rc=0 才可继续，否则一律 UNVERIFIED(2)。
-    policy_raw（可选，release 用）：读 anchor.tag_prefix / anchor.bootstrap_tag（AUD-09）。"""
+    """唯一锚入口（T12-4 A）：按 MODE_INVARIANTS 声明跑完全部不变量才返回 rc=0；未声明 mode/未知不变量 = UNVERIFIED。"""
+    if mode not in MODE_INVARIANTS or not MODE_INVARIANTS[mode]:
+        return _bad("ANCHOR_UNKNOWN_MODE", "unknown/undeclared mode %r" % (mode,))
+    unknown = [x for x in MODE_INVARIANTS[mode] if x not in INVARIANTS]
+    if unknown:
+        return _bad("ANCHOR_INVARIANTS_UNDECLARED", "mode %s declares unknown invariants %r" % (mode, unknown))
     anomalies = find_git_anomalies(repo)
     if anomalies:
         return _bad(anomalies[0][0], anomalies[0][1])
@@ -385,12 +429,16 @@ def resolve_anchor(repo, *, mode, event=None, base=None, head=None, ci_trusted=N
     if not h or not _HEX40.match(h):
         return _bad("ANCHOR_NO_HEAD", "cannot resolve HEAD commit in %s" % repo)
     handlers = {
-        "pr": lambda: _anchor_pr(repo, h, event, ci_trusted),
+        "pr": lambda: _anchor_pr(repo, h, event, ci_trusted, protected_refs),
         "push-main": lambda: _anchor_push(repo, h, event, ci_trusted, protected_refs),
         "release": lambda: _anchor_release(repo, h, event, policy_raw),
         "local-audit": lambda: _anchor_local(repo, h, base),
     }
-    fn = handlers.get(mode)
-    if fn is None:
-        return _bad("ANCHOR_UNKNOWN_MODE", "unknown mode %r" % (mode,))
-    return fn()
+    d = handlers[mode]()
+    if d.rc != 0 or not d.sha:
+        return d
+    for inv in sorted(MODE_INVARIANTS[mode]):
+        bad_inv = _check_invariant(inv, repo, h, mode, event, d.sha, ci_trusted, protected_refs)
+        if bad_inv:
+            return _bad(bad_inv[0], "%s: %s" % (inv, bad_inv[1]), local_only=d.local_only)
+    return d

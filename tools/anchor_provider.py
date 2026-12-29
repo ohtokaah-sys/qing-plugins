@@ -107,6 +107,11 @@ def _remote_url(anchor_cfg, repo_cfg):
 
 
 def _resolve_event(anchor_cfg, event_file=None):
+    """T12-4 B：event 只有 CI 可信载荷（GITHUB_ACTIONS=true 且 GITHUB_EVENT_NAME 在列）才算权威锚；
+    本地伪造 event → UNVERIFIED（不进发布结论，不 local-only 放行）。"""
+    if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("GITHUB_EVENT_NAME") not in (
+            "pull_request", "pull_request_target", "push", "release"):
+        return "", "event:local-untrusted(需要 GITHUB_ACTIONS=true 的可信事件; 本地 event 不得作权威锚)"
     path = event_file or os.environ.get("GITHUB_EVENT_PATH") or ""
     if not path or not os.path.isfile(path):
         return "", "no-event-file"
@@ -235,6 +240,8 @@ def _resolve_ledger(anchor_cfg, repo):
         rc, out = _git(repo, "show", "%s:%s" % (ref if not ref.startswith("refs/") else ref, lp))
         # ls-remote 只回 40 位 sha、不回 ref 内容；本地 ref 可能过期 → 先用 ls-remote 得服务端 sha 再 show
         rurl = _remote_url(anchor_cfg, anchor_cfg.get("_repo_cfg") or {})
+        if not rurl:
+            return "", "ledger:no-remote-url(需服务端 protected ref 可读)"
         if rurl:
             rc_ls, out_ls = _git(repo, "ls-remote", rurl, ref, timeout=90)
             for line in out_ls.splitlines():
@@ -243,10 +250,9 @@ def _resolve_ledger(anchor_cfg, repo):
                     sha = parts[0]
                     break
         if not sha:
-            sha = _commit(repo, ref)
-        if sha:
-            rc2, out2 = _git(repo, "show", "%s:%s" % (sha, lp))
-            text = out2 if rc2 == 0 else ""
+            return "", "ledger:remote-ref-unreadable(禁止回退本地 ref)"
+        rc2, out2 = _git(repo, "show", "%s:%s" % (sha, lp))
+        text = out2 if rc2 == 0 else ""
     if not text.strip():
         return "", "ledger:empty-or-missing"
     prev = "0" * 40
@@ -332,6 +338,8 @@ def anchor_from_policy(policy_path, repo=".", event_file=None):
 # ---------------------------------------------------------------- selftest
 
 def _selftest() -> int:
+    os.environ["GITHUB_ACTIONS"] = "true"        # T12-4 B：event 锚需 CI 可信 env
+    os.environ["GITHUB_EVENT_NAME"] = "pull_request"
     tmp = tempfile.mkdtemp(prefix="anchor-selftest-")
     repo = os.path.join(tmp, "repo")
     os.makedirs(repo)

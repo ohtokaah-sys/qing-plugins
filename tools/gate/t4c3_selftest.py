@@ -155,7 +155,7 @@ def _profile_case(rec):
         _gok(td, "commit", "-q", "-m", "cand profile")
         h = _gok(td, "rev-parse", "HEAD")
         _gok(td, "checkout", "-q", "--detach", a0)
-        ctx = context_mod.build_context(td, mode="pr", event={"pull_request": {"base": {"sha": a0}, "head": {"sha": h}}},
+        ctx = context_mod.build_context(td, mode="pr", event={"pull_request": {"base": {"sha": a0, "ref": "refs/heads/main"}, "head": {"sha": h}}},
                                         ci_trusted=True, head=h)
         rec("profile_change_control_diff", ctx.error_rc == 0 and ctx.control_diff is True,
             (ctx.error_rc, ctx.control_diff, ctx.errors[:1]))
@@ -176,7 +176,7 @@ def _dirty_cases(rec):
         a0 = _init_commit(td)
         evp = os.path.join(td, "..", "t4c3_ev.json")
         with open(evp, "w", encoding="utf-8") as f:
-            json.dump({"pull_request": {"base": {"sha": a0}, "head": {"sha": a0}}}, f)
+            json.dump({"pull_request": {"base": {"sha": a0, "ref": "refs/heads/main"}, "head": {"sha": a0}}}, f)
         pol = _policy(td)
         pol["identity"]["allowed_emails"] = list(pol["identity"]["allowed_emails"]) + ["dirty@example.invalid"]
         _write_policy(td, pol)

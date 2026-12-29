@@ -63,7 +63,7 @@ def _pr_control_diff(td, mutate):
     _gok(td, "commit", "-q", "-m", "cand")
     h = _gok(td, "rev-parse", "HEAD")
     _gok(td, "checkout", "-q", "--detach", a0)
-    ctx = context_mod.build_context(td, mode="pr", event={"pull_request": {"base": {"sha": a0}, "head": {"sha": h}}},
+    ctx = context_mod.build_context(td, mode="pr", event={"pull_request": {"base": {"sha": a0, "ref": "refs/heads/main"}, "head": {"sha": h}}},
                                     ci_trusted=True, head=h)
     return ctx
 
@@ -159,7 +159,7 @@ def _mu8_base_policy_version(rec):
         _gok(td, "add", "-A")
         _gok(td, "commit", "-q", "-m", "cand child")
         h = _gok(td, "rev-parse", "HEAD")
-        ctx = context_mod.build_context(td, mode="pr", event={"pull_request": {"base": {"sha": hb}, "head": {"sha": h}}},
+        ctx = context_mod.build_context(td, mode="pr", event={"pull_request": {"base": {"sha": hb, "ref": "refs/heads/main"}, "head": {"sha": h}}},
                                         ci_trusted=True, head=h)
         rec("mu8_base_policy_version2_rc2", ctx.error_rc == 2
             and any("VERSION_UNSUPPORTED" in e for e in ctx.errors), (ctx.error_rc, ctx.errors[:1]))
@@ -233,7 +233,7 @@ def _p21_event_head_required(rec):
     td = _copy_repo()
     try:
         a0 = _init(td)
-        d = anchor_mod.resolve_anchor(td, mode="pr", event={"pull_request": {"base": {"sha": a0}, "head": {}}},
+        d = anchor_mod.resolve_anchor(td, mode="pr", event={"pull_request": {"base": {"sha": a0, "ref": "refs/heads/main"}, "head": {}}},
                                       head=a0, ci_trusted=True)
         rec("p21_missing_head_sha_fail_closed", d.rc == 2 and d.reason == "ANCHOR_MISSING", (d.rc, d.reason))
     finally:

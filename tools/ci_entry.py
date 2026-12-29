@@ -212,7 +212,15 @@ def _resolve_anchor_once():
         if _td not in sys.path:
             sys.path.append(_td)
         import anchor_provider as ap
-        res = ap.anchor_from_policy(str(ROOT / "release-gate.policy.yaml"), repo=str(ROOT))
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            # T12-4 B：CI 内一律只认 event 锚（不回落 api/ledger 本地链）
+            _pol = ap.load_policy(str(ROOT / "release-gate.policy.yaml")) or {}
+            _cfg = dict(_pol.get("anchor") or {})
+            _cfg["provider"] = "event"
+            res = ap.resolve(_cfg, _pol.get("repo") or {}, _pol.get("identity") or {}, repo=str(ROOT),
+                             event_file=os.environ.get("GITHUB_EVENT_PATH"))
+        else:
+            res = ap.anchor_from_policy(str(ROOT / "release-gate.policy.yaml"), repo=str(ROOT))
         if res.get("rc") == 0 and res.get("sha"):
             return res["sha"], (res.get("source") or "policy-anchor")
         return "", str(res.get("error") or "no-anchor")

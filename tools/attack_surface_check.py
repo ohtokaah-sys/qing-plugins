@@ -367,6 +367,12 @@ def check(root=None, table_path=None, doc_path=None, base_table=None,
         _ok_hint = bool(re.match(r"^[0-9a-f]{40}$", _hint)) and \
             subprocess.run(["git", "rev-parse", "--verify", _hint + "^{commit}"], cwd=ROOT,
                            capture_output=True, text=True).returncode == 0
+        _head_sh = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        if _ok_hint and _hint == _head_sh:
+            return 2, ["锚自锚：--anchor-sha == HEAD(%s) 被拒（T12-4 C）" % _hint[:12]]
+        if _ok_hint and subprocess.run(["git", "merge-base", "--is-ancestor", _hint, _head_sh], cwd=ROOT,
+                                       capture_output=True, text=True).returncode != 0:
+            return 2, ["锚非祖先：--anchor-sha %s 不是 HEAD 祖先 被拒（T12-4 C）" % _hint[:12]]
         if _ok_hint:
             a_sha = _hint
         else:

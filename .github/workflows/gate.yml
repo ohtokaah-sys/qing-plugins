@@ -64,6 +64,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           PR_NUM: ${{ github.event.pull_request.number }}
           PR_USER: ${{ github.event.pull_request.user.login }}
@@ -71,7 +72,7 @@ jobs:
           PUSH_AFTER: ${{ github.event.after }}
           PUSH_REF: ${{ github.ref }}
         run: |
-          python3 -I -c 'import json,os; ev={"pull_request":{"number":int(os.environ["PR_NUM"] or 0),"user":{"login":os.environ["PR_USER"]},"base":{"sha":os.environ["PR_BASE"]},"head":{"sha":os.environ["PR_HEAD"]}}} if os.environ["EVENT_NAME"]=="pull_request_target" else {"before":os.environ["PUSH_BEFORE"],"after":os.environ["PUSH_AFTER"],"ref":os.environ["PUSH_REF"]}; json.dump(ev, open("/tmp/gate_event.json","w"))'
+          python3 -I -c 'import json,os; ev={"pull_request":{"number":int(os.environ["PR_NUM"] or 0),"user":{"login":os.environ["PR_USER"]},"base":{"sha":os.environ["PR_BASE"],"ref":os.environ["PR_BASE_REF"]},"head":{"sha":os.environ["PR_HEAD"]}}} if os.environ["EVENT_NAME"]=="pull_request_target" else {"before":os.environ["PUSH_BEFORE"],"after":os.environ["PUSH_AFTER"],"ref":os.environ["PUSH_REF"]}; json.dump(ev, open("/tmp/gate_event.json","w"))'
       - name: "Build read-only subject from head object (DATA ONLY: git archive, no checkout, no execution)"
         if: steps.detect.outputs.before_zero != 'true'
         run: |

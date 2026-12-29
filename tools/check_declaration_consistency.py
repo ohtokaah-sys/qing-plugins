@@ -90,11 +90,15 @@ _HEX40 = __import__("re").compile(r"^[0-9a-f]{40}$")
 
 
 def _valid_anchor_hint(sha: str) -> str:
-    """顶层传入的 anchor sha：必须是 40 位小写 hex 且在本仓对象库中存在；否则空（→ UNVERIFIED）。"""
+    """顶层传入的 anchor sha：40hex+存在；T12-4 C：==HEAD（自锚）或非 HEAD 祖先 → 拒（空→UNVERIFIED）。"""
     s = (sha or "").strip()
-    if not _HEX40.match(s):
+    if not _HEX40.match(s) or not _rev_commit(s):
         return ""
-    if not _rev_commit(s):
+    head = _rev_commit("HEAD")
+    if head and s == head:
+        return ""
+    if head and subprocess.run(["git", "merge-base", "--is-ancestor", s, head],
+                               cwd=ROOT, capture_output=True, text=True).returncode != 0:
         return ""
     return s
 
