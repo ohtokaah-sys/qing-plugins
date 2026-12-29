@@ -192,9 +192,19 @@ SOURCE_FILES = ("tools/quality_checks.py", "tools/threshold_audit.py", "tools/qu
                 "release-gate.policy.yaml", "docs/REVIEW_LEDGER.md")   # T8-fix1 F05/F12
 
 
+def _tracked_files(repo_root):
+    """T12-3：git 跟踪文件集合；git 不可用返回 None（退化时仍跳过 *.bak.*）。"""
+    r = subprocess.run(["git", "-C", repo_root, "ls-files", "-z"], capture_output=True, text=True, timeout=60)
+    return set(r.stdout.split("\0")) if r.returncode == 0 else None
+
+
 def _source_map(repo_root):
-    """T4d-fix4a P0-2：源码哈希表（tools/** + tests/** + workflows + 根目录 *.py + SOURCE_FILES）。"""
+    """T4d-fix4a P0-2：源码哈希表（tools/** + tests/** + workflows + 根目录 *.py + SOURCE_FILES）。
+
+    T12-3：只计 git 跟踪文件（未跟踪 .bak/.cache 等文件系统噪声不进摘要，避免 manifest --check 假红）。
+    """
     m = {}
+    tracked = _tracked_files(repo_root)
     for d in ("tools", "tests", ".github/workflows", "profile/qing", "scripts", "quickstart", "demo", "examples"):
         base = os.path.join(repo_root, d)
         if not os.path.isdir(base):
@@ -205,11 +215,17 @@ def _source_map(repo_root):
                 if f.endswith(".pyc"):
                     continue
                 rel = os.path.relpath(os.path.join(dp, f), repo_root).replace(os.sep, "/")
+                if tracked is not None and rel not in tracked:
+                    continue
+                if tracked is None and ".bak." in f:
+                    continue
                 b = _read(repo_root, rel)
                 if b is not None:
                     m[rel] = sha_bytes(b)
     for f in sorted(os.listdir(repo_root)):
         if f.endswith(".py") and os.path.isfile(os.path.join(repo_root, f)):
+            if tracked is not None and f not in tracked:
+                continue
             b = _read(repo_root, f)
             if b is not None:
                 m[f] = sha_bytes(b)
