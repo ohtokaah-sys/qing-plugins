@@ -27,21 +27,100 @@ def _import_roots(node):
     return []
 
 
+DYN_ALLOW_SITES = {("_check_exec.py", "main"), ("registry.py", "_pointer_ok")}
+
+
+def _imp_maps(node, mods, bmods):
+    for a in node.names:
+        if a.name == "importlib":
+            mods.add(a.asname or "importlib")
+        elif a.name == "builtins":
+            bmods.add(a.asname or "builtins")
+
+
+def _alias_maps(tree):
+    """收集 importlib/builtins 别名与 import_module/__import__ 绑定名。"""
+    mods, bmods, funcs = set(), set(), set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            _imp_maps(node, mods, bmods)
+        elif isinstance(node, ast.ImportFrom) and not node.level and node.module in ("importlib", "builtins"):
+            funcs.update(a.asname or a.name for a in node.names if a.name in ("import_module", "__import__"))
+    return mods, bmods, funcs
+
+
+def _call_alias(func, mods, bmods, funcs):
+    if isinstance(func, ast.Name):
+        return func.id == "__import__" or func.id in funcs
+    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+        if func.value.id in mods and func.attr in ("import_module", "__import__"):
+            return True
+        if func.value.id in bmods and func.attr == "__import__":
+            return True
+    return False
+
+
+def _call_target(call):
+    """→ (module_str|None, is_constant_str)。"""
+    arg = call.args[0] if call.args else None
+    for kw in call.keywords:
+        if kw.arg == "name":
+            arg = kw.value
+    if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+        return arg.value, True
+    return None, False
+
+
+def _dyn_hits(tree, rel):
+    """动态 import 命中：静态第三方 → 模块名；无法静态判定 → <dynamic-import>（fail-closed，除 DYN_ALLOW_SITES）。"""
+    mods, bmods, funcs = _alias_maps(tree)
+    hits = []
+
+    def walk(node, fn):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            fn = node.name
+        if isinstance(node, ast.Call) and _call_alias(node.func, mods, bmods, funcs):
+            tgt, is_const = _call_target(node)
+            root = (tgt or "").split(".")[0]
+            if is_const and root in (STDLIB | INTERNAL_TOP | {"tools"}):
+                pass
+            elif (not is_const) and (rel, fn) in DYN_ALLOW_SITES:
+                pass
+            else:
+                hits.append("%s:%d:%s" % (rel, node.lineno, tgt if is_const else "<dynamic-import>"))
+        for ch in ast.iter_child_nodes(node):
+            walk(ch, fn)
+
+    walk(tree, None)
+    return hits
+
+
 def _scan_one(path, root):
     with open(path, "r", encoding="utf-8") as f:
         src = f.read()
     tree = ast.parse(src, filename=path)
+    rel = os.path.relpath(path, root)
     out = []
     for node in ast.walk(tree):
         for m in _import_roots(node):
             if m in STDLIB or m in INTERNAL_TOP or m == "tools":
                 continue
-            out.append("%s:%d:%s" % (os.path.relpath(path, root), getattr(node, "lineno", 0), m))
+            out.append("%s:%d:%s" % (rel, getattr(node, "lineno", 0), m))
+    out.extend(_dyn_hits(tree, rel))
     return out
 
 
 def scan_third_party(root):
-    """扫 root 下 .py，返回 ['relpath:line:module', ...]。空 = 全 stdlib/内部。"""
+    """扫 root 下 .py，返回 ['relpath:line:module', ...]。空 = 全 stdlib/内部。
+
+    动态 import 规则（T12-2 C）：
+    - importlib.import_module(...) / __import__(...)（含 aliases）静态字面量 → 同静态规则判定（stdlib/tools 放行，第三方命中）
+    - 无法静态判定目标（变量/表达式/关键字）→ fail-closed 命中 '<dynamic-import>'
+    - 唯一显式豁免 = DYN_ALLOW_SITES：_check_exec.main（检查器执行器 argv 模块名）、
+      registry._pointer_ok（契约指针 tools.gate.*）；其它任何函数/文件均命中
+    - importlib.util.spec_from_file_location + exec_module 不属 import 调用，明确放行（仅仓内文件加载）
+    - 限制：subprocess 字符串源码内的 import 不在 AST 扫描范围（子进程隔离另行约束）
+    """
     bad = []
     for p in iter_py_files(root):
         bad.extend(_scan_one(p, root))

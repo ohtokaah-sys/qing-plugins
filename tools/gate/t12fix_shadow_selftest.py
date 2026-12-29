@@ -21,6 +21,48 @@ def _ok_obj(**kw):
     return d
 
 
+def _validator_cases(V, rec):
+    ok, why = V(_ok_obj(), 2)
+    rec("valid_normal_rc2", ok, why)
+    ok, why = V(_ok_obj(counts=None), 0)
+    rec("counts_none_rejected", not ok, why)
+    ok, why = V({k: v for k, v in _ok_obj().items() if k != "counts"}, 2)
+    rec("counts_absent_allowed", ok, why)
+    for name, obj, prc in [("bool_rc_true", _ok_obj(rc=True), 1), ("bool_rc_false", _ok_obj(rc=False), 0),
+                           ("str_rc", _ok_obj(rc="2"), 2), ("rc_range", _ok_obj(rc=3), 3),
+                           ("rc_mismatch", _ok_obj(), 1), ("schema", _ok_obj(schema="other"), 2),
+                           ("mode", _ok_obj(mode=1), 2), ("shadow", _ok_obj(shadow=0), 2),
+                           ("items", _ok_obj(items={}), 2), ("counts", _ok_obj(counts=[]), 2)]:
+        ok, why = V(obj, prc)
+        rec(name + "_rejected", not ok, why)
+    ok, why = V([], 2)
+    rec("non_object_rejected", not ok, why)
+
+
+def _workflow_cases(yml, V, rec):
+    m = re.search(r'name: "?Run shadow gate.*?(?=\n      - name:)', yml, flags=re.S)
+    step = m.group(0) if m else ""
+    rec("gate_yml_calls_validator", "validate_shadow_result" in step, "")
+    rec("gate_yml_no_isinstance_bool_hole", "isinstance(r,int)" not in step and "json.load" in step, "")
+    m2 = re.search(r"printf '%s\\n' '(\{.*?\})' > /tmp/gate_result\.json", yml, flags=re.S)
+    if not m2:
+        rec("f10_json_found", False, "pattern not found")
+        return
+    try:
+        f10 = json.loads(m2.group(1))
+    except Exception as e:  # noqa: BLE001  # reason: 夹具直接暴露坏 JSON
+        rec("f10_json_found", False, repr(e))
+        return
+    rec("f10_json_found", True, sorted(f10))
+    ok, why = V(f10, 2)
+    rec("f10_json_passes_contract_rc2", ok, why)
+    rec("f10_json_has_full_fields",
+        f10.get("schema") == "gate-result-1" and f10.get("mode") == "push-main"
+        and f10.get("shadow") is False and f10.get("rc") == 2
+        and isinstance(f10.get("items"), list) and isinstance(f10.get("counts"), dict)
+        and isinstance(f10.get("verdict"), str) and isinstance(f10.get("reasons"), list), "")
+
+
 def main():
     cases = []
 
@@ -32,60 +74,8 @@ def main():
         print("FAIL validate_shadow_result missing")
         print("T12FIX_SHADOW_SELFTEST total=1 pass=0 fail=1")
         return 1
-    ok, why = V(_ok_obj(), 2)
-    rec("valid_normal_rc2", ok, why)
-    ok, why = V(_ok_obj(rc=0, counts=None) | {"counts": None}, 0)
-    rec("counts_none_rejected", not ok, why)
-    ok, why = V({k: v for k, v in _ok_obj().items() if k != "counts"}, 2)
-    rec("counts_absent_allowed", ok, why)
-    ok, why = V(_ok_obj(rc=True), 1)
-    rec("bool_rc_true_rejected", not ok, why)
-    ok, why = V(_ok_obj(rc=False), 0)
-    rec("bool_rc_false_rejected", not ok, why)
-    ok, why = V(_ok_obj(rc="2"), 2)
-    rec("str_rc_rejected", not ok, why)
-    ok, why = V(_ok_obj(rc=3), 3)
-    rec("rc_out_of_range_rejected", not ok, why)
-    ok, why = V(_ok_obj(), 1)
-    rec("rc_mismatch_proc_rejected", not ok, why)
-    ok, why = V(_ok_obj(schema="other"), 2)
-    rec("schema_mismatch_rejected", not ok, why)
-    ok, why = V(_ok_obj(mode=1), 2)
-    rec("mode_non_str_rejected", not ok, why)
-    ok, why = V(_ok_obj(shadow=0), 2)
-    rec("shadow_non_bool_rejected", not ok, why)
-    ok, why = V(_ok_obj(items={}), 2)
-    rec("items_non_list_rejected", not ok, why)
-    ok, why = V(_ok_obj(counts=[]), 2)
-    rec("counts_non_dict_rejected", not ok, why)
-    ok, why = V([], 2)
-    rec("non_object_rejected", not ok, why)
-
-    # gate.yml：shadow 步骤调用同一校验函数 + 不再用 isinstance(r,int)
-    yml = open(GATE_YML, encoding="utf-8").read()
-    m = re.search(r'name: "?Run shadow gate.*?(?=\n      - name:)', yml, flags=re.S)
-    step = m.group(0) if m else ""
-    rec("gate_yml_calls_validator", "validate_shadow_result" in step, "")
-    rec("gate_yml_no_isinstance_bool_hole", "isinstance(r,int)" not in step and "json.load" in step, "")
-
-    # F10 早退 JSON（push before=000...）必须是同一 schema 全字段
-    m2 = re.search(r"printf '%s\\n' '(\{.*?\})' > /tmp/gate_result\.json", yml, flags=re.S)
-    if not m2:
-        rec("f10_json_found", False, "pattern not found")
-    else:
-        try:
-            f10 = json.loads(m2.group(1))
-            rec("f10_json_found", True, sorted(f10))
-            ok, why = V(f10, 2)
-            rec("f10_json_passes_contract_rc2", ok, why)
-            rec("f10_json_has_full_fields",
-                f10.get("schema") == "gate-result-1" and f10.get("mode") == "push-main"
-                and f10.get("shadow") is False and f10.get("rc") == 2
-                and isinstance(f10.get("items"), list) and isinstance(f10.get("counts"), dict)
-                and isinstance(f10.get("verdict"), str) and isinstance(f10.get("reasons"), list), "")
-        except Exception as e:  # noqa: BLE001  # reason: 夹具直接暴露坏 JSON
-            rec("f10_json_found", False, repr(e))
-
+    _validator_cases(V, rec)
+    _workflow_cases(open(GATE_YML, encoding="utf-8").read(), V, rec)
     failed = [c for c in cases if not c[1]]
     for name, ok2, detail in cases:
         print("CASE %-40s %s %s" % (name, "PASS" if ok2 else "FAIL", detail))

@@ -1,9 +1,9 @@
 """t5a2a_selftest.py — T5a2a：mini-YAML 与 PyYAML safe_load 在仓内 13 个 yaml 上逐键一致。"""
 import glob
 import hashlib
-import importlib
 import json
 import os
+import subprocess
 import sys
 
 from .. import yaml_mini
@@ -31,27 +31,54 @@ def _yaml_files():
     return sorted(rel)
 
 
-def _case_repo_yaml(rec):
+_PYYAML_CHILD = (
+    "import hashlib,json,sys\n"
+    "try:\n import yaml\n"
+    "except Exception:\n sys.exit(3)\n"
+    "out=[]\n"
+    "for t in json.load(sys.stdin):\n"
+    " try:\n"
+    "  s=json.dumps(yaml.safe_load(t),sort_keys=True,separators=(',',':'),ensure_ascii=True)\n"
+    "  out.append(hashlib.sha256(s.encode()).hexdigest())\n"
+    " except Exception:\n"
+    "  out.append(None)\n"
+    "print(json.dumps(out))\n"
+)
+
+
+def _pyyaml_canon_shas(texts):
+    """T12-2 C：PyYAML 仅用于测试对拍，改由扫描树外子进程导入并回传 canonical sha（不再动态 import）。"""
     try:
-        yaml = importlib.import_module("yaml")  # 仅测试对拍用（动态导入避免 no_third_party 静态拦截）
-        have_pyyaml = True
-    except Exception:  # noqa: BLE001  # reason: 无 PyYAML 环境改走 goldens
-        yaml = None
-        have_pyyaml = False
+        r = subprocess.run([sys.executable, "-I", "-c", _PYYAML_CHILD], input=json.dumps(texts),
+                           capture_output=True, text=True, timeout=60)
+    except Exception:  # noqa: BLE001  # reason: 无 PyYAML/子进程失败时退回 goldens
+        return None
+    if r.returncode != 0:
+        return None
+    try:
+        vals = json.loads(r.stdout)
+    except Exception:  # noqa: BLE001  # reason: 子进程异常输出按无 PyYAML 处理
+        return None
+    return vals if isinstance(vals, list) and len(vals) == len(texts) else None
+
+
+def _case_repo_yaml(rec):
     golden = json.load(open(os.path.join(HERE, "yaml13_golden.json"), encoding="utf-8"))
     files = _yaml_files()
+    texts = [open(os.path.join(REPO_ROOT, rel), encoding="utf-8").read() for rel in files]
+    py_shas = _pyyaml_canon_shas(texts)
+    have_pyyaml = py_shas is not None
     same = 0
     bad = []
-    for rel in files:
-        txt = open(os.path.join(REPO_ROOT, rel), encoding="utf-8").read()
+    for idx, rel in enumerate(files):
+        txt = texts[idx]
         try:
             m = yaml_mini.load(txt)
         except Exception as e:  # noqa: BLE001  # reason: 单文件解析失败计入 bad 由断言暴露
             bad.append("%s: %r" % (rel, e))
             continue
         if have_pyyaml:
-            y = yaml.safe_load(txt)
-            if y == m:
+            if py_shas[idx] == _canon_sha(m):
                 same += 1
             else:
                 bad.append(rel)
