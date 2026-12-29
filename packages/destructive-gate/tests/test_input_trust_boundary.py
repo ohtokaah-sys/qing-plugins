@@ -22,7 +22,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PKG_DIR = os.path.dirname(HERE)
 REPO = os.path.dirname(os.path.dirname(PKG_DIR))
 NS = "dg_r1_tib"
-STUB_GATE = os.path.join(HERE, "_r1_stub_s2d_gate.py")
+# T12-3 收尾：stub 放 /tmp（按 PID 隔离），不写进真仓；写仓会被本地备份钩子捕获成
+# 未跟踪 .bak，污染后续 selftest 的临时仓副本（git add -A 后 manifest 摘要失配）。
+STUB_GATE = os.path.join(tempfile.gettempdir(), "_r1_stub_s2d_gate_%d.py" % os.getpid())
 
 STUB_SRC = '''import sys
 if sys.argv[1] == "is-ephemeral":
