@@ -110,8 +110,9 @@ def main():
         fixtures = json.load(open(FIX, encoding="utf-8"))
         want = set(RULE_ID.findall(open(os.path.join(PKG_DIR, "README.md"), encoding="utf-8").read()))
         have = set(fixtures)
-        regs = _pattern_regexes()
         m = _load()
+        # T12-6b：regex 经 policy.contract.production_assets 渲染（patterns.yaml 存模板占位）
+        regs = {p["id"]: p["regex"] for p in m._patterns}
         checks = [
             ("README 声明 ⊆ 夹具", want <= have, "missing=%s" % sorted(want - have)),
             ("夹具 ⊆ patterns.yaml", have <= set(regs), "extra=%s" % sorted(have - set(regs))),

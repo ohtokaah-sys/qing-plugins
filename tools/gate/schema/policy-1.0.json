@@ -395,6 +395,14 @@
       "type": "string",
       "minLength": 1
      }
+    },
+    "external_contexts": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "string",
+      "minLength": 1
+     },
+     "description": "T12-6b：外部 CI/make context 映射（如 make:<target> -> GitHub context name）；缺省由 item id 推导"
     }
    }
   },

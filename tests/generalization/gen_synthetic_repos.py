@@ -29,6 +29,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.append(os.path.join(ROOT, "tools"))
+if ROOT not in sys.path:
+    sys.path.append(ROOT)
 import release_gate_policy as rgp  # noqa: E402
 
 # 禁止出现在合成夹具中的真实组织字面（拆开拼，避免本文件自身命中扫描）
@@ -81,10 +83,11 @@ LAYOUT_FILES = {
 def _git(cwd, *args):
     # 迭代10 T7-fix：CI runner 无 global user.name/email → 临时仓/克隆的 commit 显式带合成身份
     env = dict(os.environ)
-    env.setdefault("GIT_AUTHOR_NAME", "Fixture Bot")
-    env.setdefault("GIT_AUTHOR_EMAIL", "fixture@acme.example")
-    env.setdefault("GIT_COMMITTER_NAME", "Fixture Bot")
-    env.setdefault("GIT_COMMITTER_EMAIL", "fixture@acme.example")
+    env.pop("GIT_AUTHOR_NAME", None)
+    env.pop("GIT_AUTHOR_EMAIL", None)
+    env.pop("GIT_COMMITTER_NAME", None)
+    env.pop("GIT_COMMITTER_EMAIL", None)
+    # commit 身份由 make_one 的 repo config 显式提供（bot@<org>.example），不继承宿主 git config
     p = subprocess.run(["git", "-C", cwd] + list(args), capture_output=True, text=True, env=env)
     return p.returncode, (p.stdout + p.stderr)
 
@@ -103,20 +106,20 @@ def _enc_bytes(text: str, enc: str) -> bytes:
 
 
 def _identity_block(mode: str, org: str) -> dict:
+    """gate-policy-1.0 identity 段（allow-list 显式；无 default/signed_commits 旧字段）。"""
+    base = {"allowed_emails": [], "allowed_email_domains": [],
+            "allowed_bot_idents": [], "allowed_sha_exceptions": [],
+            "allowed_signing_keys": []}
     if mode == "deny":
-        return {"default": "deny", "allowed_emails": [], "allowed_email_domains": [],
-                "allowed_bot_idents": [], "allowed_sha_exceptions": [],
-                "signed_commits": "off", "allowed_signing_keys": []}
-    if mode == "domain":
-        return {"default": "deny", "allowed_emails": [],
-                "allowed_email_domains": ["%s.example" % org],
-                "allowed_bot_idents": [], "allowed_sha_exceptions": [],
-                "signed_commits": "if-present", "allowed_signing_keys": []}
-    if mode == "signed":
-        return {"default": "deny", "allowed_emails": [], "allowed_email_domains": [],
-                "allowed_bot_idents": [], "allowed_sha_exceptions": [],
-                "signed_commits": "required", "allowed_signing_keys": ["SHA256:fixture-demo-key"]}
-    raise ValueError("unknown identity mode %r" % mode)
+        base["allowed_bot_idents"] = ["Fixture Bot <bot@%s.example>" % org]
+    elif mode == "domain":
+        base["allowed_email_domains"] = ["%s.example" % org]
+    elif mode == "signed":
+        base["allowed_emails"] = ["bot@%s.example" % org]
+        base["allowed_signing_keys"] = ["SHA256:fixture-demo-key"]
+    else:
+        raise ValueError("unknown identity mode %r" % mode)
+    return base
 
 
 def _anchor_block(spec: dict, branch: str) -> dict:
@@ -128,6 +131,36 @@ def _anchor_block(spec: dict, branch: str) -> dict:
         "tag_prefix": "gate-base-" if prov == "tag" else None,
         "ledger_path": ".gate/ledger.jsonl" if prov == "ledger" else None,
         "bootstrap_tag": "gate-bootstrap-1",
+    }
+
+
+def _policy_for(spec: dict, org: str, slug: str, alias: str) -> dict:
+    prov = {"github": "github", "gitlab": "gitlab", "gitea": "local", "local-git": "local"}[spec["provider"]]
+    branch = spec["branch"]
+    env = {"env_policy": [], "allow_passwd_files": [],
+           "allow_dynamic": {"reason": "synthetic repo: no dynamic env sources",
+                             "validation": "fixture only; empty file list", "files": []},
+           "expanduser_policy": [],
+           "allow_no_env_reads": {"reason": "synthetic fixture has no env reads",
+                                  "owner": "fixture-owner", "expiry": "2027-06-30"}}
+    return {
+        "schema": "policy-1.0",
+        "version": 1,
+        "governance": {"owners": ["fixture-owner"]},
+        "profile": "default",
+        "repo": {"provider": prov, "slug": slug,
+                 "protected_refs": ["refs/heads/%s" % branch], "remote_url": None},
+        "anchor": _anchor_block(spec, branch),
+        "identity": _identity_block(spec["identity"], org),
+        "scope": {"include": ["*.py", "**/*.py", "*.sh", "**/*.sh"],
+                  "exclude": [{"glob": "docs/**", "reason": "文档夹具不属于运行时范围",
+                               "owner": "release-team", "expiry": "2027-06-30"}],
+                  "name_aliases": [alias]},
+        "env": env,
+        "ratchet": {"source": "anchor"},
+        "verdicts": {"unverified_exit_code": 2},
+        "contract": {"required_ci_jobs": [], "required_make_targets": [],
+                     "production_assets": [], "external_contexts": {}},
     }
 
 
@@ -152,7 +185,7 @@ def make_one(out_root: str, spec: dict, rng: random.Random, used: set) -> dict:
     doc_dir = os.path.join(repo_dir, "docs")
     os.makedirs(doc_dir, exist_ok=True)
     for enc in spec["encs"]:
-        blob = _enc_bytes("owner alias: %s\n" % alias, enc)
+        blob = _enc_bytes("synthetic encoding sample: %s\n" % org, enc)
         with open(os.path.join(doc_dir, "note_%s.txt" % enc), "wb") as fh:
             fh.write(blob)
 
@@ -168,20 +201,7 @@ def make_one(out_root: str, spec: dict, rng: random.Random, used: set) -> dict:
         root_entry = {"id": "workspace-home", "source": "passwd",
                       "path": None, "require_non_repo": True}
 
-    policy = {
-        "version": 1,
-        "repo": {"provider": spec["provider"], "slug": slug,
-                 "protected_refs": ["refs/heads/%s" % spec["branch"]]},
-        "anchor": _anchor_block(spec, spec["branch"]),
-        "identity": _identity_block(spec["identity"], org),
-        "scope": {"auto_discover": True,
-                  "include": ["**/*.py", "**/*.sh"],
-                  "exclude": [{"glob": "docs/**", "reason": "文档夹具不属于运行时范围",
-                               "owner": "release-team"}],
-                  "name_aliases": [alias]},
-        "ratchet": {"source": "anchor"},
-        "verdicts": {"unverified_exit_code": 2},
-    }
+    policy = _policy_for(spec, org, slug, alias)
     policy_path = os.path.join(repo_dir, "release-gate.policy.yaml")
     with open(policy_path, "w", encoding="utf-8") as fh:
         fh.write("# synthetic third-party repo policy (generated)\n")
@@ -199,7 +219,8 @@ def make_one(out_root: str, spec: dict, rng: random.Random, used: set) -> dict:
         raise RuntimeError("git commit failed: %s" % out)
 
     return {
-        "slug": slug, "org": org, "name": name, "provider": spec["provider"],
+        "slug": slug, "org": org, "name": name, "provider": policy["repo"]["provider"],
+        "requested_provider": spec["provider"],
         "branch": spec["branch"], "layout": spec["layout"], "encodings": spec["encs"],
         "identity_mode": spec["identity"], "root_mode": spec["root"],
         "simulate_no_passwd": spec["no_passwd"], "anchor_provider": spec["anchor"],
@@ -214,8 +235,11 @@ def verify(out_root: str, manifest: dict) -> list:
     if len(repos) < 6:
         errs.append("合成仓数量 <6：%d" % len(repos))
     provs = {r["provider"] for r in repos}
-    if len(provs & {"github", "gitlab", "gitea", "local-git"}) < 3:
-        errs.append("provider 覆盖 <3 类：%s" % sorted(provs))
+    req_provs = {r.get("requested_provider") for r in repos}
+    if not provs <= {"github", "gitlab", "local"}:
+        errs.append("provider 未归一到 schema enum：%s" % sorted(provs))
+    if len(req_provs & {"github", "gitlab", "gitea", "local-git"}) < 3:
+        errs.append("provider 覆盖 <3 类：%s" % sorted(req_provs))
     branches = {r["branch"] for r in repos}
     for need in ("main", "master", "trunk"):
         if need not in branches:
@@ -242,11 +266,21 @@ def verify(out_root: str, manifest: dict) -> list:
     for need in ("event", "api", "tag", "ledger"):
         if need not in anchors:
             errs.append("缺 anchor provider %s" % need)
-    # 每个 policy 必须过严格加载器（rc=0）
+    # 每个 policy 必须过严格加载器（rgp 现按 schema:policy-1.0 走 gate schema）+ 显式 gate schema 校验
+    import importlib.util as _iu
+    _sp = _iu.spec_from_file_location("_gen_gate_policy", os.path.join(ROOT, "tools", "gate", "policy.py"))
+    # gate/policy.py 使用相对 import，这里直接读 schema JSON + schema.py 做校验（与 gate 同源）
+    _ss = _iu.spec_from_file_location("_gen_gate_schema", os.path.join(ROOT, "tools", "gate", "schema.py"))
+    _gm = _iu.module_from_spec(_ss); _ss.loader.exec_module(_gm)
+    _sch = json.load(open(os.path.join(ROOT, "tools", "gate", "schema", "policy-1.0.json"), encoding="utf-8"))
     for r in repos:
         res = rgp.check_file(r["policy_path"], repo_root=r["repo_dir"])
         if res["rc"] != 0:
             errs.append("policy 非法 %s: %s" % (r["slug"], res["errors"][:2]))
+        obj = rgp._ym_load(open(r["policy_path"], encoding="utf-8").read())
+        gerrs, _gw = _gm.validate(_sch, obj)
+        if gerrs:
+            errs.append("gate-schema 非法 %s: %s" % (r["slug"], gerrs[:2]))
     # 禁止真实组织字面出现在任何生成文件/目录名里
     for dp, dn, fn in os.walk(out_root):
         for nm in list(dn) + list(fn):

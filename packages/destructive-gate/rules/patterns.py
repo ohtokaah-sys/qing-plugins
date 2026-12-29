@@ -116,6 +116,61 @@ def _unavailable_rules():
     }]
 
 
+# ── T12-6b：production_assets 来自 policy.contract，不写死部署路径 ──
+_DEFAULT_PRODUCTION_ASSETS = ("production.index", "production.db", "production_meta.db")
+_ASSET_RE = re.compile(r"\{\{(prod_asset(?::\d+)?|prod_assets_alt)\}\}")
+
+
+def _policy_roots():
+    """候选 repo 根：显式 HERMES_DG_REPO_ROOT 优先，其次包所在仓根（parents[3]）。"""
+    roots = []
+    env_root = os.environ.get("HERMES_DG_REPO_ROOT")
+    if env_root:
+        roots.append(env_root)
+    roots.append(str(Path(__file__).resolve().parents[3]))
+    return roots
+
+
+def production_assets():
+    """从 policy.contract.production_assets 读；缺省返回通用占位（不硬编码部署资产）。"""
+    for root in _policy_roots():
+        pp = os.path.join(root, "gate-policy.json")
+        if not os.path.isfile(pp):
+            continue
+        try:
+            obj = json.load(open(pp, encoding="utf-8"))
+            c = obj.get("contract") if isinstance(obj, dict) else None
+            vals = c.get("production_assets") if isinstance(c, dict) else None
+            out = [str(x).strip() for x in vals if isinstance(x, str) and str(x).strip()] if isinstance(vals, list) else []
+        except (OSError, ValueError):
+            out = []
+        if out:
+            return out
+    return list(_DEFAULT_PRODUCTION_ASSETS)
+
+
+def _asset_value(token, assets, escaped):
+    if token == "prod_assets_alt":
+        vals = [re.escape(a) if escaped else a for a in assets]
+        return ("(?:" + "|".join(vals) + ")") if escaped else " / ".join(vals)
+    idx = 0
+    if ":" in token:
+        try:
+            idx = int(token.split(":", 1)[1])
+        except ValueError:
+            idx = 0
+    val = assets[idx] if idx < len(assets) else _DEFAULT_PRODUCTION_ASSETS[idx % len(_DEFAULT_PRODUCTION_ASSETS)]
+    return re.escape(val) if escaped else val
+
+
+def render_pattern_text(text, assets=None, escaped=True):
+    """把 {{prod_asset:N}} / {{prod_assets_alt}} 渲染为 policy 提供的生产资产（缺省通用占位）。"""
+    if not isinstance(text, str) or "{{" not in text:
+        return text
+    vals = list(assets) if assets is not None else production_assets()
+    return _ASSET_RE.sub(lambda m: _asset_value(m.group(1), vals, escaped), text)
+
+
 def _host_rules_enabled() -> bool:
     """host_only 规则（依赖本机特定挂载/路径，如 /mnt/nas）默认不加载；显式开启才启用。"""
     return os.environ.get("HERMES_DG_HOST_RULES", "").strip().lower() in ("1", "true", "yes", "on")
@@ -130,18 +185,20 @@ def _read_patterns_source(source, host_on: bool) -> tuple[list[dict[str, Any]], 
         with open(source, encoding='utf-8') as f:
             data = yaml.safe_load(f)
     patterns = []
+    assets = production_assets()
     for p in (data or {}).get('patterns', []):
         if p.get('host_only') and not host_on:
             continue
+        rendered_re = render_pattern_text(p['regex'], assets, escaped=True)
         patterns.append({
             'id': p['id'],
-            'desc': p['desc'],
+            'desc': render_pattern_text(p['desc'], assets, escaped=False),
             'tools': p['tools'],
-            'regex': p['regex'],
+            'regex': rendered_re,
             'extract_path': p.get('extract_path'),
             'block': p.get('block', True),
-            'guide': p.get('guide', '联系用户确认操作后再执行。'),
-            'compiled': re.compile(p['regex'], re.IGNORECASE | re.DOTALL),
+            'guide': render_pattern_text(p.get('guide', '联系用户确认操作后再执行。'), assets, escaped=False),
+            'compiled': re.compile(rendered_re, re.IGNORECASE | re.DOTALL),
         })
     return patterns, str(source)
 

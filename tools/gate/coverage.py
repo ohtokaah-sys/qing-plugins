@@ -357,7 +357,7 @@ def _no_env_decl_ok(decl, today=None):
 # 其余受保护哨兵（tools/Makefile/workflows/ledger/quality 组）保留。夹具见 t5c4_selftest。
 PROTECTED_PROBES = ("tools/gate/probe.py", ".github/workflows/ci.yml",
                     ".github/workflows/probe.yml", "Makefile", "GNUmakefile", "approvals/ledger.jsonl",
-                    "profile/qing/probe.json", "tools/quality_checks.py", "tools/quality_baseline.json",
+                    "profile/probe.json", "tools/quality_checks.py", "tools/quality_baseline.json",
                     "tools/quality_thresholds.json", "tools/threshold_audit.py")
 
 
@@ -500,7 +500,13 @@ def compute_anchored(repo, base_sha, target_sha, policy_path="gate-policy.json",
     pblob = anchor_mod.blob(repo, base_sha, policy_path)
     sentry = base_files.get("schema/policy-1.0.json")
     sblob = sentry.get("data") if isinstance(sentry, dict) else sentry
-    _ovb = anchor_mod.blob(repo, base_sha, "profile/qing/policy_overlay.json")   # T6b2a：base 处 overlay
+    _ovb = None   # T12-6b：base 处 overlay 路径由 base policy.profile 推导（无 profile 字面）
+    try:
+        _nm = json.loads((pblob or b"{}").decode("utf-8")).get("profile")
+        if isinstance(_nm, str) and _nm:
+            _ovb = anchor_mod.blob(repo, base_sha, os.path.join("profile", _nm, "policy_overlay.json"))
+    except Exception:  # noqa: BLE001  # reason: 坏 policy 由 _load_policy_from_blobs 报
+        _ovb = None
     pol, rc, errs = context_mod._load_policy_from_blobs(pblob, sblob, overlay_blob=_ovb)
     if rc != 0:
         return {"verdict": {"rc": rc, "status": ERROR if rc == 3 else UNVERIFIED, "reasons": errs}}

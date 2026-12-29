@@ -1,6 +1,6 @@
 """checks/deployment_literals.py — T6b1：core 零部署字面检查。
 
-字面表来自 `profile/qing/deployment_literals.json`（profile 只放数据；core 不得含其中的任何字面）。
+字面表来自 `profile/<name>/deployment_literals.json`（profile 只放数据；core 不得含其中的任何字面）。
 扫描面：`tools/gate/**` 生产代码（`*.py`，排除 `*_selftest.py` 测试夹具）+ `tools/gate/schema/*.json`。
 命中任一 profile 字面 → fail rc1（列出 文件:行 与命中项）；profile 文件自身不在扫描面（豁免）；
 profile 表缺失/坏 JSON → UNVERIFIED rc2（fail-closed）；扫描器自身不豁免（它在 tools/gate 内）。

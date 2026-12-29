@@ -245,11 +245,40 @@ def _validate_verdicts(p, errs):
         errs.append("verdicts.unverified_exit_code: 必须为 2（实际 %r）" % (v,))
 
 
+def _validate_gate_shape(policy) -> list:
+    """T12-6b：`schema: policy-1.0` 形态走 gate 单一 schema（tools/gate/schema/policy-1.0.json）。"""
+    import importlib.util
+    here = os.path.dirname(os.path.abspath(__file__))
+    root = os.path.dirname(here)
+    sp = os.path.join(root, "tools", "gate", "schema", "policy-1.0.json")
+    mp = os.path.join(root, "tools", "gate", "schema.py")
+    try:
+        spec = importlib.util.spec_from_file_location("_rgp_gate_schema", mp)
+        if spec is None or spec.loader is None:
+            return ["gate schema loader unavailable: %s" % mp]
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        schema = json.load(open(sp, encoding="utf-8"))
+        errs, _warn = mod.validate(schema, policy)
+    except Exception as exc:  # noqa: BLE001  # reason: schema 读/载失败 → fail-closed
+        return ["gate schema unavailable: %r" % (exc,)]
+    if policy.get("version") != 1:
+        errs.append("version: gate policy 仅支持 1（实际 %r）" % (policy.get("version"),))
+    return list(errs)
+
+
 def validate(policy, repo_root=None) -> list:
-    """返回 errors 列表（空 = 合法）。任何结构异常都落成 error，不抛。"""
+    """返回 errors 列表（空 = 合法）。任何结构异常都落成 error，不抛。
+
+    两种形态并存（T12-6b 说明）：
+      · `schema: policy-1.0` → 新 gate 单一 schema（tools/gate/schema/policy-1.0.json）；
+      · 无 `schema` 键 → 旧 release-gate.policy.yaml 形态（默认/签名等旧字段），保持兼容。
+    """
     errs: list = []
     if not isinstance(policy, dict) or not policy:
         return ["policy: 顶层必须是非空映射（空文档/空集合不允许）"]
+    if policy.get("schema") == "policy-1.0":
+        return _validate_gate_shape(policy)
     _check_keys(policy, TOP_KEYS, "policy", errs)
     if not _is_int(policy.get("version")) or policy.get("version") != 1:
         errs.append("version: 必须为 1（实际 %r）" % (policy.get("version"),))

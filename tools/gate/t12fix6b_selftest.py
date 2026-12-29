@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""t12fix6b_selftest.py — T12-6b 残余夹具：内核形状中立 / patterns 资产策略化 / gen_synthetic schema / stranger 整 gate。"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from . import policy as policy_mod
+from . import schema as schema_mod
+from .checks import kernel_shape_neutral as KSN
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+
+
+def _g(d, *a):
+    return subprocess.run(["git", "-C", d] + list(a), capture_output=True, text=True, check=True).stdout.strip()
+
+
+def _mini_root(tmp):
+    root = os.path.join(tmp, "kernel")
+    os.makedirs(os.path.join(root, "tools", "gate"), exist_ok=True)
+    os.makedirs(os.path.join(root, "packages", "demo", "tests"), exist_ok=True)
+    shutil.copy2(os.path.join(REPO, "gate-policy.json"), os.path.join(root, "gate-policy.json"))
+    shutil.copytree(os.path.join(REPO, "profile"), os.path.join(root, "profile"))
+    open(os.path.join(root, "tools", "gate", "core.py"), "w", encoding="utf-8").write("X = 1\n")
+    open(os.path.join(root, "packages", "demo", "plugin.py"), "w", encoding="utf-8").write("Y = 2\n")
+    return root
+
+
+def _check_kernel(rec, tmp):
+    root = _mini_root(tmp)
+    r0 = KSN.run(root)
+    rec("kernel_clean_pass", r0["status"] == "pass" and r0["rc"] == 0, r0["detail"])
+    pol = json.loads(open(os.path.join(root, "gate-policy.json"), encoding="utf-8").read())
+    prof = pol.get("profile")
+    owner = (pol.get("repo") or {}).get("slug", "").split("/")[0]
+    jobs = ((pol.get("contract") or {}).get("required_ci_jobs") or [])
+    assets = ((pol.get("contract") or {}).get("production_assets") or [])
+    core = os.path.join(root, "tools", "gate", "core.py")
+    pkg = os.path.join(root, "packages", "demo", "plugin.py")
+    cases = [
+        ("kernel_profile_name_hit", core, "# %s\n" % prof),
+        ("kernel_owner_slug_hit", pkg, "# %s\n" % owner),
+        ("kernel_ci_job_hit", core, 'JOB = "%s"\n' % jobs[0]),
+        ("kernel_production_asset_hit", core, 'ASSET = "%s"\n' % assets[0]),
+    ]
+    for name, path, payload in cases:
+        orig = open(path, encoding="utf-8").read()
+        open(path, "w", encoding="utf-8").write(orig + payload)
+        r = KSN.run(root)
+        rec(name, r["status"] == "fail" and r["rc"] == 1, r["detail"])
+        open(path, "w", encoding="utf-8").write(orig)
+    # 测试/夹具目录与 *_selftest.py 明确排除
+    open(os.path.join(root, "tools", "gate", "x_selftest.py"), "w", encoding="utf-8").write("# %s\n" % prof)
+    open(os.path.join(root, "packages", "demo", "tests", "test_fixture.py"), "w", encoding="utf-8").write("# %s\n" % prof)
+    r_ex = KSN.run(root)
+    rec("kernel_scope_excludes_tests_selftest", r_ex["status"] == "pass" and r_ex["rc"] == 0, r_ex["detail"])
+
+
+def _check_pattern_assets(rec, tmp):
+    raw = open(os.path.join(REPO, "packages", "destructive-gate", "patterns.json"), encoding="utf-8").read()
+    raw_y = open(os.path.join(REPO, "packages", "destructive-gate", "patterns.yaml"), encoding="utf-8").read()
+    pol = json.loads(open(os.path.join(REPO, "gate-policy.json"), encoding="utf-8").read())
+    assets = ((pol.get("contract") or {}).get("production_assets") or [])
+    generic = {"state", "metadata", "chunks", "results", "skills", "index", "faiss"}
+    frags = []
+    for a in assets:
+        frags.append(a)
+        stem = a.rsplit(".", 1)[0] if "." in a else a
+        if len(stem) >= 5 and stem.lower() not in generic:
+            frags.append(stem)
+    leaked = sorted({f for f in frags if f in raw or f in raw_y})
+    rec("patterns_no_hardcoded_assets", not leaked, leaked)
+    # 自定义 contract 通过 HERMES_DG_REPO_ROOT 驱动渲染（真子进程，避免同进程缓存）
+    cr = os.path.join(tmp, "custom_contract")
+    os.makedirs(cr, exist_ok=True)
+    open(os.path.join(cr, "gate-policy.json"), "w", encoding="utf-8").write(json.dumps(
+        {"contract": {"production_assets": ["custom_vault.index", "custom_state.sqlite", "custom_meta.db"]}}))
+    code = (
+        "import importlib.util,os,sys;"
+        "p=os.path.join(%r,'packages','destructive-gate');"
+        "s=importlib.util.spec_from_file_location('dg_t126b',os.path.join(p,'__init__.py'),submodule_search_locations=[p]);"
+        "m=importlib.util.module_from_spec(s);sys.modules['dg_t126b']=m;s.loader.exec_module(m);"
+        "print([x['regex'] for x in m._patterns if x['id']=='REDIR-001'][0])" % REPO)
+    env = dict(os.environ, HERMES_DG_REPO_ROOT=cr, HERMES_DG_HOST_RULES="1", PYTHONDONTWRITEBYTECODE="1")
+    p = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, env=env, timeout=60)
+    rec("patterns_read_policy_contract", p.returncode == 0 and "custom_vault\\.index" in p.stdout
+        and "custom_meta\\.db" in p.stdout, (p.stdout or p.stderr)[-160:])
+    # 缺省通用占位（非部署资产名）
+    code2 = ("import importlib.util,os,sys;"
+             "p=os.path.join(%r,'packages','destructive-gate');"
+             "s=importlib.util.spec_from_file_location('dg_t126b2',os.path.join(p,'__init__.py'),submodule_search_locations=[p]);"
+             "m=importlib.util.module_from_spec(s);sys.modules['dg_t126b2']=m;s.loader.exec_module(m);"
+             "print(m.rules.patterns.render_pattern_text('{{prod_asset:0}}$', assets=[]))" % REPO)
+    p2 = subprocess.run([sys.executable, "-B", "-c", code2], capture_output=True, text=True, env=env, timeout=60)
+    rec("patterns_default_placeholder", p2.returncode == 0 and "production\\.index$" in p2.stdout,
+        (p2.stdout or p2.stderr)[-160:])
+
+
+def _gen_synth(tmp):
+    out = os.path.join(tmp, "synth")
+    p = subprocess.run([sys.executable, "-B", os.path.join(REPO, "tests", "generalization", "gen_synthetic_repos.py"),
+                        "--seed", "202", "--out", out], capture_output=True, text=True,
+                       env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"), timeout=180)
+    return p, out
+
+
+def _validate_gen_policies(man):
+    sys.path.append(os.path.join(REPO, "tools"))
+    import release_gate_policy as rgp  # noqa: PLC0415
+    sch = json.load(open(os.path.join(REPO, "tools", "gate", "schema", "policy-1.0.json"), encoding="utf-8"))
+    verrs = []
+    for r in man["repos"]:
+        obj = rgp._ym_load(open(r["policy_path"], encoding="utf-8").read())
+        errs, _w = schema_mod.validate(sch, obj)
+        if errs or rgp.check_file(r["policy_path"], repo_root=r["repo_dir"])["rc"] != 0:
+            verrs.append((r["slug"], errs[:1]))
+    return verrs
+
+
+def _ci_entry_repo_json(repo_dir):
+    cp = subprocess.run([sys.executable, "-B", os.path.join(REPO, "tools", "ci_entry.py"),
+                         "--repo", repo_dir, "--json"], capture_output=True, text=True,
+                        env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"), timeout=120)
+    try:
+        jd = json.loads(cp.stdout)
+    except ValueError:
+        jd = {}
+    return cp.returncode, jd
+
+
+def _stranger_ok(rc, jd, want):
+    no_unreadable = not any("policy-unreadable" in str(x) for x in (jd.get("problems") or []))
+    if rc != want or not no_unreadable or jd.get("schema") != "gate-blackbox-1":
+        return False
+    if want == 2:
+        return any("provider-unsupported" in str(x) for x in (jd.get("problems") or []))
+    return True
+
+
+def _check_gen_and_stranger(rec, tmp):
+    p, out = _gen_synth(tmp)
+    rec("gen_synthetic_rc0", p.returncode == 0, (p.stdout or p.stderr)[-160:])
+    man = json.load(open(os.path.join(out, "manifest.json"), encoding="utf-8"))
+    bad_enum = [r["provider"] for r in man["repos"] if r["provider"] not in ("github", "gitlab", "local")]
+    rec("gen_policy_provider_enum", not bad_enum, bad_enum)
+    rec("gen_policies_pass_gate_schema_and_rgp", not _validate_gen_policies(man),
+        _validate_gen_policies(man)[:2])
+    gh = [r for r in man["repos"] if r["provider"] == "github"][0]
+    gl = [r for r in man["repos"] if r["provider"] == "gitlab"][0]
+    rec("stranger_only_policy_no_profile",
+        not os.path.isdir(os.path.join(gh["repo_dir"], "profile"))
+        and not os.path.isfile(os.path.join(gh["repo_dir"], "gate-policy.json")), gh["repo_dir"])
+    for label, repo, want in (("stranger_ci_entry_github_rc0", gh, 0), ("stranger_ci_entry_gitlab_rc2", gl, 2)):
+        rc, jd = _ci_entry_repo_json(repo["repo_dir"])
+        rec(label, _stranger_ok(rc, jd, want), (rc, jd.get("problems"), jd.get("status")))
+
+
+def main():
+    cases = []
+
+    def rec(name, ok, detail=""):
+        cases.append((name, bool(ok), str(detail)[:180]))
+
+    tmp = tempfile.mkdtemp(prefix="t12fix6b-")
+    try:
+        _check_kernel(rec, tmp)
+        _check_pattern_assets(rec, tmp)
+        _check_gen_and_stranger(rec, tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    failed = [c for c in cases if not c[1]]
+    for n, ok, det in cases:
+        print("CASE %-42s %s %s" % (n, "PASS" if ok else "FAIL", det))
+    print("T12FIX6B_SELFTEST total=%d pass=%d fail=%d" % (len(cases), len(cases) - len(failed), len(failed)))
+    return 0 if not failed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

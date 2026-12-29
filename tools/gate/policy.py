@@ -67,7 +67,7 @@ def load_file(path):
         obj = json.loads(raw.decode("utf-8"))
     except Exception as e:  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
         raise PolicyError(["$: policy is not valid JSON: %s" % (e,)])
-    # T6b2a：profile/qing overlay（identity/scope）覆盖合并（旧自包含 policy 无 overlay 时行为不变）
+    # T6b2a：profile overlay（identity/scope）覆盖合并（旧自包含 policy 无 overlay 时行为不变）
     _ov_raw = None
     try:
         from . import profile as profile_mod

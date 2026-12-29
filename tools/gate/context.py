@@ -22,7 +22,7 @@ DEFAULT_GATE_DIR = "tools/gate"
 SCHEMA_REL = "schema/policy-1.0.json"
 # AUD-08：控制面范围（除 tools/gate/** 与 policy 外，这些文件任何变更都算 control-plane 变更）
 # T4d-fix1：控制面 = tools/gate/** + 以下目录全部文件 + 以下单文件 + policy（缺失记 absent）
-CONTROL_DIRS = (".github/workflows", "tools", "tests", "profile/qing",
+CONTROL_DIRS = (".github/workflows", "tools", "tests", "profile",
                 "scripts", "quickstart", "demo", "examples")
 CONTROL_EXTRA = ("Makefile", "GNUmakefile", "makefile",
                  "tools/quality_checks.py", "tools/threshold_audit.py",
@@ -156,7 +156,7 @@ class GateContext(object):
 
 def _load_policy_from_blobs(policy_blob, schema_blob, overlay_blob=None):
     """返回 (Policy|None, rc, errors)。rc: 0 ok / 2 校验失败 / 3 schema 损坏。
-    T6b2a：overlay_blob（profile/qing/policy_overlay.json）存在时合并 identity/scope（不存在→按自包含 policy 校验）。"""
+    T6b2a：overlay_blob（profile/<name>/policy_overlay.json）存在时合并 identity/scope（不存在→按自包含 policy 校验）。"""
     if policy_blob is None:
         return None, 2, ["ANCHOR_POLICY_MISSING: policy not found at anchor"]
     try:

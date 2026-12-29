@@ -27,12 +27,14 @@ def check_registry(root, checks_dir=None):
     dups = sorted({i for i in reg_ids if reg_ids.count(i) > 1})
     if dups:
         problems.append("duplicate check ids: %s" % dups)
-    prof_dir = os.path.join(root, "profile", "qing", "checks")
+    import glob as _glob
     prof_checks = []
-    if os.path.isdir(prof_dir):
-        prof_checks = [f for f in os.listdir(prof_dir) if f.endswith(".py") and not f.startswith("_")]
-        if prof_checks:
-            problems.append("profile/qing/checks present but not wired: %s" % prof_checks)
+    for prof_dir in sorted(_glob.glob(os.path.join(root, "profile", "*", "checks"))):
+        if os.path.isdir(prof_dir):
+            found = [f for f in os.listdir(prof_dir) if f.endswith(".py") and not f.startswith("_")]
+            prof_checks.extend("profile/%s/checks/%s" % (os.path.basename(os.path.dirname(prof_dir)), f) for f in found)
+    if prof_checks:
+        problems.append("profile/*/checks present but not wired: %s" % prof_checks)
     try:
         man = json.load(open(os.path.join(root, "gate-manifest.json"), encoding="utf-8"))
         man_ids = sorted(it["id"][len("check:"):] for it in man.get("items", [])

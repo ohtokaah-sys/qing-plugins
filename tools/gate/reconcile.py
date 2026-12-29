@@ -5,8 +5,8 @@
   include 命中集、exclude 命中集、有效集（effective）、无 adapter 文件（非 .py/.sh）；
   exclude 每条必须含 glob/reason/owner/expiry；空 include/空有效集/非法 exclude → problems（fail）。
 - name：merged policy 的 `scope.name_aliases` vs tracked 文件（UTF-8/UTF-16/UTF-32 尝试解码），
-  别名定义文件豁免（gate-policy.json / release-gate.policy.yaml / profile/qing/deployment_literals.json /
-  profile/qing/policy_overlay.json）与 check_name_hygiene 同口径；命中 → problems。
+  别名定义文件豁免（gate-policy.json / release-gate.policy.yaml / deployment_literals.json /
+  policy_overlay.json，按 basename 判定）与 check_name_hygiene 同口径；命中 → problems。
 返回 rc：0 干净 / 1 有问题 / 2 不可判（policy 或 git 不可用，fail-closed）。
 """
 import fnmatch
@@ -19,8 +19,8 @@ from . import profile as profile_mod
 EXEMPT_NAME_FILES = {
     "gate-policy.json",
     "release-gate.policy.yaml",
-    "profile/qing/deployment_literals.json",
-    "profile/qing/policy_overlay.json",
+    "deployment_literals.json",
+    "policy_overlay.json",
 }
 ADAPTER_EXTS = (".py", ".sh")
 
@@ -112,7 +112,7 @@ def check_names(root):
     hits = []
     scanned = 0
     for f in _tracked(root):
-        if f in EXEMPT_NAME_FILES:
+        if os.path.basename(f) in EXEMPT_NAME_FILES:
             continue
         p = os.path.join(root, f)
         if not os.path.isfile(p):

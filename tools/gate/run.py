@@ -265,7 +265,7 @@ def _meta_external_item(ctxd, iid, kind):
     if err:
         return {"id": iid, "kind": kind, "status": UNVERIFIED, "rc": 2,
                 "detail": "external result unusable: %s" % err}
-    ctxname = meta_mod.EXTERNAL_CONTEXT[iid]
+    ctxname = meta_mod.context_for(iid, ctxd.get("policy_raw"))
     got = (ctxd.get("external") or {}).get(ctxname)
     if not got:
         return {"id": iid, "kind": kind, "status": UNVERIFIED, "rc": 2,

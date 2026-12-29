@@ -1,14 +1,18 @@
 # 接入指南：把泛用发布门禁接到任意 repo（release-gate adoption guide）
 
-> 目标：换一个 GitHub 仓 / GitLab / Gitea / 本地 git 仓，**只写一份 `release-gate.policy.yaml`**，
-> 不改门禁代码。本指南描述的是代码里**已经实现并被合成仓夹具验证**的行为；未验证的“任何仓库都支持”
-> 不在此声称（限制见 §7）。
+> 目标：换一个仓时**只写一份 policy 文件、不改门禁代码**。当前存在两种策略形态，本指南以新 gate 的
+> 单一 schema `tools/gate/schema/policy-1.0.json`（`schema: policy-1.0`）为准：
+> 部署态用 `gate-policy.json`；陌生仓/接入可用同内容的 `release-gate.policy.yaml`（YAML 合法 JSON 即可）。
+> 旧的无 `schema` 键 `release-gate.policy.yaml` 形态仅由 `tools/release_gate_policy.py` 兼容保留，不代表
+> 新 gate 支持其旧字段。未验证的“任何仓库都支持”不在此声称（限制见 §7）。
 
 ## 0) 五分钟接入
 
-1. 在目标 repo 根放一份 `release-gate.policy.yaml`（从 `tools/release_gate_policy.example.yaml` 抄，
-   示例值是合成组织 `acme-a`，替换为本仓真实值）。
-2. 用严格加载器体检（缺文件/未知键/危险值 → rc=2 UNVERIFIED，不会静默放行）：
+1. 在目标 repo 根放一份 `release-gate.policy.yaml`（`schema: policy-1.0`，字段以
+   `tools/gate/schema/policy-1.0.json` 为准；可从 `tests/generalization/gen_synthetic_repos.py` 生成物参考）。
+   旧 `tools/release_gate_policy.example.yaml` 是 legacy 无 `schema` 形态，不要拿它的 `identity.default`/
+   `signed_commits`/`scope.auto_discover` 当成新 gate 字段。
+2. 用严格加载器体检（`schema: policy-1.0` 会走 gate schema；缺文件/未知键/危险值 → rc=2 UNVERIFIED）：
    ```bash
    python3 tools/release_gate_policy.py check release-gate.policy.yaml --repo-root . --json
    ```
@@ -18,22 +22,32 @@
    ```
    末行/JSON `summary` 三态计数：`pass / fail / skip / unverified`，出口 rc：**有 fail→1；否则有 unverified→2；全 pass→0**。
 
-## 1) `release-gate.policy.yaml` 字段（严格 schema，缺必填/未知键即 rc=2）
+## 1) 新 gate 策略字段（`schema: policy-1.0`，严格 schema，未知键即 rc=2）
 
-| 段 | 必填键 | 说明 |
+| 段 | 必填/可选 | 说明 |
 |---|---|---|
-| `version` | `1` | 政策版本 |
-| `repo` | `provider`（`github`/`gitlab`/`gitea`/`local-git`）、`slug`（owner 与 repo 名）、`protected_refs`（如 `[refs/heads/main]`）、`remote_url`（可选） | 受保护 ref 的“服务端”来源 |
-| `anchor` | `provider`（`event`/`api`/`tag`/`ledger`）、`ref`、`tag_prefix`、`ledger_path`、`bootstrap_tag` | 外锚（被判定方不可自选） |
-| `identity` | `default`（`deny`/`allow` 建议 `deny`）、`allowed_emails`、`allowed_email_domains`、`allowed_bot_idents`、`allowed_sha_exceptions[{sha,reason,expires}]`、`signed_commits`（`"off"`/`if-present`/`required`，**YAML 1.1 里 `off` 必须加引号**）、`allowed_signing_keys` | 身份谓词唯一来源 |
-| `trusted_roots` | 列表 `{id, source: passwd|policy-explicit, path, require_non_repo}` | 可信根（passwd 账号 home 锚定；显式根须绝对/realpath 干净/仓外） |
-| `scope` | `auto_discover`（true）、`include`（glob，如 `["**/*.py"]`）、`exclude[{glob,reason}]`、`name_aliases`（名称卫生别名表：`hmac-sha256:<len>:<hex>` + canary；密钥 `GATE_NAME_ALIAS_KEY` 仅在 CI secret/本地 env，不在仓库；无/错 key fail-closed） | 覆盖自动发现，不手选模块 |
-| `ratchet` | `source`（`anchor`/`base`；迭代10 起只认 anchor） | 棘轮上限只从 anchor commit 读 |
-| `verdicts` | `unverified_exit_code`（2） | 三态出口码 |
+| `schema` / `version` | 必填 | `schema` 必须为 `"policy-1.0"`；`version` 必须为 `1` |
+| `repo` | 必填 | `provider` 枚举 `github`/`gitlab`/`local`；`slug`（`<owner>/<name>`）；`protected_refs`（如 `[refs/heads/main]`，至少 1 项）；`remote_url`（url 字符串或 `null`） |
+| `anchor` | 必填 | `provider` 枚举 `event`/`api`/`tag`/`ledger`；`ref`（必须在 `protected_refs` 内）；可选 `tag_prefix`/`ledger_path`/`bootstrap_tag`（字符串或 `null`；provider=tag/ledger 时对应项必填） |
+| `identity` | 必填 | `allowed_emails`、`allowed_email_domains`、`allowed_bot_idents`、`allowed_sha_exceptions[{sha,reason,expires}]`；可选 `allowed_signing_keys`。**没有** `default`/`signed_commits` 字段；不存在 `identity.default: allow`（旧校验器也只接受 `deny`/`unverified`） |
+| `scope` | 必填 | `include`（glob 列表，非空）、`exclude[{glob,reason,owner,expiry?}]`、`name_aliases`（HMAC 或 plain；HMAC 需 `GATE_NAME_ALIAS_KEY`，无/错 key fail-closed）。**没有** `auto_discover`；运行时 coverage/reconcile 要求 exclude 带 `expiry`，缺 expiry → UNVERIFIED |
+| `env` | 必填 | `allow_passwd_files[{file,reason,validation}]`、`allow_dynamic{reason,validation,files}`、`env_policy[{name,reason,validation}]`、`expanduser_policy[{file,reason,validation}]`；可选 `allow_no_env_reads{reason,owner,expiry}`。`env_policy.name` 必须 `[A-Z][A-Z0-9_]*` |
+| `ratchet` | 必填 | `source` 枚举 `anchor`/`local`（**没有** `base`；当前门禁以 `anchor` 为发布口径） |
+| `verdicts` | 必填 | `unverified_exit_code` 必须为 `2` |
+| `governance` | 可选 | `{owners: [非空字符串, ...]}` |
+| `contract` | 可选 | `required_ci_jobs` / `required_make_targets` / `production_assets`（string 列表，缺省空=不强制仓形状）；`external_contexts`（make 项→外部 CI context 名映射） |
+| `profile` | 可选 | profile 名（overlay 位于 `profile/<name>/policy_overlay.json`；`--profile DIR` 可显式指定） |
 
-**危险值会被拒（rc=2）**：`allowed_emails` 含 `*` / 非邮箱形状；`allowed_email_domains` 含 noreply 域
-（域名=全量授权，禁止）；`allowed_sha_exceptions[].expires` 必须 `YYYY-MM-DD`；空 `protected_refs`/空 `include`/空
-`trusted_roots`；空/缺失 anchor provider。精确 noreply 地址/精确 bot ident 可显式登记（仅此一笔，不是通配）。
+**明确不支持/已移除的旧字段**：`trusted_roots`（未知键 → rc=2；可信根见 §4）、`identity.default: allow`、
+`scope.auto_discover`、`ratchet.source: base`、`repo.provider` 的 `gitea`/`local-git`/`generic-git`
+（gate schema 只允许 `github`/`gitlab`/`local`，且 blackbox 只实现 `github`/`local`，`gitlab` 明确
+`provider-unsupported` rc=2）。危险值仍拒：`allowed_emails` 含 `*`/非邮箱、noreply 域、
+`allowed_sha_exceptions[].expires` 非 `YYYY-MM-DD`、空 `protected_refs`/`include` 等。
+
+**legacy 形态说明**：无 `schema` 键的 `release-gate.policy.yaml` 仍能被 `tools/release_gate_policy.py`
+（旧字段 `identity.default`/`signed_commits`/`scope.auto_discover`/`ratchet.source anchor|none`）以及
+依赖它的旧工具读取；这不是新 gate 的字段集合。两种形态并存期间，新接入与 stranger 验收请用
+`schema: policy-1.0`。
 
 ## 2) 三态语义（贯穿到最外层）
 
@@ -62,7 +76,8 @@
 - **可信根**：`packages/destructive-gate/rules/trustroot.py` 唯一 accessor（passwd `pwd.getpwuid(getuid()).pw_dir`
   锚定）；`HERMES_HOME` 只有落在账号 `~/.hermes` 树内且非被审仓才接受为 `env-derived-validated`；AST 闸
   `tools/trustroot_gate.py` 禁止其他文件裸读 env/HOME/expanduser、getpwuid（读点须在
-  `tools/trustroot_env_policy.yaml` 登记，reason/validation 必填）。
+  `tools/trustroot_env_policy.yaml` 登记，reason/validation 必填）。**显式可信根不是 policy 字段**
+  （`trusted_roots` 是未知键）：运行时只从 `~/.hermes/state/trusted_roots.json` 读取并逐条 realpath/非仓内校验。
 - **scope 自动发现**：`attack_surface_check` 按 policy `scope.include` 与 `scope.exclude` AST 扫全仓 env 读取点
   （含 import 别名、动态名为 `<dynamic>`）与 `expanduser、getpwuid、Path.home` 读取点；
   `DISCOVERED ⊆ 表 rows ∪ env_extra_with_reason ∪ trustroot_env_policy(env_policy + expanduser_policy + allow_dynamic)`，
@@ -84,7 +99,8 @@ control；夹具用合成身份（acme/globex…）与合成路径，不含部�
 
 - 你的 `identity` 名单（邮箱/域名/bot ident/历史例外）与你自己的 `scope.name_aliases`。
 - 你的受保护分支名与 anchor 方式；CI 里把事件负载/只读 API 凭证接上（`event` 推荐）。
-- 你的可信根（默认 passwd 账号 home；容器无 passwd 时的显式根要写 `trusted_roots` 并经 realpath 校验）。
+- 你的可信根（默认 passwd 账号 home；容器/显式根经 `~/.hermes/state/trusted_roots.json` 登记并过 realpath/非仓内校验，
+  不是写在 policy 的 `trusted_roots` 字段）。
 - 首次发布（无锚）会得到 UNVERIFIED rc=2：这是 fail-closed 预期，不是 bug——按 `bootstrap_tag`/首批 tag 或 ledger 首条建立锚。
 
 ## 7) 已知限制（如实）
@@ -94,10 +110,12 @@ control；夹具用合成身份（acme/globex…）与合成路径，不含部�
   未登记必红，但已登记文件的新增调用不会单独报警（同文件内新增）。
 - `attack_surface` 发现基于静态 AST：`exec`/`getattr` 之类动态构造的 env 名不会得到真实名字（只能靠 `<dynamic>` 规则）；
   运行时注入路径未见得全被覆盖。
+- provider 能力矩阵：新 gate 黑盒/整链只实现 `github` 与 `local`；`gitlab` 通过 schema 但在黑盒入口明确
+  `provider-unsupported`（rc=2 UNVERIFIED）；`gitea`/`local-git` 只属 legacy 形态，不在新 schema 枚举内。
 - 本仓 CI 现在默认跑 `attack_battery`（约 +2 分钟，总 ~3 分钟）；如需裁剪请显式改 `ci_entry` 步骤表，不要静默跳过。
 - 没有多租户/集中控制面；policy 是本仓文件，改 policy 本身应受你的代码评审/受保护分支约束。
 
-（本指南只描述已实测行为；合成仓覆盖 github/local-git 等 provider 策略与多语言编码夹具，但不代表已在外部真实仓库上线验证。）
+（本指南只描述已实测行为；合成仓覆盖 `github`/`gitlab`/`local`（请求 provider 含 gitea/local-git 归一）与多语言编码夹具，`repo.provider` 归一后仅 github/gitlab/local；不代表已在外部真实仓库上线验证。）
 
 
 ## 8) 迭代11（shadow-only）接入口径
@@ -113,4 +131,5 @@ control；夹具用合成身份（acme/globex…）与合成路径，不含部�
 ## T12-6a：contract 与 profile 参数化（最小对齐）
 - 仓位形状（必需 CI jobs/make 目标/生产资产）不再由核心硬编码：写在 `policy.contract`（`required_ci_jobs`/`required_make_targets`/`production_assets`，缺省空=不强制任何形状）。
 - profile 名来自 `policy.profile`（overlay 位于 `profile/<name>/`）；`--profile DIR` 可直接指向含 `policy_overlay.json` 的目录。
-- 陌生仓只需 `release-gate.policy.yaml` 即可被读取（无 `gate-policy.json`/profile 时按自包含策略处理）；未实现 provider（gitlab/gitea/local-git）明确报 `provider-unsupported`（支持：github、local）。
+- 陌生仓只需 `release-gate.policy.yaml` 即可被读取（无 `gate-policy.json`/profile 时按自包含策略处理；推荐 `schema: policy-1.0`）；未实现 provider（gitlab；legacy 的 gitea/local-git 不在新 schema）明确报 `provider-unsupported`（支持：github、local）。
+- `tests/generalization/gen_synthetic_repos.py` 产出 `schema: policy-1.0` 策略（provider 归一为 github/gitlab/local，补 `env`/`governance`/`contract`），同时过 `release_gate_policy.py check`（按 schema 分派到 gate schema）与 gate schema 校验；合成仓 `release-gate.policy.yaml` 可被 `tools/ci_entry.py --repo <repo> --json` 读取（github/local rc0，gitlab rc2 provider-unsupported，不报 policy-unreadable）。

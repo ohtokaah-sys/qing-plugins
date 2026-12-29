@@ -1,34 +1,40 @@
-"""meta.py — T5c2：23 个 meta 项的执行面裁决（runner 11 / external 9 / n/a 3）。
+"""meta.py — T5c2：23 个 meta 项的执行面裁决（runner / external / n/a）。
 
-- runner(11)：policy:* 9 节（用锚定/控制面 policy 校验 present+valid，不读 subject policy）
-              + make:quality / make:ledger（在 judge view 上跑 base 控制脚本，只读）
-- external(9)：不在本地冒充；只从 --external-results JSON 读取（head_sha 必须与当前 head 一致）
-  ci:portable:3.10/3.11/3.12 → "portable (3.10)/(3.11)/(3.12)"；ci:full→"full"；ci:evidence→"evidence"；
-  ci:secrets→"secrets"；make:baseline-check→"full"；make:ci→"full"；make:evidence→"evidence"
-- n/a(3)：review/s2d/doc 类 → status "na"（不进 ALLOWED/counts，不假绿，不 not_executed）
+- runner：policy:* 9 节 + 本 runner 实现的 make 目标（由 RUNNER_MAKE_TARGETS 声明）；
+- external：ci-job（外部 CI status context）+ 其余 make 目标，不本地冒充；
+  外部 context 名由 item id 机械推导（ci:<job>[:<ver>] → <job>[(<ver>)]），
+  make 目标的部署映射读 policy.contract.external_contexts（缺省用 item id，不写死部署 job 名）；
+- n/a：review/s2d/doc 类 → status "na"（不进 ALLOWED/counts，不假绿，不 not_executed）。
 """
 import json
 import os
 
-EXTERNAL_CONTEXT = {
-    "ci:portable:3.10": "portable (3.10)",
-    "ci:portable:3.11": "portable (3.11)",
-    "ci:portable:3.12": "portable (3.12)",
-    "ci:full": "full",
-    "ci:evidence": "evidence",
-    "ci:secrets": "secrets",
-    "make:baseline-check": "full",
-    "make:ci": "full",
-    "make:evidence": "evidence",
-}
+RUNNER_MAKE_TARGETS = ("make:quality", "make:ledger")
 NA_KINDS = ("review", "s2d", "doc")
 
 
+def context_for(iid, policy_raw=None):
+    """外部 context 名：ci:<job>[:<ver>] 机械推导；其余查 contract.external_contexts。"""
+    if str(iid).startswith("ci:"):
+        rest = str(iid)[3:]
+        parts = rest.split(":")
+        if len(parts) >= 2 and parts[1]:
+            return "%s (%s)" % (parts[0], parts[1])
+        return rest
+    contract = (policy_raw or {}).get("contract")
+    mapping = (contract or {}).get("external_contexts") if isinstance(contract, dict) else None
+    if isinstance(mapping, dict) and isinstance(mapping.get(iid), str) and mapping.get(iid).strip():
+        return mapping[iid].strip()
+    return str(iid)
+
+
 def classify(iid, kind):
-    if iid in EXTERNAL_CONTEXT:
-        return "external"
     if kind in NA_KINDS or str(iid).startswith("kind:"):
         return "na"
+    if kind == "ci-job" or str(iid).startswith("ci:"):
+        return "external"
+    if kind == "make-target":
+        return "runner" if str(iid) in RUNNER_MAKE_TARGETS else "external"
     return "runner"
 
 

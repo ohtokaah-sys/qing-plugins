@@ -1,7 +1,7 @@
-"""profile.py — T6b2a：profile/qing 数据 overlay 最小加载器（identity/scope）。
+"""profile.py — T6b2a：profile 数据 overlay 最小加载器（identity/scope）。
 
 语义（单一真源）：
-- 本部署专属值放 `profile/qing/policy_overlay.json`（数据；core 不依赖 profile 代码）；
+- 本部署专属值放 `profile/<name>/policy_overlay.json`（数据；core 不依赖 profile 代码）；
 - `gate-policy.json` 保留 generic 字段；加载时把 overlay 的 `identity`/`scope` 段覆盖合并进 policy 再做 schema 校验；
 - 旧自包含 policy（含 identity/scope 且无 overlay 文件，如多数测试夹具）→ 不合并、行为不变（向后兼容）；
 - overlay 存在但坏 JSON / 缺 `identity`/`scope` 段 → ProfileError（调用方转 UNVERIFIED rc2，fail-closed）。
@@ -9,7 +9,7 @@
 import json
 import os
 
-SECTIONS = ("identity", "scope")   # T12-6a：profile 名来自 policy.profile；不再硬编码 qing
+SECTIONS = ("identity", "scope")   # T12-6a：profile 名来自 policy.profile
 
 
 class ProfileError(Exception):

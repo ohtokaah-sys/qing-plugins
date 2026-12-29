@@ -88,14 +88,17 @@ def parse_ci_text(text):
         return {"jobs": [], "pythons": [], "error": "jobs missing/empty in ci.yml"}
     names = list(jobs.keys())
     pys = []
+    by_job = {}
     for jn, jb in jobs.items():
-        if jn == "portable" or "python-version" in canonical(jb or {}):
-            pys += _matrix_pythons(jb)
+        jp = _matrix_pythons(jb)
+        if jp:
+            by_job[jn] = jp
+            pys += jp
     seen = []
     for p in pys:
         if p not in seen:
             seen.append(p)
-    return {"jobs": names, "pythons": seen, "error": None}
+    return {"jobs": names, "pythons": seen, "pythons_by_job": by_job, "error": None}
 
 
 def parse_ci(path):
@@ -123,14 +126,18 @@ def _read(repo_root, rel):
 
 
 def _ci_items(ci):
+    """T12-6b：任意 job 的 python matrix 都展开为 ci:<job>:<ver>，不再特判部署 job 名。"""
     items = []
+    by_job = ci.get("pythons_by_job") or {}
     for job in ci["jobs"]:
-        if job == "portable" and ci["pythons"]:
-            for v in ci["pythons"]:
-                items.append({"id": "ci:portable:%s" % v, "kind": "ci-job", "source": ".github/workflows/ci.yml",
-                              "runner": "gha:portable[%s]" % v, "scope": "repo", "clean_env": True,
-                              "expected": "job success", "evidence": "ci status context"})
-        else:
+        pys = by_job.get(job) or []
+        if not pys and ci.get("pythons") and len(ci["jobs"]) == 1:
+            pys = ci["pythons"]   # 兼容只解析出单一 job 的旧调用面
+        for v in pys:
+            items.append({"id": "ci:%s:%s" % (job, v), "kind": "ci-job", "source": ".github/workflows/ci.yml",
+                          "runner": "gha:%s[%s]" % (job, v), "scope": "repo", "clean_env": True,
+                          "expected": "job success", "evidence": "ci status context"})
+        if not pys:
             items.append({"id": "ci:%s" % job, "kind": "ci-job", "source": ".github/workflows/ci.yml",
                           "runner": "gha:%s" % job, "scope": "repo", "clean_env": True,
                           "expected": "job success", "evidence": "ci status context"})
@@ -246,7 +253,7 @@ def _source_map(repo_root):
     """T4d-fix4a P0-2 + T12-3：源码哈希表；只计 git 跟踪文件（未跟踪 .bak 等噪声不入摘要）。"""
     tracked = _tracked_files(repo_root)
     m = {}
-    for d in ("tools", "tests", ".github/workflows", "profile/qing", "scripts", "quickstart", "demo", "examples"):
+    for d in ("tools", "tests", ".github/workflows", "profile", "scripts", "quickstart", "demo", "examples"):
         m.update(_dir_map(repo_root, d, tracked))
     m.update(_root_map(repo_root, tracked))
     for rel in list(SOURCE_FILES) + ["ADOPT.md"]:
@@ -259,9 +266,18 @@ def _source_map(repo_root):
 
 
 def _manifest_digests(repo_root, schema_bytes, check_digests):
+    # T12-6b：overlay 路径由 policy.profile（或 profile/* 唯一命中）推导，不硬编码 profile 名
+    _ovb = b""
+    try:
+        from . import profile as _pm
+        _pobj = json.loads((_read(repo_root, "gate-policy.json") or b"{}").decode("utf-8"))
+        _ovp = _pm.resolve_overlay_file(repo_root, policy_obj=_pobj)
+        if _ovp and os.path.isfile(_ovp):
+            _ovb = open(_ovp, "rb").read()
+    except Exception:  # noqa: BLE001  # reason: policy/overlay 读取失败由 --check 的 policy 项报错
+        _ovb = b""
     digests = {
-        "policy": sha_bytes((_read(repo_root, "gate-policy.json") or b"") + b"\n"
-                            + (_read(repo_root, "profile/qing/policy_overlay.json") or b"")),   # T6b2c2：含 overlay
+        "policy": sha_bytes((_read(repo_root, "gate-policy.json") or b"") + b"\n" + _ovb),   # T6b2c2：含 overlay
         "schema": sha_bytes(schema_bytes or b""),
         "ci": sha_bytes(_read(repo_root, ".github/workflows/ci.yml") or b""),
         "makefile": sha_bytes(_read(repo_root, "Makefile") or b""),

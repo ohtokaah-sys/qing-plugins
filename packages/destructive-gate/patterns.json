@@ -19,7 +19,7 @@
    "tools": [
     "terminal"
    ],
-   "regex": "(?i)sqlite3\\s+(\\S+?(?:metadata|chunks)\\.db).*DELETE\\s+FROM\\s+(?:chunks|pipeline_state)",
+   "regex": "(?i)sqlite3\\s+(\\S+?(?:{{prod_asset:2}}|chunks\\.db)).*DELETE\\s+FROM\\s+(?:chunks|pipeline_state)",
    "extract_path": 1,
    "block": true,
    "guide": "{filename} 无最近备份。先执行：\n  cp -a {path} {path}.bak.{date}\n然后重新执行原命令。\n"
@@ -41,7 +41,7 @@
    "tools": [
     "terminal"
    ],
-   "regex": "faiss\\.write_index\\(\\s*(?:[^,)]*?,\\s*)?[\"\\']?([^\"\\')]*?kaah_vault[^\"\\')]*?\\.index)[\"\\']?\\s*\\)",
+   "regex": "faiss\\.write_index\\(\\s*(?:[^,)]*?,\\s*)?[\"\\']?([^\"\\')]*?{{prod_asset:0}})[\"\\']?\\s*\\)",
    "extract_path": 1,
    "block": true,
    "guide": "{filename} 无最近备份。先执行：\n  cp -a {path} {path}.bak.{date}\n然后重新执行原命令。\n"
@@ -59,42 +59,42 @@
   },
   {
    "id": "FILE-001",
-   "desc": "覆盖 metadata.db",
+   "desc": "覆盖生产文件 {{prod_asset:2}}",
    "tools": [
     "write_file",
     "mcp__workspace_rw__write_file",
     "mcp__hermes_backup_rw__write_file"
    ],
-   "regex": "metadata\\.db$",
+   "regex": "{{prod_asset:2}}$",
    "extract_path": "args.path",
    "block": true,
-   "guide": "metadata.db 无最近备份。先执行：\n  cp -a {path} {path}.bak.{date}\n然后用新内容覆盖。\n"
+   "guide": "{{prod_asset:2}} 无最近备份。先执行：\n  cp -a {path} {path}.bak.{date}\n然后用新内容覆盖。\n"
   },
   {
    "id": "FILE-002",
-   "desc": "覆盖 FAISS 索引文件",
+   "desc": "覆盖生产索引文件 {{prod_asset:0}}",
    "tools": [
     "write_file",
     "mcp__workspace_rw__write_file",
     "mcp__hermes_backup_rw__write_file"
    ],
-   "regex": "kaah_vault(?:\\.faiss)?\\.index$",
+   "regex": "{{prod_asset:0}}$",
    "extract_path": "args.path",
    "block": true,
-   "guide": "FAISS 索引无备份。先执行：\n  cp -a {path} {path}.bak.{date}\n然后重新覆盖。\n"
+   "guide": "{{prod_asset:0}} 无备份。先执行：\n  cp -a {path} {path}.bak.{date}\n然后重新覆盖。\n"
   },
   {
    "id": "FILE-003",
-   "desc": "覆盖 state.db",
+   "desc": "覆盖生产文件 {{prod_asset:1}}",
    "tools": [
     "write_file",
     "mcp__workspace_rw__write_file",
     "mcp__hermes_backup_rw__write_file"
    ],
-   "regex": "state\\.db$",
+   "regex": "{{prod_asset:1}}$",
    "extract_path": "args.path",
    "block": true,
-   "guide": "state.db 无最近备份。先执行：\n  cp -a {path} {path}.bak.{date}\n然后继续。\n"
+   "guide": "{{prod_asset:1}} 无最近备份。先执行：\n  cp -a {path} {path}.bak.{date}\n然后继续。\n"
   },
   {
    "id": "RM-001",
@@ -192,13 +192,13 @@
   },
   {
    "id": "REDIR-001",
-   "desc": "重定向（> / >>）覆盖生产文件（state.db / metadata.db / kaah 索引）",
+   "desc": "重定向（> / >>）覆盖生产文件（由 policy.contract.production_assets 提供）",
    "tools": [
     "terminal"
    ],
-   "regex": ">>?\\s*[^\\s|&;]*?(?:state\\.db(?![\\w.])|metadata\\.db(?![\\w.])|kaah_vault(?:\\.faiss)?\\.index(?![\\w.]))",
+   "regex": ">>?\\s*[^\\s|&;]*?(?:{{prod_assets_alt}})(?![\\w.])",
    "block": true,
-   "guide": "禁止用 > / >> 覆盖生产文件（state.db/metadata.db/kaah 索引）——先 §2D prepare 备份，或改走正常写接口。"
+   "guide": "禁止用 > / >> 覆盖生产文件（{{prod_assets_alt}}）——先 §2D prepare 备份，或改走正常写接口。"
   },
   {
    "id": "NET-001",
