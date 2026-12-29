@@ -46,6 +46,7 @@
 """
 import argparse
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -231,6 +232,12 @@ def _resolve_anchor_once():
 _ANCHOR_STEPS = ("ci_checks", "attack_surface")
 
 
+def _anchor_unverified_record(anchor_info):
+    """T12-4f/Q65-P1-01：顶层锚解析为 UNVERIFIED 时必须计入 unverified 记录，不能只打一行日志。"""
+    return {"name": "anchor", "status": "unverified",
+            "detail": "anchor 解析 UNVERIFIED（依赖锚步骤无法核）：%s" % (anchor_info or "no-anchor")}
+
+
 def _inject_anchor(name, step_argv, sha):
     """把顶层解析出的 anchor sha 以显式 `--anchor-sha` 传给需要外锚的步骤（不改其它步骤的命令）。"""
     if not sha or name not in _ANCHOR_STEPS:
@@ -264,8 +271,7 @@ def main(argv):
                     help="列步骤名后退出：一行一个，无装饰（默认链 + 可点名的 test）；步→命令见本页末尾")
     args = ap.parse_args(argv)
     if getattr(args, "repo", None):
-        import os as _os
-        _root = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+        _root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         if _root not in sys.path:
             sys.path.insert(0, _root)
         from tools.gate import blackbox as _bb
@@ -296,6 +302,11 @@ def main(argv):
     if text:
         print("anchor: %s (%s)" % (anchor_sha or "UNVERIFIED", anchor_info))
     records, rc = [], 0
+    if not anchor_sha and any(n in _ANCHOR_STEPS for n in selected):
+        _arec = _anchor_unverified_record(anchor_info)
+        records.append(_arec)
+        if text:
+            print("UNVERIFIED anchor | " + _arec["detail"])
     for name, step_argv, jsonable in ALL_STEPS:
         if name not in selected:
             # 没跑就不编造它内部的检查名：整步记一条 skip，看得见「这项没验」。

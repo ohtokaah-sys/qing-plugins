@@ -14,7 +14,8 @@
     "tools/sandbox_base.py",
     "packages/l0-safety-guard/paths/rules.py",
     "tools/gate/t2_selftest.py",
-    "tools/gate/waiver.py"
+    "tools/gate/waiver.py",
+    "tools/gate/t12fix4_anchor_selftest.py"
    ],
    "reason": "隐私词表/沙箱根/l0 路径规则走模块常量或函数参数（PRIVACY_PERSON_RX / PRIVACY_TERMS / 沙箱 env_var / l0 规则 env 名），非用户可控字面量",
    "validation": "变量名来自模块常量或固定参数；值仅作词表/临时根/规则开关；空值回落默认；路径候选仅取存在且受信根校验过的目录"
@@ -71,6 +72,11 @@
     "name": "GIT_DIR",
     "reason": "tools/gate/anchor.py 净化子进程环境：剥掉外部 GIT_DIR 并固定为 rev-parse --absolute-git-dir（不读外部值；防候选注入对象库路径）；t2_selftest 有注入夹具",
     "validation": "从不采用外部 GIT_DIR 值；子进程 GIT_DIR 恒为真实 gitdir；夹具 path_pythonpath_hijack_blocked 证明"
+   },
+   {
+    "name": "GNUPGHOME",
+    "reason": "T12-4 签名 tag 夹具：测试专用隔离 GNUPG homedir（_tagtest 在系统临时目录生成，仅注入 gpg/git 子进程环境，不读用户真实 keyring）",
+    "validation": "值由 tempfile.mkdtemp 生成并仅经 env 传给 gpg/git 子进程；不读取外部值、不写 ~/.gnupg；夹具结束 shutil.rmtree 删除"
    },
    {
     "name": "GATE_ANCHOR_SHA",
