@@ -211,7 +211,8 @@ def _run_checker(script: str) -> str:
     with tempfile.TemporaryDirectory(prefix="incident-check-") as workdir:
         try:
             proc = subprocess.run(["bash", "-c", script], cwd=workdir,
-                                  capture_output=True, text=True, timeout=RUNNER_TIMEOUT)
+                                  stdin=subprocess.DEVNULL, capture_output=True,
+                                  text=True, timeout=RUNNER_TIMEOUT)
         except subprocess.TimeoutExpired:
             return TIMEOUT
     output = (proc.stdout or "") + (proc.stderr or "")

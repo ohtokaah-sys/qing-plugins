@@ -41,6 +41,61 @@ def _check(name: str, cond: bool, detail: str, failures: list[str]) -> None:
         print(f"FAIL-DETAIL {name} | {detail}")
 
 
+def _prepare_cli_tmp() -> tuple[Path, Path]:
+    """复制最小仓到 /tmp（只读真仓）；返回 (tmp_root, example_dir)。"""
+    import shutil
+
+    repo = HERE.parents[1]
+    tmp = Path(tempfile.mkdtemp(prefix="vacuity-cli-"))
+    ex = tmp / "examples" / "governed-agent-30min"
+    shutil.copytree(HERE, ex)
+    for rel in ("_gate_loader.py", "packages/destructive-gate/patterns.json",
+                "tools/schemas/metrics_expect.schema.json"):
+        dst = tmp / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(repo / rel, dst)
+    return tmp, ex
+
+
+def _cli_check_in_tmp(expect_payload: dict | None = None):
+    """在临时仓副本里跑 run.py --check；只读真仓，改 expect 只改副本。"""
+    import json
+    import shutil
+    import subprocess
+
+    tmp, ex = _prepare_cli_tmp()
+    try:
+        if expect_payload is not None:
+            (ex / "expect.json").write_text(json.dumps(expect_payload), encoding="utf-8")
+        return subprocess.run([sys.executable, "run.py", "--check"], cwd=str(ex),
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _cli_check_with_open_stdin(timeout: float = 15.0) -> bool:
+    """回归 T12-3：调用方 stdin 保持打开时 --check 仍须有限时间返回（不得被 jq 读挂）。"""
+    import shutil
+    import subprocess
+
+    tmp, ex = _prepare_cli_tmp()
+    proc = subprocess.Popen([sys.executable, "run.py", "--check"], cwd=str(ex),
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True)
+    try:
+        try:
+            proc.wait(timeout=timeout)
+            return proc.returncode == 0
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            return False
+    finally:
+        if proc.stdin is not None:
+            proc.stdin.close()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main() -> int:
     failures: list[str] = []
     total = 0
@@ -110,26 +165,21 @@ def main() -> int:
            f"TypeError raised={schema_required}", failures)
 
     # 1f) 迭代7-Q：CLI --check 夹具（未知键+null 的 expect ⇒ RC≠0；正常 expect ⇒ RC=0）
-    import json
-    import subprocess
-    expect_file = HERE / "expect.json"
-    expect_orig = expect_file.read_text(encoding="utf-8")
-    try:
-        expect_file.write_text(json.dumps({"not_a_metric": None}), encoding="utf-8")
-        r_bad = subprocess.run([sys.executable, "run.py", "--check"], cwd=str(HERE),
-                               capture_output=True, text=True)
-    finally:
-        expect_file.write_text(expect_orig, encoding="utf-8")
+    # T12-3 收尾：在临时仓副本里改 expect.json，绝不写本仓跟踪文件（否则本地备份钩子生成 .bak，
+    # 污染后续 selftest 的临时仓副本）。
+    r_bad = _cli_check_in_tmp({"not_a_metric": None})
     total += 1
     _check("cli.unknown-null-expect-rc-nonzero", r_bad.returncode != 0,
            f"rc={r_bad.returncode} tail={r_bad.stdout.strip().splitlines()[-1] if r_bad.stdout.strip() else ''}",
            failures)
-    r_ok = subprocess.run([sys.executable, "run.py", "--check"], cwd=str(HERE),
-                          capture_output=True, text=True)
+    r_ok = _cli_check_in_tmp()
     total += 1
     _check("cli.normal-expect-green", r_ok.returncode == 0,
            f"rc={r_ok.returncode} tail={r_ok.stdout.strip().splitlines()[-1] if r_ok.stdout.strip() else ''}",
            failures)
+    stdin_ok = _cli_check_with_open_stdin()
+    total += 1
+    _check("cli.open-stdin-does-not-hang", stdin_ok, f"returned rc=0={stdin_ok}", failures)
 
     # 2) path_audit：临时假仓（本机 gettempdir 的兄弟都行，只要不是解释器目录）
     repo = Path(tempfile.mkdtemp(prefix="vacuity-repo-"))
