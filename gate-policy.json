@@ -29,7 +29,8 @@
    "baseline-check",
    "ci",
    "evidence"
-  ]
+  ],
+  "ci_packages": "profile/qing/packages.json"
  },
  "env": {
   "allow_dynamic": {

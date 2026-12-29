@@ -403,6 +403,10 @@
       "minLength": 1
      },
      "description": "T12-6b：外部 CI/make context 映射（如 make:<target> -> GitHub context name）；缺省由 item id 推导"
+    },
+    "ci_packages": {
+     "type": "string",
+     "description": "T12-9：包清单文件路径（相对仓根）；空=未配置（ci_checks 该两项 SKIP/UNVERIFIED）"
     }
    }
   },

@@ -270,7 +270,7 @@ def main(argv):
     ap.add_argument("--repo", default=None, metavar="PATH",
                     help="T7c2 黑盒：对任意仓跑新 gate 子集（tools.gate.blackbox；默认本仓行为不变）")
     ap.add_argument("--profile", default=None, metavar="DIR",
-                    help="T7c2 黑盒：profile 目录（含 policy_overlay.json）；缺省用仓内 profile/qing")
+                    help="T7c2 黑盒：profile 目录（含 policy_overlay.json）或名；缺省用 policy.profile")
     ap.add_argument("--list", action="store_true",
                     help="列步骤名后退出：一行一个，无装饰（默认链 + 可点名的 test）；步→命令见本页末尾")
     args = ap.parse_args(argv)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""代码规模/结构机械检查（零第三方依赖）——qing-plugins CODE_QUALITY 闸的原型。
+"""代码规模/结构机械检查（零第三方依赖）——本仓 CODE_QUALITY 闸原型。
 
 用法：
     python3 quality_checks.py --root <repo> [--baseline tools/quality_baseline.json]
@@ -404,7 +404,7 @@ def _summary_rc(res):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="qing-plugins code quality gate")
+    ap = argparse.ArgumentParser(description="repository code quality gate")
     ap.add_argument("--root", default=".")
     ap.add_argument("--baseline", default=None)
     ap.add_argument("--no-baseline", action="store_true")

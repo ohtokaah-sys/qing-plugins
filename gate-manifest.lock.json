@@ -1,12 +1,12 @@
 {
  "digests": {
   "ci": "5de27e1240d446d701e731d385a68c067f7ea0b79574b8ce9542e7dedae1834e",
-  "contracts": "9727a469e0d10d813b46ecc107f94315bc00c5d7ac45633e2c847886bafc2def",
-  "gate_source": "6768655b84167ef899108f8bfd0edf877e588b1a4c34587490611dc8f8a8ea02",
+  "contracts": "24932a3404ab19186b5eb3f881daffc5b71e64dd42de025cf7ba077288fa0844",
+  "gate_source": "69f5bca770edd2a0a07b695d04b0b2f98b514d08c5ddb9047db1f57a3f4807f4",
   "makefile": "454dab2b308bfb0653f1c07ab60236498dacac4d7a131be8225e2330c7c45c20",
-  "policy": "8bf95d3e490dc5b7f24365e5448455ae71a1249fac784a1b2a362c6751e01658",
-  "schema": "824164c4e2a8f8f195b222058d1e8a469fd1e1f1b9bbcc561a86b41b697b8cf0",
-  "source_digest": "2ce6dc19c0ecf72b7d435b7ae0d0fd1e5828dc87926f874e4689989452cc0952"
+  "policy": "ee2c998047a18b91996da0304778f5048270a7c29ffbd39b93d7eba0494ea80a",
+  "schema": "4a8e5bdbe910ee88bc9e1606d468c2419313c6f2cbff81a9991f173813b144b5",
+  "source_digest": "9287377e10183c2359cb822461fab9092f6355b191c68dd3ab471180c307f3a9"
  },
  "item_ids": [
   "check:gate.data_subject",
@@ -43,7 +43,7 @@
   "policy:verdicts",
   "policy:version"
  ],
- "manifest_sha256": "692dea91854a84e2ba9f4c265708395a32373e4b422bbd3d943773fc9dc915e6",
+ "manifest_sha256": "0db919d5bfa2832a04742e6b7051c84eab641bb16eff97666b5bcd15f44f8404",
  "required": {
   "advisory_checks": [
    "schema.fields_consumed",

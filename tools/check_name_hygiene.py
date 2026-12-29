@@ -230,7 +230,7 @@ def _scan(root: str):
         scanned += 1
         text = _decode(raw)
         if os.path.basename(f) in ("release-gate.policy.yaml", "gate-policy.json",
-                                   "deployment_literals.json", "policy_overlay.json"):   # T12-6a：去 qing 字面
+                                   "deployment_literals.json", "policy_overlay.json"):   # T12-6a：按 basename 豁免 profile 定义文件
             for a in plain:
                 text = text.replace(a, "")
         for i, line in enumerate(text.splitlines(), 1):

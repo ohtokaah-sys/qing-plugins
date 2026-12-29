@@ -39,7 +39,7 @@ def _ym_load(text):
 def _load_verdict():
     """迭代8-R2a：状态契约单一出口（tools/verdict.py）；按文件路径加载，不依赖 sys.path。"""
     import importlib.util as _iu
-    _n = "_qing_verdict"
+    _n = "_rgp_verdict"
     if _n in sys.modules:
         return sys.modules[_n]
     _sp = _iu.spec_from_file_location(_n, Path(__file__).resolve().parent / "verdict.py")
@@ -57,7 +57,7 @@ _V = _load_verdict()
 def _load_evidence():
     """迭代9-R3a：身份谓词单一化 —— 从 tools/evidence.py 加载（同一份 identity_allowed）。"""
     import importlib.util as _iu
-    _n = "_qing_evidence"
+    _n = "_rgp_evidence"
     if _n in sys.modules:
         return sys.modules[_n]
     _sp = _iu.spec_from_file_location(_n, Path(__file__).resolve().parent / "evidence.py")

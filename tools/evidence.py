@@ -324,7 +324,7 @@ _ID_POLICY_CACHE = {}
 def _rgp_mod():
     """延迟加载同目录 release_gate_policy.py（严格 schema 校验），不靠 sys.path。"""
     import importlib.util as _iu
-    _n = "_qing_rgp_identity"
+    _n = "_rgp_identity_mod"
     mod = sys.modules.get(_n)
     if mod is None:
         _sp = _iu.spec_from_file_location(
@@ -437,7 +437,7 @@ def _git_worktree_ok(root) -> bool:
 def _load_verdict():
     """迭代9-R2a：状态契约单一出口（tools/verdict.py）；按文件路径加载，不依赖 sys.path。"""
     import importlib.util as _iu
-    _n = "_qing_verdict_evidence"
+    _n = "_rgp_verdict_evidence"
     if _n in sys.modules:
         return sys.modules[_n]
     _sp = _iu.spec_from_file_location(_n, os.path.join(os.path.dirname(os.path.abspath(__file__)), "verdict.py"))

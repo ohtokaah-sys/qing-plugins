@@ -34,7 +34,7 @@ END = "<!-- GEN:alias-counts END -->"
 
 def _load_alias_module():
     """别名表单一来源：release-gate.policy.yaml 的 HMAC 别名（不含明文/可逆 hash）。"""
-    _n = "_qing_name_hygiene"
+    _n = "_rgp_name_hygiene"
     if _n in sys.modules:
         return sys.modules[_n]
     _sp = importlib.util.spec_from_file_location(_n, os.path.join(HERE, "check_name_hygiene.py"))

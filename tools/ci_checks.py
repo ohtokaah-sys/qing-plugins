@@ -26,14 +26,25 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKAGES = os.path.join(ROOT, "packages")
-PACKAGES_PROFILE = os.path.join("profile", "qing", "packages.json")
+
 
 
 def load_expected(root=None):
-    """T6c1：包清单来自 profile/qing/packages.json（数据化；缺失/坏 JSON/空表 → RuntimeError fail-closed）。"""
-    p = os.path.join(root or ROOT, PACKAGES_PROFILE)
+    """T12-9：包清单路径来自 compile_policy(root).contract.ci_packages；未配置 → SkipCheck（UNVERIFIED/跳过），不再假定固定 profile 目录；缺失/坏 JSON/空表 → RuntimeError fail-closed。"""
+    r = root or ROOT
+    if ROOT not in sys.path:
+        sys.path.append(ROOT)
+    try:
+        from tools.gate.compiled_policy import compile_policy
+        pol = compile_policy(repo_root=r).to_dict()
+        rel = (pol.get("contract") or {}).get("ci_packages") or ""
+    except Exception as e:  # noqa: BLE001  # reason: 读不到 policy → fail-closed
+        raise RuntimeError("policy unavailable for ci_packages: %r" % (e,))
+    if not str(rel).strip():
+        raise SkipCheck("contract.ci_packages 未配置（按设计跳过/UNVERIFIED，不假定 profile 目录）")
+    p = os.path.join(r, str(rel))
     if not os.path.isfile(p):
-        raise RuntimeError("profile packages missing: %s" % PACKAGES_PROFILE)
+        raise RuntimeError("profile packages missing: %s" % rel)
     try:
         doc = json.load(open(p, encoding="utf-8"))
     except (OSError, ValueError) as e:  # noqa: BLE001  # reason: 坏数据 → fail-closed
@@ -42,6 +53,7 @@ def load_expected(root=None):
     if not isinstance(pkgs, list) or not pkgs or any(not isinstance(x, str) or not x.strip() for x in pkgs):
         raise RuntimeError("profile packages list empty/invalid")
     return [x.strip() for x in pkgs]
+
 HOOKS = ("pre_llm_call", "pre_tool_call", "post_tool_call",
          "transform_llm_output", "transform_tool_result")
 

@@ -1,6 +1,6 @@
 """checks/kernel_shape_neutral.py — T12-6b：内核形状中立（阻断）。
 
-扫描面：`tools/gate/**` 与 `packages/**` 的代码/配置（.py/.json/.yaml/.yml/.sh），
+扫描面：`tools/**`（含根级 tools/*.py）与 `packages/**` 的代码/配置（T12-9）（.py/.json/.yaml/.yml/.sh），
 排除 `*_selftest.py`、任何 `tests/` 目录、`__pycache__`、`.bak*` 与 fixture 目录。
 断言不出现部署形状字面（全部从当前 policy 推导，检查器自身不含部署名）：
   · profile 名（policy.profile）
@@ -28,9 +28,12 @@ GATE_CONTRACT = {
     "profile_required": False,
 }
 
-SCAN_ROOTS = ("tools/gate", "packages")
+SCAN_ROOTS = ("tools", "packages")   # T12-9：扩到 tools/**（含根级 tools/*.py）
 SCAN_EXTS = (".py", ".json", ".yaml", ".yml", ".sh")
-SKIP_DIRS = {"__pycache__", ".git", "tests", "fixtures", "fixture"}
+SKIP_DIRS = {"__pycache__", ".git", "tests", "fixtures", "fixture", ".pytest_cache"}
+# T12-9：显式排除 CI 编排/契约工具自身（"evidence" 等 job 名就是它们的领域词汇，不是部署形状硬编码）；
+# 范围窄到 3 个具体文件，不改目录级口径。其余 tools/**（含根级）照扫。
+SKIP_ORCH_FILES = {"tools/ci_contract.py", "tools/conformance_guard.py", "tools/evidence.py"}
 _GENERIC_STEMS = {"state", "metadata", "chunks", "results", "skills", "index", "faiss"}
 _HOST_PREFIX = ".hermes/"
 
@@ -75,6 +78,8 @@ def _scan_files(root):
             dn[:] = [d for d in dn if d not in SKIP_DIRS]
             for f in fn:
                 if not f.endswith(SCAN_EXTS) or f.endswith("_selftest.py") or ".bak" in f:
+                    continue
+                if os.path.relpath(os.path.join(dp, f), root).replace(os.sep, "/") in SKIP_ORCH_FILES:
                     continue
                 if f.startswith("test_") or f.endswith("_test.py"):
                     continue

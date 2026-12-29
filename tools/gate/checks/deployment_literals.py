@@ -22,9 +22,10 @@ GATE_CONTRACT = {
 
 
 def _profile_rel(root):
-    """T12-6a：deployment_literals 路径来自 policy.profile；无则扫 profile/*/ 唯一命中。"""
+    """T12-9：路径来自 compile_policy(root).profile；无则扫 profile/*/ 唯一命中。"""
+    from .. import compiled_policy as _cp
     try:
-        policy_obj = json.load(open(os.path.join(root, "gate-policy.json"), encoding="utf-8"))
+        policy_obj = _cp.compile_policy(repo_root=root).to_dict()
         nm = policy_obj.get("profile") if isinstance(policy_obj, dict) else None
         if isinstance(nm, str) and nm:
             return os.path.join("profile", nm, "deployment_literals.json")
@@ -33,7 +34,6 @@ def _profile_rel(root):
     import glob
     cands = sorted(glob.glob(os.path.join(root, "profile", "*", "deployment_literals.json")))
     return os.path.relpath(cands[0], root) if len(cands) == 1 else None
-
 
 def _load_profile(root):
     rel = _profile_rel(root)

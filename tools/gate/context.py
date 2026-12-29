@@ -175,6 +175,8 @@ def _load_policy_from_blobs(policy_blob, schema_blob, overlay_blob=None):
             obj = profile_mod.merge_policy(obj, profile_mod.parse_overlay_bytes(overlay_blob))
         except Exception as e:  # noqa: BLE001  # reason: overlay 坏 → UNVERIFIED，不放行
             return None, 2, ["PROFILE_OVERLAY_INVALID: %s" % (getattr(e, "reason", str(e)),)]
+    from . import compiled_policy as _cp
+    obj = _cp.compile_policy(obj, merge_overlay=False).to_dict()   # T12-9：唯一编译入口规范化默认值
     from . import schema as schema_mod
     errs, _w = schema_mod.validate(schema, obj)
     if errs:

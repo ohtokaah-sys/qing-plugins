@@ -24,21 +24,26 @@ from . import registry as registry_mod
 MANIFEST = "gate-manifest.json"
 LOCK = "gate-manifest.lock.json"
 LEDGER = os.path.join("approvals", "ledger.jsonl")
-def load_contract(repo_root):
-    """T12-6a A：契约必需集合来自 policy.contract（缺省空；不再硬编码本仓 CI/make 形状）。"""
-    try:
-        policy_obj = json.loads(open(os.path.join(repo_root, "gate-policy.json"), encoding="utf-8").read())
-        c = policy_obj.get("contract") if isinstance(policy_obj, dict) else {}
-        c = c if isinstance(c, dict) else {}
-        vj = c.get("required_ci_jobs")
-        vm = c.get("required_make_targets")
-        va = c.get("production_assets")
-        return {"required_ci_jobs": [str(x) for x in vj] if isinstance(vj, list) else [],
-                "required_make_targets": [str(x) for x in vm] if isinstance(vm, list) else [],
-                "production_assets": [str(x) for x in va] if isinstance(va, list) else []}
-    except Exception:  # noqa: BLE001  # reason: 无 policy/坏 JSON → 空契约（schema 校验在别处报）
-        return {"required_ci_jobs": [], "required_make_targets": [], "production_assets": []}
 KINDS_UNDECLARED = ("review", "s2d", "doc")
+
+
+def load_contract(repo_root):
+    """T12-9：契约必需集合来自 compile_policy(repo_root).contract（缺省空；不再硬编码本仓形状）。"""
+    from . import compiled_policy as _cp
+    try:
+        policy_obj = _cp.compile_policy(repo_root=repo_root).to_dict()
+    except Exception:  # noqa: BLE001  # reason: 无 policy/坏 JSON → 空契约（schema 校验在别处报）
+        return {"required_ci_jobs": [], "required_make_targets": [], "production_assets": [], "ci_packages": ""}
+    c = policy_obj.get("contract") if isinstance(policy_obj, dict) else {}
+    c = c if isinstance(c, dict) else {}
+    vj = c.get("required_ci_jobs")
+    vm = c.get("required_make_targets")
+    va = c.get("production_assets")
+    vp = c.get("ci_packages")
+    return {"required_ci_jobs": [str(x) for x in vj] if isinstance(vj, list) else [],
+            "required_make_targets": [str(x) for x in vm] if isinstance(vm, list) else [],
+            "production_assets": [str(x) for x in va] if isinstance(va, list) else [],
+            "ci_packages": str(vp) if isinstance(vp, str) else ""}
 
 def  canonical(obj):
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True)

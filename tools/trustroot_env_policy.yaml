@@ -56,7 +56,7 @@ expanduser_policy:
   # reason 写真实用途；validation 写为何不引入信任根/不会放宽判词。trustroot.py 自身豁免（唯一可信根 accessor）。
   - {file: "tools/gate/t4b4d_selftest.py", reason: "仅夹具源码样例字符串（写入新建仓库的样例文件，内容 os.path.expanduser(\"~\")），不执行、不读文件系统", validation: "字符串常量，仅作为 coverage fixture 输入；不参与信任根/判词"}
   - {file: "packages/conclusion-anchor/alerts.py", reason: "待处理告警目录 ~/.hermes/pending_alerts 的默认位置（只读告警落盘）", validation: "常量路径，不参与信任根/判词"}
-  - {file: "packages/conclusion-anchor/core.py", reason: "读 MEMORY.md / state.db / entity_whitelist 的数据路径（~/.hermes 下，只读）", validation: "数据读取路径，不参与信任根/判词"}
+  - {file: "packages/conclusion-anchor/core.py", reason: "读 MEMORY.md / 生产数据库 / entity_whitelist 的数据路径（~/.hermes 下，只读）", validation: "数据读取路径，不参与信任根/判词"}
   - {file: "packages/cron-create-gate/host_imports.py", reason: "宿主导入路径参数（调用方传入 scripts_dir）做 ~ 展开", validation: "路径仅作 import 候选目录；不存在即跳过"}
   - {file: "packages/destructive-gate/_degraded.py", reason: "降级通道同规则：passwd.getpwuid 取账号 home 拼 .hermes（无 passwd → 占位路径）", validation: "只用 passwd，不读 HOME/HERMES_HOME；allow_passwd_files 已登记同规则"}
   - {file: "packages/destructive-gate/evaluators/cost.py", reason: "费用根路径来自 _cost_home()（trustroot）或显式 base，做 ~ 展开规范化", validation: "输入是已验证根或显式基准；结果再经 realpath"}

@@ -36,7 +36,7 @@ def main():
     # A：contract 缺省空 = 不强制；有 contract → 缺 job/target 报错；schema 接受 contract/profile
     d_empty = tempfile.mkdtemp(prefix="t12fix6a-empty-")
     c0 = MF.load_contract(d_empty)
-    rec("contract_default_empty", c0 == {"required_ci_jobs": [], "required_make_targets": [], "production_assets": []}, c0)
+    rec("contract_default_empty", c0 == {"required_ci_jobs": [], "required_make_targets": [], "production_assets": [], "ci_packages": ""}, c0)
     rec("_ci_errors_contract_empty_noop", MF._ci_errors({"error": None, "jobs": {}}, c0) == [], "")
     rec("_ci_errors_contract_required", bool(MF._ci_errors({"error": None, "jobs": {}}, {"required_ci_jobs": ["ci"], "required_make_targets": []})), "")
     prod = json.loads(open(os.path.join(ROOT, "gate-policy.json"), encoding="utf-8").read())
