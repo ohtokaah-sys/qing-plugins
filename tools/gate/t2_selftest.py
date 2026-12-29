@@ -69,10 +69,10 @@ def mutated_anchor_module():
     src_path = os.path.join(HERE, "anchor.py")
     with open(src_path, "r", encoding="utf-8") as f:
         src = f.read()
-    anchor_txt = '        return None if cand != h else ("ANCHOR_SELF", "anchor==target/HEAD")'
+    anchor_txt = '    return None if cand != h else ("ANCHOR_SELF", "anchor==target/HEAD")'
     if anchor_txt not in src:
         return None, "mutation anchor invariants matrix (MODE_INVARIANTS/ANCHOR_SELF) missing"
-    mutated = src.replace(anchor_txt, '        return None', 1)
+    mutated = src.replace(anchor_txt, '    return None', 1)
     td = tempfile.mkdtemp(prefix="gate_t2_mut_")
     mp = os.path.join(td, "mut_anchor.py")
     with open(mp, "w", encoding="utf-8") as f:

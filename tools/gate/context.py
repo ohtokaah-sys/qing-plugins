@@ -252,6 +252,22 @@ def _candidate_plane(ctx, policy_path, base_policy_blob):
                         or cand_policy_blob != base_policy_blob)
 
 
+def _merge_overlay(obj, ov):
+    """T12-4b：把 overlay JSON（identity/scope 等）顶层浅合并进 policy dict；坏 overlay 按无 overlay。"""
+    if not ov:
+        return obj
+    try:
+        o = json.loads(ov.decode("utf-8"))
+    except Exception:  # noqa: BLE001  # reason: 坏 JSON → 无 overlay（缺 identity → tag 拒 fail-closed）
+        return obj
+    for k, v in (o or {}).items():
+        if isinstance(v, dict) and isinstance(obj.get(k), dict):
+            obj[k] = {**obj[k], **v}
+        else:
+            obj[k] = v
+    return obj
+
+
 def _peek_policy_raw(repo_root, head, policy_path):
     """release 锚需要 policy.anchor.{tag_prefix,bootstrap_tag}：读 target 提交里的 policy（不读工作区）。"""
     try:
@@ -260,7 +276,10 @@ def _peek_policy_raw(repo_root, head, policy_path):
         if b is None:
             return None
         obj = json.loads(b.decode("utf-8"))
-        return obj if isinstance(obj, dict) else None
+        if not isinstance(obj, dict):
+            return None
+        ov = anchor_mod.blob(repo_root, sha, "profile/qing/policy_overlay.json")   # T12-4b：identity 在 overlay
+        return _merge_overlay(obj, ov)
     except Exception:  # noqa: BLE001  # reason: 读不到/坏 JSON → None（anchor 走默认语义）
         return None
 
