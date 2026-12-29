@@ -105,6 +105,9 @@ def _case_no_impersonation(subj, tmp, good, results):
 
 
 def main():
+    if not os.environ.get("GATE_NAME_ALIAS_KEY"):
+        print("UNVERIFIED(name-key)：本套需 GATE_NAME_ALIAS_KEY 才能判定 pass/红（不装绿）")
+        return 2
     results = []
     tmp = tempfile.mkdtemp(prefix="t5c2_")
     subj = os.path.join(tmp, "subj")

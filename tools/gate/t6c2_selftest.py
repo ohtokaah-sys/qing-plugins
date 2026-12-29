@@ -43,6 +43,9 @@ def _mini_repo(tmp, name, author_ok=True):
 
 
 def main():
+    if not os.environ.get("GATE_NAME_ALIAS_KEY"):
+        print("UNVERIFIED(name-key)：本套需 GATE_NAME_ALIAS_KEY 才能判定 pass/红（不装绿）")
+        return 2
     results = []
 
     def rec(name, ok, detail=""):

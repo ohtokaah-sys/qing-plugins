@@ -195,11 +195,11 @@ def _case_battery(rec):
         spec.loader.exec_module(batt)
         ec = batt.exit_code
         ok_b = (ec(True, {"VULN_REPRODUCED": 1, "GUARDED": 5, "ERROR": 0}, gate=True) == 1
-                and ec(True, {"VULN_REPRODUCED": 1, "GUARDED": 5, "ERROR": 0}, gate=False) == 0
+                and ec(True, {"VULN_REPRODUCED": 1, "GUARDED": 5, "ERROR": 0}, gate=False) == 1   # T12-3 D：默认阻断，gate=False 亦 1
                 and ec(True, {"VULN_REPRODUCED": 0, "GUARDED": 5, "ERROR": 0}, gate=True) == 0
                 and ec(True, {"VULN_REPRODUCED": 0, "GUARDED": 0, "ERROR": 1}, gate=True) == 1
                 and ec(False, {"VULN_REPRODUCED": 0, "GUARDED": 0, "ERROR": 0}, gate=True) == 1)
-        rec("battery_gate_rc_semantics", ok_b, "VULN>0+gate→1 / VULN>0 no-gate→0 / ERROR→1 / controls fail→1")
+        rec("battery_gate_rc_semantics", ok_b, "VULN>0+gate→1 / VULN>0 no-gate→1(D) / ERROR→1 / controls fail→1")
     except Exception as e:  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
         rec("battery_gate_rc_semantics", False, repr(e)[:160])
 
