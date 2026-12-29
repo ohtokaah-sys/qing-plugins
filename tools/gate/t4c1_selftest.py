@@ -73,8 +73,14 @@ def audit_workflow(text):
         return bad
     if "pull_request.head" in blk or "github.head_ref" in blk or "refs/pull/" in blk:
         bad.append("checkout must not reference PR head")
-    if "pull_request.base.sha" not in blk or "event.before" not in blk:
-        bad.append("checkout ref must be base.sha / event.before")
+    # T12-11/T12-12：PR checkout 必须 base.sha；push 用 event.after（主分支 post-merge 自检）；
+    # 明确禁止 event.before（首推升级时 before 是旧 commit，缺新工具导致 bootstrap 失败）。
+    if "pull_request.base.sha" not in blk:
+        bad.append("checkout ref missing PR base.sha")
+    if "event.after" not in blk:
+        bad.append("push checkout ref must be event.after")
+    if "event.before" in blk:
+        bad.append("checkout ref must not use event.before")
     return bad
 
 
@@ -124,7 +130,8 @@ def _static_cases(rec):
     bad = audit_workflow(wf_text)
     rec("workflow_static_audit_ok", not bad, bad)
     negs = {
-        "checkout_head": wf_text.replace("github.event.pull_request.base.sha || github.event.before", "github.event.pull_request.head.sha"),
+        "checkout_head": wf_text.replace("github.event.pull_request.base.sha || github.event.after", "github.event.pull_request.head.sha"),
+        "checkout_before": wf_text.replace("github.event.after", "github.event.before"),
         "write_perm": wf_text.replace("contents: read", "contents: write"),
         "secrets": wf_text.replace("name: gate-shadow", "name: gate-shadow\n# ${{ secrets.TOKEN }}"),
         "shallow": wf_text.replace("fetch-depth: 0", "fetch-depth: 1"),
