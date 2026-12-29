@@ -12,9 +12,6 @@
 #   - fetch-depth: 0 keeps full history so anchor/shallow detection is not fail-closed.
 name: gate-shadow
 
-env:
-  GATE_NAME_ALIAS_KEY: ${{ secrets.GATE_NAME_ALIAS_KEY }}
-
 on:
   pull_request_target:
     types: [opened, synchronize, reopened]
@@ -87,6 +84,7 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           PUSH_AFTER: ${{ github.event.after }}
           GATE_GH_TOKEN: ${{ github.token }}
+          GATE_NAME_ALIAS_KEY: ${{ secrets.GATE_NAME_ALIAS_KEY }}
         run: |
           HEAD_SHA="${PR_HEAD:-$PUSH_AFTER}"
           MODE=pr
