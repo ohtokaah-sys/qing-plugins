@@ -40,7 +40,7 @@ def _plane_digest(repo, sha, gate_dir, policy_path):
         except Exception:  # noqa: BLE001  # reason: 目录不存在/读取失败 → 视为空（absent 语义）
             tree = {}
         for rel, ent in tree.items():
-            files["@dir/" + rel] = ent
+            files["@dir/%s/%s" % (d, rel)] = ent   # T12-2 A：键含目录名，避免跨 CONTROL_DIRS 同名相对路径互相覆盖（P1-2）
         if not tree:
             files["@dir/<absent>/" + d] = {"mode": "000000", "type": "absent", "oid": "", "data": None}
     try:
