@@ -86,16 +86,24 @@ def main():
     open(os.path.join(r1, "a.py"), "w").write("x = 2\n")
     c2 = commit(r1, "head")
     ev = os.path.join(base, "event.json")
-    json.dump({"pull_request": {"base": {"sha": c1}, "head": {"sha": c2}}}, open(ev, "w"))
+    json.dump({"pull_request": {"base": {"sha": c1, "ref": "refs/heads/main"},
+                                "head": {"sha": c2}}}, open(ev, "w"))
     p1 = write_policy(r1, {"provider": "event", "ref": "refs/heads/main", "tag_prefix": None,
                            "ledger_path": None, "bootstrap_tag": None})
+    old_ci = {k: os.environ.get(k) for k in ("GITHUB_EVENT_PATH", "GITHUB_ACTIONS", "GITHUB_EVENT_NAME")}
     os.environ["GITHUB_EVENT_PATH"] = ev
+    os.environ["GITHUB_ACTIONS"] = "true"
+    os.environ["GITHUB_EVENT_NAME"] = "pull_request"
     r = resolve(p1, r1)
     rec("event-pr-base", r.get("rc") == 0 and r.get("sha") == c1, repr(r)[:180])
     json.dump({"pull_request": {"base": {"sha": "0" * 40}}}, open(ev, "w"))
     r = resolve(p1, r1)
     rec("event-zero-rc2", r.get("rc") == 2, repr(r)[:160])
-    del os.environ["GITHUB_EVENT_PATH"]
+    for k, v in old_ci.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
 
     # 2) api provider：local bare(file://) 作为受保护服务端
     r2 = mk_repo(base, "apisrc")
@@ -144,8 +152,13 @@ def main():
         fh.write(json.dumps({"prev": "0" * 40, "sha": l1}) + "\n")
         fh.write(json.dumps({"prev": l1, "sha": l2}) + "\n")
     commit(r4, "ledger")
+    origin4 = os.path.join(base, "ledger-origin.git")
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", origin4], check=True)
+    g(r4, "remote", "add", "origin", "file://" + origin4)
+    g(r4, "push", "-q", "origin", "main")
     p4 = write_policy(r4, {"provider": "ledger", "ref": "refs/heads/main", "tag_prefix": None,
-                           "ledger_path": ".gate/ledger.jsonl", "bootstrap_tag": None})
+                           "ledger_path": ".gate/ledger.jsonl", "bootstrap_tag": None},
+                      remote_url="file://" + origin4)
     r = resolve(p4, r4)
     rec("ledger-chain-end", r.get("rc") == 0 and r.get("sha") == l2, repr(r)[:180])
 

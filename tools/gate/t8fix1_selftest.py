@@ -105,7 +105,8 @@ def main():
     txt = open(led).read() if os.path.isfile(led) else ''
     c2 = _commit(clone, 'docs/REVIEW_LEDGER.md', txt + '\n<!-- t8fix1 fixture -->\n')
     ev2 = {'pull_request': {'number': 2, 'user': {'login': OWNER},
-                            'base': {'sha': base}, 'head': {'sha': c2}}}
+                            'base': {'sha': base, 'ref': 'refs/heads/main'},
+                            'head': {'sha': c2}}}
     try:
         ctx = CTX.build_context(clone, mode='pr', base=base, event=ev2, head=c2, ci_trusted=True,
                                 policy_path='gate-policy.json')

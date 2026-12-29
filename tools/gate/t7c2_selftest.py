@@ -108,7 +108,8 @@ def _unverified_cases(rec, tmp, repos):
     pol["repo"]["provider"] = "gitlab"
     json.dump(pol, open(pp, "w"))
     o = BB.run(r)
-    rec("provider_gitlab_rc2", o["rc"] == 2 and any("provider-not-implemented" in p for p in o["problems"]),
+    rec("provider_gitlab_rc2", o["rc"] == 2
+        and any("provider-unsupported" in p and "gitlab" in p for p in o["problems"]),
         o["problems"][:1])
 
 
