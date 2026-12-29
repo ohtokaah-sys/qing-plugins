@@ -11,21 +11,21 @@
   "3.12"
  ],
  "counts": {
-  "check": 9,
+  "check": 10,
   "ci": 6,
   "kinds_na": 3,
   "make": 5,
   "policy": 9,
-  "total": 32
+  "total": 33
  },
  "digests": {
   "ci": "5de27e1240d446d701e731d385a68c067f7ea0b79574b8ce9542e7dedae1834e",
-  "contracts": "35ddf1c863e020a34823481eb836be8894835add31c8062c0b54a433d69c7f6f",
-  "gate_source": "a4ca1d1bafc6ea3d878fee1063514341e66a4387925cadf0b3775484ae7cc838",
+  "contracts": "064f64157c8b9df95ce9e7ab2605fc695a6d669aa8b19961dbaff599c8c9dbdf",
+  "gate_source": "0afdd8cc7683a65bc5cb9156cf6929de9ee7956ea31a7c2b455f6b2f95aab1cd",
   "makefile": "454dab2b308bfb0653f1c07ab60236498dacac4d7a131be8225e2330c7c45c20",
   "policy": "8bf95d3e490dc5b7f24365e5448455ae71a1249fac784a1b2a362c6751e01658",
   "schema": "824164c4e2a8f8f195b222058d1e8a469fd1e1f1b9bbcc561a86b41b697b8cf0",
-  "source_digest": "b2e6c62f8dc52a4210be2d9d79acf8e160d4e047f8a6d384c1516091a199de12"
+  "source_digest": "4e9c08f3432a51d579ab9597ec780a74de1aa5864ce8b05ca69df210ae453cf5"
  },
  "duplicate_ids": [],
  "errors": [],
@@ -83,8 +83,22 @@
    "profile_required": false,
    "runner": "tools.gate.checks.no_third_party:run",
    "scope": "repo",
-   "selftest": "tools.gate.t4b4b_selftest:main",
+   "selftest": "tools.gate.t4b4a_selftest:main",
    "source": "tools/gate/checks/no_third_party.py"
+  },
+  {
+   "alive_probe": "unknown policy key -> rc2; deleted env registration / unregistered env read -> rc1",
+   "blocking": true,
+   "clean_env": true,
+   "evidence": "check result json",
+   "expected": "selftest+alive_probe pass",
+   "id": "check:gate.trustroot_gate",
+   "kind": "check",
+   "profile_required": false,
+   "runner": "tools.gate.checks.trustroot_gate:run",
+   "scope": "repo",
+   "selftest": "tools.gate.t12fix8_selftest:main",
+   "source": "tools/gate/checks/trustroot_gate.py"
   },
   {
    "alive_probe": "injected repo slug / CI job name / production asset -> fail",
@@ -400,6 +414,7 @@
    "gate.deployment_literals",
    "gate.env_policy",
    "gate.no_third_party",
+   "gate.trustroot_gate",
    "kernel.shape_neutral",
    "policy.schema",
    "registry.wiring"
