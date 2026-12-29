@@ -11,9 +11,6 @@ import subprocess
 import sys
 import tempfile
 
-from tools import ci_entry as CE
-from tools import trustroot_gate as trg
-from tools import yaml_mini as YM
 from tools.gate import manifest as manifest_mod
 from tools.gate.checks import trustroot_gate as chk_trg
 
@@ -24,11 +21,13 @@ COPY_IGNORE = shutil.ignore_patterns(".git", "__pycache__", "*.pyc", "*.bak.*")
 
 
 def _read_policy_obj():
+    from tools import yaml_mini as YM  # 惰性：partial 夹具树只需 registry 可解析 selftest 指针
     with open(os.path.join(REPO_ROOT, POLICY_REL), encoding="utf-8") as fh:
         return YM.load(fh.read())
 
 
 def _load_variant(obj):
+    from tools import trustroot_gate as trg
     fd, path = tempfile.mkstemp(prefix="t12_8_pol_", suffix=".json")
     os.close(fd)
     try:
@@ -46,6 +45,7 @@ def _add_expanduser_extra(obj):
 
 
 def _trustroot_policy_cases(rec):
+    from tools import trustroot_gate as trg
     base = _read_policy_obj()
     reg, dyn, errs, rc = trg.load_policy(os.path.join(REPO_ROOT, POLICY_REL))
     rec("trustroot_clean_policy_rc0", rc == 0 and len(reg) > 0 and not errs and "expanduser_policy" in base,
@@ -83,6 +83,7 @@ def _trustroot_negative_case(rec):
 
 
 def _wiring_cases(rec):
+    from tools import ci_entry as CE
     names = [s[0] for s in CE.STEPS]
     rec("ci_entry_has_trustroot_and_selftests",
         "trustroot_gate" in names and "gate_selftests" in names, names[-6:])
