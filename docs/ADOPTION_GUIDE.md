@@ -107,3 +107,9 @@ control；夹具用合成身份（acme/globex…）与合成路径，不含部�
 - 名称卫生密钥 `GATE_NAME_ALIAS_KEY` 由 CI secret/本地 env 注入；gate shadow 只在 `Run shadow gate` step、CI 只在 `make ci`/`make evidence` step 可见；不要放到 workflow/job 顶层给第三方 action。
 - 公开历史按最干净处理：旧历史只保留在 private archive；当前 public 历史是干净 noreply 提交；无个人 gmail/旧 sha 例外/旧码点提示。
 - 复跑见 README「当前发布状态」与 `docs/TEST_BASELINE.md`；没有 key 时 `check_name_hygiene`/部分 evidence 会 UNVERIFIED(rc2)，不当作 PASS。
+
+
+## T12-6a：contract 与 profile 参数化（最小对齐）
+- 仓位形状（必需 CI jobs/make 目标/生产资产）不再由核心硬编码：写在 `policy.contract`（`required_ci_jobs`/`required_make_targets`/`production_assets`，缺省空=不强制任何形状）。
+- profile 名来自 `policy.profile`（overlay 位于 `profile/<name>/`）；`--profile DIR` 可直接指向含 `policy_overlay.json` 的目录。
+- 陌生仓只需 `release-gate.policy.yaml` 即可被读取（无 `gate-policy.json`/profile 时按自包含策略处理）；未实现 provider（gitlab/gitea/local-git）明确报 `provider-unsupported`（支持：github、local）。
