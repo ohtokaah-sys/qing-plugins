@@ -26,8 +26,8 @@ def overlay_path(repo_root, profile):
     return os.path.join(repo_root, "profile", str(profile), "policy_overlay.json")
 
 
-def resolve_overlay_file(repo_root, profile=None, obj=None):
-    """T12-6a：--profile 可为 DIR（含 policy_overlay.json）或 profile 名；缺省取 policy.profile。无 → None（无 overlay）。"""
+def resolve_overlay_file(repo_root, profile=None, policy_obj=None):
+    """T12-6a：--profile 可为 DIR（含 policy_overlay.json）或 profile 名；缺省取 policy_obj.profile。无 → 兼容旧提交扫全目录。"""
     if profile:
         if os.path.isdir(profile):
             return os.path.join(profile, "policy_overlay.json")
@@ -35,8 +35,12 @@ def resolve_overlay_file(repo_root, profile=None, obj=None):
         if os.path.isdir(cand):
             return os.path.join(cand, "policy_overlay.json")
         return overlay_path(repo_root, profile)
-    name = obj.get("profile") if isinstance(obj, dict) else None
-    return overlay_path(repo_root, name) if isinstance(name, str) and name else None
+    name = policy_obj.get("profile") if isinstance(policy_obj, dict) else None
+    if isinstance(name, str) and name:
+        return overlay_path(repo_root, name)
+    import glob
+    cands = sorted(glob.glob(os.path.join(repo_root, "profile", "*", "policy_overlay.json")))   # 旧提交无 profile 字段
+    return cands[0] if len(cands) == 1 else None
 
 
 def parse_overlay_bytes(raw_bytes):
@@ -63,9 +67,9 @@ def merge_policy(obj, ov):
     return out
 
 
-def load_overlay_bytes(repo_root, profile=None, obj=None):
+def load_overlay_bytes(repo_root, profile=None, policy_obj=None):
     """返回 (bytes|None, err|None)。无 profile/文件不存在 → (None, None)（兼容旧自包含 policy）。"""
-    p = resolve_overlay_file(repo_root, profile, obj)
+    p = resolve_overlay_file(repo_root, profile, policy_obj)
     if not p or not os.path.isfile(p):
         return None, None
     try:

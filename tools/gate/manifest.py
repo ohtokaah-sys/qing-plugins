@@ -27,8 +27,8 @@ LEDGER = os.path.join("approvals", "ledger.jsonl")
 def load_contract(repo_root):
     """T12-6a A：契约必需集合来自 policy.contract（缺省空；不再硬编码本仓 CI/make 形状）。"""
     try:
-        pol = json.loads(open(os.path.join(repo_root, "gate-policy.json"), encoding="utf-8").read())
-        c = pol.get("contract") if isinstance(pol, dict) else {}
+        policy_obj = json.loads(open(os.path.join(repo_root, "gate-policy.json"), encoding="utf-8").read())
+        c = policy_obj.get("contract") if isinstance(policy_obj, dict) else {}
         c = c if isinstance(c, dict) else {}
         out = {}
         for k in ("required_ci_jobs", "required_make_targets", "production_assets"):

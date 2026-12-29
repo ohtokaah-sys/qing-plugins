@@ -24,8 +24,8 @@ GATE_CONTRACT = {
 def _profile_rel(root):
     """T12-6a：deployment_literals 路径来自 policy.profile；无则扫 profile/*/ 唯一命中。"""
     try:
-        pol = json.load(open(os.path.join(root, "gate-policy.json"), encoding="utf-8"))
-        nm = pol.get("profile") if isinstance(pol, dict) else None
+        policy_obj = json.load(open(os.path.join(root, "gate-policy.json"), encoding="utf-8"))
+        nm = policy_obj.get("profile") if isinstance(policy_obj, dict) else None
         if isinstance(nm, str) and nm:
             return os.path.join("profile", nm, "deployment_literals.json")
     except Exception:  # noqa: BLE001  # reason: 无/坏 policy → 退化扫目录
