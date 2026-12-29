@@ -105,8 +105,10 @@ def _case_old_policy(rec):
     rec("old_policy_multiline_flow_list", len(na) == 10 and all(str(x).startswith("hmac-sha256:") for x in na), na[:2])
     rec("old_policy_nulls", (pol.get("repo") or {}).get("remote_url") is None
         and (pol.get("anchor") or {}).get("tag_prefix") is None, pol.get("anchor"))
-    rec("old_policy_signed_commits_str",
-        (pol.get("identity") or {}).get("signed_commits") == "off", "")
+    # T12-10 夹具漂移：signed_commits 属 T12-4c 前 dead field（gate schema 已改 allowed_signing_keys），
+    # T12-9 单源全量化后 release-gate.policy.yaml 不再含该键；改断言现行字段存在且为空表。
+    rec("old_policy_signing_keys_list",
+        (pol.get("identity") or {}).get("allowed_signing_keys") == [], (pol.get("identity") or {}).get("allowed_signing_keys"))
 
 
 def _case_example_and_trustroot(rec):

@@ -99,14 +99,20 @@ def _load_policy_obj(repo_root, policy_name):
         raise ProfileError("policy-unreadable: %r" % (e,))
     except ValueError as e:  # noqa: BLE001  # reason: policy 坏 JSON → ProfileError
         raise ProfileError("policy-bad-json: %r" % (e,))
+    if not isinstance(merged.get("identity"), dict):
+        raise ProfileError("overlay-missing: policy 缺 identity 且无 overlay 可合并（fail-closed）")
+    return merged
 
 
 def load_merged_policy(repo_root, policy_name="gate-policy.json", profile=None):
     """读 policy + overlay → CompiledPolicy 规范化 dict（T12-9：经唯一编译入口 compiled_policy）。"""
     from . import compiled_policy as cp
     try:
-        return cp.compile_policy(os.path.join(repo_root, policy_name), repo_root=repo_root, profile=profile).to_dict()
+        merged = cp.compile_policy(os.path.join(repo_root, policy_name), repo_root=repo_root, profile=profile).to_dict()
     except OSError as e:  # noqa: BLE001  # reason: policy 不可读 → ProfileError
         raise ProfileError("policy-unreadable: %r" % (e,))
     except ValueError as e:  # noqa: BLE001  # reason: policy 坏 JSON → ProfileError
         raise ProfileError("policy-bad-json: %r" % (e,))
+    if not isinstance(merged.get("identity"), dict):
+        raise ProfileError("overlay-missing: policy 缺 identity 且无 overlay 可合并（fail-closed）")
+    return merged
