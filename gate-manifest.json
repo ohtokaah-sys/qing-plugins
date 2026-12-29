@@ -11,21 +11,21 @@
   "3.12"
  ],
  "counts": {
-  "check": 8,
+  "check": 9,
   "ci": 6,
   "kinds_na": 3,
   "make": 5,
   "policy": 9,
-  "total": 31
+  "total": 32
  },
  "digests": {
   "ci": "5de27e1240d446d701e731d385a68c067f7ea0b79574b8ce9542e7dedae1834e",
-  "contracts": "930ee9404ebde3ee4cb0a0f93df0cc425c4409b0bbdea7376eb0ae4bbc0b5b48",
-  "gate_source": "501750972838f42b8eae90e586185c35f1e9fa31b0a0036cc92638700ba6d6ff",
+  "contracts": "35ddf1c863e020a34823481eb836be8894835add31c8062c0b54a433d69c7f6f",
+  "gate_source": "a4ca1d1bafc6ea3d878fee1063514341e66a4387925cadf0b3775484ae7cc838",
   "makefile": "454dab2b308bfb0653f1c07ab60236498dacac4d7a131be8225e2330c7c45c20",
-  "policy": "ca8c5be0bf827c81d9768cf063ee103b683a216afd0b04144a2e1cca11da3d9c",
-  "schema": "3f9622f53e7cf480dbc6d86d3af1849ed2bfbc9f3e6173ae807dc71586db3c6e",
-  "source_digest": "133f8574ad2ee1c7d29836e28798180f353280d956757aac0b4fabc937b66d10"
+  "policy": "8bf95d3e490dc5b7f24365e5448455ae71a1249fac784a1b2a362c6751e01658",
+  "schema": "824164c4e2a8f8f195b222058d1e8a469fd1e1f1b9bbcc561a86b41b697b8cf0",
+  "source_digest": "b2e6c62f8dc52a4210be2d9d79acf8e160d4e047f8a6d384c1516091a199de12"
  },
  "duplicate_ids": [],
  "errors": [],
@@ -85,6 +85,20 @@
    "scope": "repo",
    "selftest": "tools.gate.t4b4b_selftest:main",
    "source": "tools/gate/checks/no_third_party.py"
+  },
+  {
+   "alive_probe": "injected repo slug / CI job name / production asset -> fail",
+   "blocking": true,
+   "clean_env": true,
+   "evidence": "check result json",
+   "expected": "selftest+alive_probe pass",
+   "id": "check:kernel.shape_neutral",
+   "kind": "check",
+   "profile_required": false,
+   "runner": "tools.gate.checks.kernel_shape_neutral:run",
+   "scope": "repo",
+   "selftest": "tools.gate.t12fix6b_selftest:main",
+   "source": "tools/gate/checks/kernel_shape_neutral.py"
   },
   {
    "alive_probe": "unknown key / missing required / dead field -> rc=2",
@@ -386,6 +400,7 @@
    "gate.deployment_literals",
    "gate.env_policy",
    "gate.no_third_party",
+   "kernel.shape_neutral",
    "policy.schema",
    "registry.wiring"
   ],
