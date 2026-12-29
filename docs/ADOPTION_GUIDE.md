@@ -69,6 +69,10 @@
 
 `git replace`/grafts 被禁止（`GIT_NO_REPLACE_OBJECTS=1`，存在 `refs/replace/*` 或 grafts → rc2）。
 
+运行时约束（`gate.env_policy` 实际消费）：`repo.provider=local` 时必须 `anchor.provider=event`；
+`ratchet.source=anchor` 需要合法 anchor provider；`env.allow_dynamic.files` 运行时要求非空且文件存在；
+`env_policy.name` 需匹配 `^[A-Z][A-Z0-9_]*$` 且不得重复。
+
 ## 4) 身份 / 可信根 / scope 都是显式配置（不是代码特判）
 
 - **身份**：`evidence.identity_allowed()` 单一谓词读 `policy.identity`；`pr_gate_checks` 同谓词（不另写表）。
