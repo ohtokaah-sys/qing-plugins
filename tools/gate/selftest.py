@@ -110,8 +110,10 @@ def check_policy_cases(base_path):
     rec("missing_required_top_key", r, 2, d)
     r, d = with_mut(lambda o: o["identity"].update({"signed_commits": "off"}))
     rec("dead_field_signed_commits", r, 2, d)
-    r, d = with_mut(lambda o: o["identity"].update({"allowed_signing_keys": []}))
-    rec("dead_field_allowed_signing_keys", r, 2, d)
+    r, d = with_mut(lambda o: o["identity"].update({"allowed_signing_keys": ["FAKEFP0000000000000000000000000000000000"]}))
+    rec("allowed_signing_keys_valid", r, 0, d)   # T12-4c：该字段已实现（release 签名 tag 白名单）
+    r, d = with_mut(lambda o: o["identity"].update({"allowed_signing_keys": "not-a-list"}))
+    rec("allowed_signing_keys_wrong_type", r, 2, d)
     r, d = with_mut(lambda o: o.update({"trusted_roots": {"source": "policy-explicit"}}))
     rec("dead_field_trusted_roots_removed_unknown_key", r, 2, d)   # T5a2c：已从 schema 删除→未知键 rc=2
     # T5a2d：MF-12 删 auto_discover / default（死字段）→ 加回即未知键 rc=2；去掉后仍 rc=0 由基线用例覆盖

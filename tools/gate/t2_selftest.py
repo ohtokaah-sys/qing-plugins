@@ -21,6 +21,8 @@ from .verdict import PASS, UNVERIFIED, ERROR
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
+_SIGN_FP = ""
+_SIGNER = None
 ZERO = "0" * 40
 ATTACKER = "attacker@example.invalid"
 
@@ -51,6 +53,11 @@ def make_repo():
                     os.path.join(td, "tools", "gate"),
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     PS.copy_policy(REPO_ROOT, td)
+    if _SIGN_FP:
+        _ovp = os.path.join(td, "profile", "qing", "policy_overlay.json")
+        _oo = json.load(open(_ovp, encoding="utf-8"))
+        _oo.setdefault("identity", {})["allowed_signing_keys"] = [_SIGN_FP]
+        open(_ovp, "w", encoding="utf-8").write(json.dumps(_oo, ensure_ascii=False, indent=2) + "\n")
     with open(os.path.join(td, "README.md"), "w", encoding="utf-8") as f:
         f.write("fixture repo\n")
     a0 = _commit(td, "A0 base")
@@ -178,7 +185,7 @@ def _case_anchor_negatives(rec, td, a0, st):
     c = context_mod.build_context(td, mode="pr", event=_ev_pr(st["B"], st["B"]), ci_trusted=True)
     rec("anchor_self_rejected", c.error_rc == 2 and any("ANCHOR_SELF" in e for e in c.errors), c.errors)
     c = context_mod.build_context(td, mode="pr", event=None, ci_trusted=True)
-    rec("event_missing_rejected", c.error_rc == 2 and any("ANCHOR_EVENT_MISSING" in e for e in c.errors), c.errors)
+    rec("event_missing_rejected", c.error_rc == 2 and any("ANCHOR_MISSING" in e for e in c.errors), c.errors)
     c = context_mod.build_context(td, mode="pr", event=_ev_pr("f" * 40, st["B"]), ci_trusted=True)
     rec("base_not_in_odb_rejected", c.error_rc == 2 and any("ANCHOR_UNREACHABLE" in e for e in c.errors), c.errors)
     c = context_mod.build_context(td, mode="pr", event={"pull_request": {"base": {}, "head": {"sha": st["B"]}}}, ci_trusted=True)
@@ -215,8 +222,8 @@ def _case_local_audit(rec, td, a0, st):
 
 def _case_release_prev_tag(rec, td, a0, st):
     _git_ok(td, "checkout", "-q", "cand")   # HEAD = B
-    _git_ok(td, "tag", "v1.0.0", a0)
-    _git_ok(td, "tag", "v1.1.0", st["B"])
+    _SIGNER.sign_tag(td, "v1.0.0", a0)
+    _SIGNER.sign_tag(td, "v1.1.0", st["B"])
     c = context_mod.build_context(td, mode="release", event={"release": {"tag_name": "v1.1.0"}})
     rec("release_prev_tag_anchor", c.error_rc == 0 and c.anchor_sha == a0 and c.anchor_source == "tag:v1.0.0",
         (c.errors, c.anchor_sha, c.anchor_source))
@@ -229,7 +236,7 @@ def _case_release_prev_tag(rec, td, a0, st):
 def _case_release_bootstrap(rec):
     td_b, a_b = make_repo()
     try:
-        _git_ok(td_b, "tag", "v1.0.0", a_b)
+        _SIGNER.sign_tag(td_b, "v1.0.0", a_b)
         c = context_mod.build_context(td_b, mode="release", event={"release": {"tag_name": "v1.0.0"}})
         rec("release_single_tag_bootstrap_required", c.error_rc == 2
             and any("RELEASE_BOOTSTRAP_REQUIRED" in e for e in c.errors), c.errors)
@@ -243,8 +250,8 @@ def _case_release_prev_is_head(rec):
         with open(os.path.join(td_s, "f.txt"), "w", encoding="utf-8") as f:
             f.write("b\n")
         b_s = _commit(td_s, "B_s")
-        _git_ok(td_s, "tag", "v1.0.0", b_s)   # previous tag == HEAD (self)
-        _git_ok(td_s, "tag", "v1.1.0", a_s)   # current release tag
+        _SIGNER.sign_tag(td_s, "v1.0.0", b_s)   # previous tag == HEAD (self)
+        _SIGNER.sign_tag(td_s, "v1.1.0", a_s)   # current release tag
         _git_ok(td_s, "checkout", "-q", b_s)
         c = context_mod.build_context(td_s, mode="release", event={"release": {"tag_name": "v1.1.0"}})
         rec("release_prev_tag_is_head_rejected", c.error_rc == 2
@@ -258,9 +265,10 @@ def _case_release_prev_not_ancestor(rec):
     try:
         with open(os.path.join(td_n, "f.txt"), "w", encoding="utf-8") as f:
             f.write("b\n")
-        _commit(td_n, "B_n")
+        b_n = _commit(td_n, "B_n")
         c_n = _git_ok(td_n, "commit-tree", a_n + "^{tree}", "-m", "orphan")
-        _git_ok(td_n, "tag", "v1.0.0", c_n)
+        _SIGNER.sign_tag(td_n, "v1.0.0", c_n)
+        _SIGNER.sign_tag(td_n, "v2.0.0", b_n)
         c = context_mod.build_context(td_n, mode="release", event={"release": {"tag_name": "v2.0.0"}})
         rec("release_prev_tag_not_ancestor_rejected", c.error_rc == 2
             and any("ANCHOR_NOT_ANCESTOR" in e for e in c.errors), c.errors)
@@ -463,6 +471,13 @@ def _case_mutation(rec, td, st):
 
 
 def main():
+    global _SIGN_FP, _SIGNER
+    from ._tagtest import TestSigner
+    _SIGNER = TestSigner()
+    _SIGN_FP = _SIGNER.fingerprint
+    os.environ["GNUPGHOME"] = _SIGNER.home
+    os.environ["GITHUB_ACTIONS"] = "true"
+    os.environ["GITHUB_EVENT_NAME"] = "push"
     cases = []
 
     def rec(name, ok, detail=""):

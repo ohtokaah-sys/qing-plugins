@@ -173,6 +173,13 @@
        }
       }
      }
+    },
+    "allowed_signing_keys": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 1
+     }
     }
    }
   },

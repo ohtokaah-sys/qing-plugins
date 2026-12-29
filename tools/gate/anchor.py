@@ -408,8 +408,8 @@ def _tag_signed_allowed(repo, tag, policy_raw):
     r = _git(repo, ["verify-tag", tag])
     if r.returncode != 0:
         return False, "tag-unsigned-or-bad-signature"
-    out = _out(r)
-    if any(k in out for k in allowed):
+    out = ((r.stdout or "") + (r.stderr or "")).upper()
+    if any(k.upper() in out or k[-16:].upper() in out for k in allowed):
         return True, ""
     return False, "tag-key-not-allowed"
 

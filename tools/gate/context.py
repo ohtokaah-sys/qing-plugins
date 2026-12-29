@@ -333,13 +333,17 @@ def build_context(repo_root, *, mode, head=None, base=None, event=None, event_pa
         return ctx
 
     rel_policy = None
+    rel_hp = None
     if mode == "release":
-        # T4d P1-4：release 的 tag_prefix/bootstrap_tag 从**锚（上一稳定 tag 提交）的 policy**读，不用候选 target policy
-        pre = anchor_mod.resolve_anchor(ctx.repo_root, mode=mode, event=event, head=head)
+        # T4d P1-4 + T12-4c：先用 target policy 的 allowed_signing_keys 验签求锚（bootstrap），再切锚 policy 终判
+        hp = rel_hp = _peek_policy_raw(ctx.repo_root, head or "HEAD", policy_path)
+        pre = anchor_mod.resolve_anchor(ctx.repo_root, mode=mode, event=event, head=head,
+                                        ci_trusted=ci_trusted, policy_raw=hp)
         if pre.rc == 0 and pre.sha:
-            rel_policy = _peek_policy_raw(ctx.repo_root, pre.sha, policy_path)
+            apol = _peek_policy_raw(ctx.repo_root, pre.sha, policy_path)
+            rel_policy = apol if apol else hp
     d = anchor_mod.resolve_anchor(ctx.repo_root, mode=mode, event=event, base=base,
-                                  head=head, ci_trusted=ci_trusted, policy_raw=rel_policy)
+                                  head=head, ci_trusted=ci_trusted, policy_raw=rel_policy or rel_hp)
     ctx.local_only = bool(d.local_only)
     if d.rc != 0:
         ctx.errors.append("%s: %s" % (d.reason, d.detail))

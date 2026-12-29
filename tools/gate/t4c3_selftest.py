@@ -82,27 +82,34 @@ def _release_tag_cases(rec):
     td = _copy_repo()
     try:
         a0 = _init_commit(td)
+        from ._tagtest import TestSigner
+        signer = TestSigner()
+        os.environ["GNUPGHOME"] = signer.home
+        os.environ["GITHUB_ACTIONS"] = "true"
+        os.environ["GITHUB_EVENT_NAME"] = "release"
         _gok(td, "tag", "gate-bootstrap-1")
-        _gok(td, "tag", "rel-1.0.0")
+        signer.sign_tag(td, "rel-1.0.0", a0)
         open(os.path.join(td, "note.txt"), "w").write("x\n")
         _gok(td, "add", "-A")
         _gok(td, "commit", "-q", "-m", "A1")
         a1 = _gok(td, "rev-parse", "HEAD")
-        _gok(td, "tag", "rel-1.1.0")
+        signer.sign_tag(td, "rel-1.1.0", a1)
         _gok(td, "tag", "other-9.9.9")
-        pol = {"anchor": {"tag_prefix": "rel-", "bootstrap_tag": "gate-bootstrap-1"}}
+        pol = {"anchor": {"tag_prefix": "rel-", "bootstrap_tag": "gate-bootstrap-1"},
+               "identity": {"allowed_signing_keys": [signer.fingerprint]}}
         ev = {"release": {"tag_name": "rel-1.1.0"}}
-        d = anchor_mod.resolve_anchor(td, mode="release", event=ev, head=a1, policy_raw=pol)
+        d = anchor_mod.resolve_anchor(td, mode="release", event=ev, head=a1, policy_raw=pol, ci_trusted=True)
         rec("tag_prefix_filters_stable", d.rc == 0 and d.sha == a0 and d.source == "tag:rel-1.0.0",
             (d.rc, d.reason, d.source))
         d2 = anchor_mod.resolve_anchor(td, mode="release", event={"release": {"tag_name": "gate-bootstrap-1"}},
-                                       head=a0, policy_raw=pol)
+                                       head=a0, policy_raw=pol, ci_trusted=True)
         rec("bootstrap_tag_explicit_required", d2.rc == 2 and d2.reason == "RELEASE_BOOTSTRAP_REQUIRED",
             (d2.rc, d2.reason))
         d3 = anchor_mod.resolve_anchor(td, mode="release", event={"release": {"tag_name": "rel-1.1.0"}},
-                                       head=a1, policy_raw={"anchor": {"tag_prefix": "nomatch-"}})
+                                       head=a1, policy_raw={"anchor": {"tag_prefix": "nomatch-"}}, ci_trusted=True)
         rec("tag_prefix_no_match_bootstrap", d3.rc == 2 and d3.reason == "RELEASE_BOOTSTRAP_REQUIRED",
             (d3.rc, d3.reason))
+        signer.close()
     finally:
         shutil.rmtree(td, ignore_errors=True)
 
