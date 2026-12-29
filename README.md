@@ -4,6 +4,16 @@
 
 一组**网关层（hook 层）机械门禁插件**：规则不在提示词里，在 hook 里——模型读不到、改不了；每条插件对应一条已经出过事的规则，用代码而不是嘱咐来执法。
 
+## 当前发布状态（迭代11，2026-12-29）
+
+- **shadow-only**：发布门禁真实执行并产出 artifact，但**不是 required check、不阻断合并**；enforce 未启用。平台残余（同名 required check 伪造、候选可改 required contexts、solo-owner 临时窗口、首次 push 行为）单列，不宣称强制门禁。
+- 公开仓为**干净历史**（6 个 noreply 提交）；旧历史保存在 private archive，不提供公开访问；当前树/历史无真名/gmail/旧例外。
+- 保护：6 个 required contexts（`portable (3.10/3.11/3.12)`、`secrets`、`full`、`evidence`）；strict、enforce_admins、reviews=1。
+- `tools/check_name_hygiene.py` 的别名是 policy 中的 **HMAC** 条目（`hmac-sha256:<len>:<hex>`）+ canary；密钥 `GATE_NAME_ALIAS_KEY` 仅在 CI secret/本地 env，不在仓库；无 key/错 key/轮换 key fail-closed。CI 只在 `make ci`/`make evidence` step 注入；shadow 仅在 `Run shadow gate` step 注入。
+- 证据：37/37 门禁自测、GateManifest 31 项、质量 185 文件 DEBT0、TEST_BASELINE 两行一致、攻击电池 0 VULN；CI 与 shadow artifact 见 Actions。
+- 双语文章（本次方法论沉淀）：<https://github.com/ohtokaah-sys/knowledge-base/blob/master/articles/release-gate-self-evidence-zh.md> / [English](https://github.com/ohtokaah-sys/knowledge-base/blob/master/articles/release-gate-self-evidence-en.md)。
+- 文档轮：T9 独立会话先做 Hermes 内部文档台账同步；本仓文档由主控在 T9b 按最终树补齐（本文件/KNOWN_LIMITS/ADOPTION_GUIDE/policy 注释）。残留 P2 见 `KNOWN_LIMITS.md`。
+
 ## 5 分钟怎么跑
 
 ```bash

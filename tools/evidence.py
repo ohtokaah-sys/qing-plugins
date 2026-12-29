@@ -63,7 +63,7 @@ _spec.loader.exec_module(privacy_scan)
 
 # 迭代8-R2a：白名单去自授权 —— 不得再读本机 `git config user.email` / 仓 HEAD 作者
 # （被审对象可改写 = 让被判者自己写白名单）。只留静态可信集合；GitHub 合并提交的
-# committer 另列；历史那 1 笔走 ALLOWED_IDENT_HASHES。
+# committer 另列；生效的 sha 例外只读 policy.identity.allowed_sha_exceptions（当前为空；旧静态常量仅遗留 fixture）。
 # 迭代10-T4：身份白名单不再写在代码里（无 ANY-noreply 通配、无个人身份常量）；
 # 全部来自 release-gate.policy.yaml 的 identity 段（见 identity_policy / identity_allowed）。
 FIXTURE_IDENT_NAME = "GitHub"           # 仅 evidence 自身的退化对照夹具用（合成身份，不是授权名单）
@@ -286,7 +286,7 @@ def git_log(root, fmt):
     return p.returncode, p.stdout
 
 
-# 身份白名单的历史例外（迭代6-Q S5）：只有这一个 hash，且写死「为什么」。
+# 旧静态历史例外（迭代6-Q S5）仅保留为遗留夹具；生效来源是 policy.identity.allowed_sha_exceptions（当前为空）。
 # 历史里 1 笔 GitHub merge commit 的作者是个人邮箱——不重写历史（已公开的 sha 不能变），
 # 所以按 hash 精确放行；任何**新**个人邮箱提交（哪怕同一邮箱）都会被判红。
 _ID_POLICY_CACHE = {}
@@ -379,7 +379,7 @@ def _normalize_ident(ident):
 # pull/evil）一律照扫 —— 旧子串 `"/pull/" not in ref` 会把这些真实 ref 一起跳过（假绿）。
 # 迭代7-R2：输入信任边界表 + 前置条件（数据源 tools/schemas/refs_guard.json，与 pr_gate_checks 共用）。
 INPUT_BOUNDARY = {
-    "trusted": ["tools/schemas/refs_guard.json", "ALLOWED_IDENT_HASHES（静态白名单+理由）",
+    "trusted": ["tools/schemas/refs_guard.json", "policy.identity.allowed_sha_exceptions（当前为空；旧静态常量仅遗留 fixture）",
                 "tools/gen_baseline.py 输出（固定路径）"],
     "untrusted": ["env（PRIVACY_TERMS / GOLDEN_FORCE_SKIP 只影响外部清单与退化对照，不进判定式）",
                   "git 命令输出（for-each-ref/log/ls-files）", "工作树文件内容", "临时仓夹具"],
@@ -443,7 +443,7 @@ def git_identity_log(root):
     refs/pull/N/merge，作者是 PR 账号显示名，不该按代码作者判红」——但同一刀切掉的是**全部**
     merge 提交的实际作者身份：历史里 aab117d 的作者是个人邮箱，这条检查一直 PASS（假干净）。
     现在口径：看全部提交（含 merge）；邮箱只认 noreply（`*@users.noreply.github.com`
-    与 GitHub 合并 committer `noreply@github.com`）；历史那 1 笔走 ALLOWED_IDENT_HASHES。
+    与 GitHub 合并 committer `noreply@github.com`）；生效的 sha 例外只读 policy.identity.allowed_sha_exceptions（当前为空）。
     覆盖范围：真实分支 / tag / remotes 与真实 merge 提交（含历史 aab117d）。
     排除 GitHub 为 PR 测试生成的**临时** merge：CI 里是 actions/checkout 建的
     `refs/remotes/pull/N/merge`（本地可能被 fetch 成 `refs/pull/N/merge` 或

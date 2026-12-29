@@ -222,6 +222,8 @@ def check_reply(path: Path):
     return fails, 1 if fails else 0
 
 
+# DEPRECATED/P2：旧静态历史例外常量，当前无运行时消费；生效来源是 policy.identity.allowed_sha_exceptions（当前为空）。仅遗留 selftest fixture 引用。
+# DEPRECATED/P2：旧静态历史例外常量，当前无运行时消费；生效来源是 policy.identity.allowed_sha_exceptions（当前为空）。仅遗留 selftest fixture 引用。
 IDENT_ALLOW_HASHES = {
     "aab117d0fb7d95982bd08d1fb031d97f5bda4d84":
         "历史 merge commit 作者为个人邮箱（未重写历史，见 KNOWN_LIMITS「提交身份」）",

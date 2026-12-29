@@ -4,7 +4,7 @@
 
 判据：`git ls-tree -r HEAD` 列出的全部 tracked 文件（**读 HEAD blob，不读工作树**）里，不得出现
 内部别名/真实姓名。别名表来自 `<root>/release-gate.policy.yaml` 的 `scope.name_aliases`
-（policy 缺失/非法/空表 → UNVERIFIED rc=2，不回退代码常量；policy 文件里别名用 \\uXXXX 转义存，
+（policy 缺失/非法/空表 → UNVERIFIED rc=2，不回退代码常量；policy 文件里别名用 HMAC 条目存（密钥仅在 CI secret/本地 env，不在仓库），
 避免扫描器命中自己）。
 - 编码：BOM（utf-8/utf-16/utf-32）优先 → utf-8 严格 → NUL 探测 utf-32/utf-16（LE/BE，无 BOM）→ latin-1 兜底。
 - 规范化：NFKC + 去零宽（U+200B..U+200F, U+2060, U+FEFF, U+00AD）后再比对，挡全角/零宽混淆。

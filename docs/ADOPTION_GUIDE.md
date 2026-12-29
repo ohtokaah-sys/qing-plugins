@@ -27,7 +27,7 @@
 | `anchor` | `provider`（`event`/`api`/`tag`/`ledger`）、`ref`、`tag_prefix`、`ledger_path`、`bootstrap_tag` | 外锚（被判定方不可自选） |
 | `identity` | `default`（`deny`/`allow` 建议 `deny`）、`allowed_emails`、`allowed_email_domains`、`allowed_bot_idents`、`allowed_sha_exceptions[{sha,reason,expires}]`、`signed_commits`（`"off"`/`if-present`/`required`，**YAML 1.1 里 `off` 必须加引号**）、`allowed_signing_keys` | 身份谓词唯一来源 |
 | `trusted_roots` | 列表 `{id, source: passwd|policy-explicit, path, require_non_repo}` | 可信根（passwd 账号 home 锚定；显式根须绝对/realpath 干净/仓外） |
-| `scope` | `auto_discover`（true）、`include`（glob，如 `["**/*.py"]`）、`exclude[{glob,reason}]`、`name_aliases`（名称卫生别名表，用 `\uXXXX` 转义存放避免扫到自己） | 覆盖自动发现，不手选模块 |
+| `scope` | `auto_discover`（true）、`include`（glob，如 `["**/*.py"]`）、`exclude[{glob,reason}]`、`name_aliases`（名称卫生别名表：`hmac-sha256:<len>:<hex>` + canary；密钥 `GATE_NAME_ALIAS_KEY` 仅在 CI secret/本地 env，不在仓库；无/错 key fail-closed） | 覆盖自动发现，不手选模块 |
 | `ratchet` | `source`（`anchor`/`base`；迭代10 起只认 anchor） | 棘轮上限只从 anchor commit 读 |
 | `verdicts` | `unverified_exit_code`（2） | 三态出口码 |
 
@@ -58,7 +58,7 @@
 ## 4) 身份 / 可信根 / scope 都是显式配置（不是代码特判）
 
 - **身份**：`evidence.identity_allowed()` 单一谓词读 `policy.identity`；`pr_gate_checks` 同谓词（不另写表）。
-  任意 `*@users.noreply.github.com` 不再放行；历史例外走 `allowed_sha_exceptions`（带 reason + expires，过期自动失效）。
+  任意 `*@users.noreply.github.com` 不再放行；历史例外只走 policy `allowed_sha_exceptions`（带 reason + expires；当前干净新历史为空）。
 - **可信根**：`packages/destructive-gate/rules/trustroot.py` 唯一 accessor（passwd `pwd.getpwuid(getuid()).pw_dir`
   锚定）；`HERMES_HOME` 只有落在账号 `~/.hermes` 树内且非被审仓才接受为 `env-derived-validated`；AST 闸
   `tools/trustroot_gate.py` 禁止其他文件裸读 env/HOME/expanduser、getpwuid（读点须在
@@ -98,3 +98,12 @@ control；夹具用合成身份（acme/globex…）与合成路径，不含部�
 - 没有多租户/集中控制面；policy 是本仓文件，改 policy 本身应受你的代码评审/受保护分支约束。
 
 （本指南只描述已实测行为；合成仓覆盖 github/local-git 等 provider 策略与多语言编码夹具，但不代表已在外部真实仓库上线验证。）
+
+
+## 8) 迭代11（shadow-only）接入口径
+
+- 本仓门禁当前是 **shadow-only**：真实执行并产出 artifact，但不是 required check、不阻断合并；enforce 需单独平台决策（同名 required check 伪造、候选可改 required contexts、solo-owner 窗口、首次 push 行为仍是平台残余）。
+- 保护 required contexts：`portable (3.10/3.11/3.12)`、`secrets`、`full`、`evidence`；`gate-shadow` 不在其中。
+- 名称卫生密钥 `GATE_NAME_ALIAS_KEY` 由 CI secret/本地 env 注入；gate shadow 只在 `Run shadow gate` step、CI 只在 `make ci`/`make evidence` step 可见；不要放到 workflow/job 顶层给第三方 action。
+- 公开历史按最干净处理：旧历史只保留在 private archive；当前 public 历史是干净 noreply 提交；无个人 gmail/旧 sha 例外/旧码点提示。
+- 复跑见 README「当前发布状态」与 `docs/TEST_BASELINE.md`；没有 key 时 `check_name_hygiene`/部分 evidence 会 UNVERIFIED(rc2)，不当作 PASS。

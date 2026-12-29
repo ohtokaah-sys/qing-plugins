@@ -400,9 +400,7 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
 ## 2026-12-26 提交身份（迭代6-Q S5 · 如实披露，不写邮箱字面）
 - **现状**：当前及后续提交 author 与 committer 均用 noreply 身份（`*@users.noreply.github.com`；
   GitHub 网页合并产生的 committer 为 `noreply@github.com`）。
-- **历史例外**：新仓为干净的新历史（2 提交、noreply），无旧 merge/旧邮箱例外；旧历史保留在 private archive
-  （公开 sha 已冻结，重写会改 sha）。该笔在身份检查里按 hash + 理由显式 allowlist，只放行这一笔；
-  **新的个人邮箱提交（哪怕同一邮箱）一律判红**。
+- **历史例外**：新仓为干净新历史（当前 6 个 noreply 提交），**无旧 merge/旧邮箱例外**；policy `allowed_sha_exceptions=[]`。旧历史保留在 private archive（不提供公开访问）；**新的个人邮箱提交一律判红**。
 - **旧口径为什么假干净**：`tools/evidence.py` 的 `git-meta-identity` 与提交身份检查此前带 `--no-merges`
   （为排除 GitHub PR 合成 merge），把全部 merge 提交的身份一起跳过 ⇒ 历史那笔个人邮箱 merge 从未被测到，
   检查一直是 PASS。现已去掉 `--no-merges`（覆盖 merge），并加 `pr_gate_checks.py identity <root>`
@@ -433,7 +431,7 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
   四种新写法与「漏登记 → registry 差集≠∅」。
 - **名称卫生（`tools/check_name_hygiene.py`）**：tracked-but-missing / 不可读 → 列 `MISSING` 并 rc=2（不再静默 skip）；
   UTF-16 BOM / 非 UTF-8 → 按 BOM→utf-16 / utf-8(replace) 照扫（不再 `continue`）；覆盖率下限 `MIN_COVERAGE=0.95`
-  （scanned/tracked 不足 → rc=2）；别名表修 typo：第 5 条姓名别名旧码点 typo 修复（不列码点）；实测修后当前树 0 命中、
+  （scanned/tracked 不足 → rc=2）；别名表 typo 修复（历史记录，不列可逆信息）；实测修后当前树 0 命中、
   历史 commit message 命中数见本文件「别名计数」生成块（历史不改写，仅披露）。`--selftest` 6 条夹具。
 - **verdict 单出口**：`max_severity()` 空输入 → `UNVERIFIED`（原来是 PASS）；`evidence.py` 的身份/证据路径不再手写
   return 0、1、2，改为 verdict 常量（pr_gate_checks 原已用）；**适用范围仅身份/证据路径**，其它
@@ -453,10 +451,9 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
   **无 PyYAML 的结论不依赖 YAML 解析器**（旧设计：无 PyYAML 走 stdlib 子集解析各读各的 → 已删）。
   夹具：14 条输入在「有 PyYAML 进程内」与「PYTHONPATH 注入假 yaml 子进程」**两侧同结论**（基线/重复键/尾随垃圾/
   空文档/空集合/重复 id/顺序/条数/缺字段/未知结构/flow yaml/日期 yaml）。
-- **身份单谓词**：`tools/evidence.py::identity_allowed(ident, sha="")` 是唯一判定（静态 `ALLOWED_IDENTS` +
-  GitHub noreply 形状（`*@users.noreply.github.com` / `noreply@github.com`）+ `ALLOWED_IDENT_HASHES` 历史例外，
-  不读 git config）；`pr_gate_checks._is_noreply` 改为委托它；两处扫描范围/三态语义仍各自保留；selftest 加
-  `identity-predicate-single` 6 条同输入同结论夹具。
+- **身份单谓词**：`tools/evidence.py::identity_allowed(ident, sha="")` 是唯一判定（生效来源 policy `identity` + GitHub noreply 形状（`*@users.noreply.github.com` / `noreply@github.com`）；生效的 sha 例外只读 policy
+  `identity.allowed_sha_exceptions`（当前为空）；不读 git config）；`pr_gate_checks._is_noreply` 改为委托它；两处扫描范围/三态语义仍各自保留；selftest 加
+  `identity-predicate-single` 6 条同输入同结论夹具。旧 `aab117d` 常量只在遗留 fixture/死代码中出现，见文末 P2 清单，不作活跃允许。
 - 清理：`check_declaration_consistency._visible_history_caps`（R1 后无调用）已删。
 - 复跑：`python3 tools/check_patterns_mirror.py`（含双矩阵 selftest）；
   `python3 tools/check_patterns_mirror.py --generate`（改 JSON 后必须重生成 yaml）。
@@ -493,3 +490,13 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
   `git fetch --unshallow`）；`--generate` 在 shallow 亦拒绝（rc=2，不许写 0）；full clone 仍严格 `--check`（rc=0/1）。
 - `--selftest` 增加 shallow 夹具：depth-1 临时 clone → rc=2；`--generate` → rc=2；`fetch --unshallow` 后 → rc=0。
 - 注：`ci_entry` 对 rc=2 仍计 fail（26/27 rc=1）——浅克隆不装绿；README 第二条命令已改全量 clone。
+
+
+## 2026-12-29 迭代11 T8/T9b · shadow-only 收口与文档同步
+
+- **最终公开树**：public repo ohtokaah-sys/qing-plugins main `010e755` 起（T9b 文档提交后可能变更；以远端 main 为准）；历史为干净 noreply 提交；旧历史在 private archive，`allowed_sha_exceptions=[]`，公开树/历史无本人/同事真名、无个人 gmail、无旧码点提示。
+- **名称卫生**：`scope.name_aliases` 为 10 条 `hmac-sha256:<len>:<hex>`（9 个业务别名 + 1 个 canary）；`GATE_NAME_ALIAS_KEY` 只在 GitHub secret/本地 env，不在仓库；无 key/错 key/轮换 key → rc=2，不静默 0 命中。`check_name_hygiene` 的 probe 现在扫描候选 judge 树（不是 base），旧明文/无盐 sha256 别名已移除；公开 fork 无 secret 时该检查 fail-closed（UNVERIFIED）。
+- **保护与 CI**：required contexts = `portable (3.10/3.11/3.12)`、`secrets`、`full`、`evidence`（6 个）；strict/EA true/reviews1。`GATE_NAME_ALIAS_KEY` 仅在 CI 的 `make ci`/`make evidence` step 与 shadow 的 `Run shadow gate` step env；`gate.yml`/`ci.yml` 顶层 env 不含密钥。
+- **shadow 语义**：shadow workflow 成功 ≠ gate PASS；artifact 中 `rc=2` 的 UNVERIFIED（外部 CI contexts、控制面变更）如实保留。shadow 已带 name-hygiene key；崩溃/空 result/非法 JSON/rc 不匹配 → exit 1（不再静默绿）。
+- **文档轮**：T9 独立会话完成 Hermes 内部文档台账同步（报告在外部 handoff，不属于本仓）；本仓 README/KNOWN_LIMITS/ADOPTION_GUIDE/policy 注释/工具 docstring 由 **T9b（主控代做，仅文档/注释）** 同步；未改判据/阈值/测试逻辑。
+- **残留 P2（不阻断 shadow-only 收口）**：workflow 审计白名单不校验 secret 出现位置（当前布局正确，缺机械回归）；`tools/pr_gate_checks.py` 死常量 `IDENT_ALLOW_HASHES`/旧 `aab` fixture、`tools/evidence.py` 旧注释残留；`gen_declarations --check` 无 key 时归因文案（会报 git-unavailable）；旧 archive `isArchived=false`；别名 len 暴露 2/3 字长度；shadow 与 CI 并发时外部 context 可能 UNVERIFIED；公开 clone 无 key 自验会 rc2；F01/F04/F06/F10 平台残余（enforce 未启用）。

@@ -26,7 +26,7 @@ scope:
   exclude:
     - {glob: "tests/**", reason: "测试夹具不属于运行时攻击面", owner: release-team}
     - {glob: "legacy/**", reason: "历史归档代码不参与新门禁判定", owner: release-team}
-  # 名称卫生别名表（\uXXXX 转义存放，避免扫描器命中 policy 自身）
+  # 名称卫生别名表：hmac-sha256:<len>:<hex> + canary；密钥 GATE_NAME_ALIAS_KEY 仅在 CI secret/本地 env（不在仓库），无/错 key fail-closed
   name_aliases: [
                  "hmac-sha256:2:34478c8d2bb76bdfe43a68ec85bce7e2809717d389d15c721c69940bdc6684c0",
                  "hmac-sha256:2:4543933c8a6ba987d3c61795019834f5cda2d8ee98da3a39c2ec4614e9da56a8",

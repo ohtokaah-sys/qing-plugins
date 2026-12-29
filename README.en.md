@@ -4,6 +4,16 @@
 
 A set of **gateway-layer (hook layer) mechanical gate plugins**: the rules are not in the prompt, they are in the hook — the model cannot read them and cannot change them. Each plugin corresponds to one rule that has already caused an incident, and enforces it with code rather than with reminders.
 
+## Current release status (iteration 11, 2026-12-29)
+
+- **Shadow-only**: the release gate really runs and uploads an artifact, but it is **not a required check and does not block merges**; enforcement is not enabled. Platform residuals (same-name required-check spoofing, candidate-editable required contexts, solo-owner protection window, first-push behavior) are listed separately; no enforced gate is claimed.
+- The public repository has a **clean history** (6 noreply commits); legacy history is kept only in a private archive and is not publicly reachable; the current tree/history contains no real names, personal Gmail, or old exceptions.
+- Protection: six required contexts (`portable (3.10/3.11/3.12)`, `secrets`, `full`, `evidence`); strict, enforce_admins, reviews=1.
+- `tools/check_name_hygiene.py` aliases are **HMAC** entries in policy (`hmac-sha256:<len>:<hex>`) plus a canary; `GATE_NAME_ALIAS_KEY` lives only in CI secret/local env, never in the repo; missing/wrong/rotated key fail-closed (rc2). CI injects it only in the `make ci`/`make evidence` steps; shadow only in the `Run shadow gate` step.
+- Evidence: 37/37 gate self-tests, GateManifest 31 items, quality 185 files DEBT0, both TEST_BASELINE rows match, attack battery 0 VULN; CI and shadow artifact are in Actions.
+- Bilingual article: <https://github.com/ohtokaah-sys/knowledge-base/blob/master/articles/release-gate-self-evidence-en.md> / [中文](https://github.com/ohtokaah-sys/knowledge-base/blob/master/articles/release-gate-self-evidence-zh.md).
+- Docs round: independent T9 first synced the Hermes internal documentation ledger; this repository's docs were synced by the maintainer in T9b against the final tree (README/KNOWN_LIMITS/ADOPTION_GUIDE/policy comments). Residual P2s are listed in `KNOWN_LIMITS.md`.
+
 ## Run it in 5 minutes
 
 ```bash
