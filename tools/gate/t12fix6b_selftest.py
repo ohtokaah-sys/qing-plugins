@@ -108,9 +108,16 @@ def _gen_synth(tmp):
     return p, out
 
 
+def _load_rgp():
+    import importlib.util
+    sp = importlib.util.spec_from_file_location("_t126b_rgp", os.path.join(REPO, "tools", "release_gate_policy.py"))
+    mod = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(mod)
+    return mod
+
+
 def _validate_gen_policies(man):
-    sys.path.append(os.path.join(REPO, "tools"))
-    import release_gate_policy as rgp  # noqa: PLC0415
+    rgp = _load_rgp()
     sch = json.load(open(os.path.join(REPO, "tools", "gate", "schema", "policy-1.0.json"), encoding="utf-8"))
     verrs = []
     for r in man["repos"]:
