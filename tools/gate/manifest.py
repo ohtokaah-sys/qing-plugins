@@ -30,11 +30,12 @@ def load_contract(repo_root):
         policy_obj = json.loads(open(os.path.join(repo_root, "gate-policy.json"), encoding="utf-8").read())
         c = policy_obj.get("contract") if isinstance(policy_obj, dict) else {}
         c = c if isinstance(c, dict) else {}
-        out = {}
-        for k in ("required_ci_jobs", "required_make_targets", "production_assets"):
-            v = c.get(k)
-            out[k] = [str(x) for x in v] if isinstance(v, list) else []
-        return out
+        vj = c.get("required_ci_jobs")
+        vm = c.get("required_make_targets")
+        va = c.get("production_assets")
+        return {"required_ci_jobs": [str(x) for x in vj] if isinstance(vj, list) else [],
+                "required_make_targets": [str(x) for x in vm] if isinstance(vm, list) else [],
+                "production_assets": [str(x) for x in va] if isinstance(va, list) else []}
     except Exception:  # noqa: BLE001  # reason: 无 policy/坏 JSON → 空契约（schema 校验在别处报）
         return {"required_ci_jobs": [], "required_make_targets": [], "production_assets": []}
 KINDS_UNDECLARED = ("review", "s2d", "doc")
