@@ -5,7 +5,7 @@
 #   写 UNVERIFIED result 并跳过后续步骤（不 checkout 全 0、不 fetch、不跑 gate）。
 # T8-fix3 P0-01: 所有 step name 含 ": " 的一律加引号（YAML 有效；startup_failure 根因修复）。
 # T12-5 (R12-P1-04): 新增独立 `gate-keyed` job（pull_request_target 基控制面）：
-#   - checkout BASE（base.sha/event.before），永不 checkout PR head；候选 head 仅 fetch 成 git 对象，
+#   - checkout BASE（PR: base.sha；push: event.after——主分支 post-merge 自检，T12-11），永不 checkout PR head；候选 head 仅 fetch 成 git 对象，
 #     再 git archive 成只读 subject 数据目录；
 #   - 在基控制面代码里跑 keyed name-hygiene + declarations（带 GATE_NAME_ALIAS_KEY），
 #     真实违规 rc=1 直接非零退出（不套 shadow exit0）；无 key/不可验证 rc=2 同样非零（fail-closed）；
@@ -14,6 +14,8 @@
 #   - pull_request_target: the workflow definition AND the checkout are the BASE branch
 #     (github.event.pull_request.base.sha). PR head code is NEVER checked out or executed;
 #     head is passed only as a sha (data) for git object reads by the BASE control plane.
+#   - push (T12-11): post-merge self-check on the trusted main-branch commit -> checkout event.after
+#     (fallback; PR path still base.sha). Base-control guards PR candidates, not push of main itself.
 #   - Only GATE_NAME_ALIAS_KEY secret for HMAC name-hygiene; no write permissions, no required status context (shadow-only until T8).
 #   - fetch-depth: 0 keeps full history so anchor/shallow detection is not fail-closed.
 name: gate-shadow
@@ -47,7 +49,10 @@ jobs:
         if: steps.detect.outputs.before_zero != 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
-          ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.base.sha || github.event.before }}
+          # T12-11：pull_request_target 仍 checkout BASE（base.sha，防 PR 候选）；push 是主分支已信任提交的
+          # post-merge 自检，checkout event.after（本次被推 commit 自身，含新工具），避免首次 push 升级时
+          # before 为旧 commit（不含 T12-2/T12-5 新工具）导致 bootstrap 失败；base-control 针对 PR 候选，不适用于 push。
+          ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.base.sha || github.event.after }}
           fetch-depth: 0
           persist-credentials: false
       - name: Fetch candidate head objects (DATA ONLY, no checkout, no code execution)
@@ -134,7 +139,10 @@ jobs:
         if: steps.detect.outputs.before_zero != 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
-          ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.base.sha || github.event.before }}
+          # T12-11：pull_request_target 仍 checkout BASE（base.sha，防 PR 候选）；push 是主分支已信任提交的
+          # post-merge 自检，checkout event.after（本次被推 commit 自身，含新工具），避免首次 push 升级时
+          # before 为旧 commit（不含 T12-2/T12-5 新工具）导致 bootstrap 失败；base-control 针对 PR 候选，不适用于 push。
+          ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.base.sha || github.event.after }}
           fetch-depth: 0
           persist-credentials: false
       - name: Fetch candidate head objects (DATA ONLY, no checkout, no code execution)

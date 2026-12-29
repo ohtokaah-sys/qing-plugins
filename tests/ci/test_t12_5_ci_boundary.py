@@ -93,7 +93,8 @@ def audit_ci(doc):
 
 
 def audit_gate(doc, raw_text):
-    """gate.yml：checkout 只能是 base；GATE key 仅允许出现在基控制面 job；gate-keyed 不可 exit0。"""
+    """gate.yml（T12-11）：PR checkout 只能是 base.sha；push 允许且必须用 event.after（post-merge 自检）；
+    禁止 checkout PR head；GATE key 仅允许出现在基控制面 job；gate-keyed 不可 exit0。"""
     bad = _audit_common(doc, {"contents": "read", "pull-requests": "read"})
     if re.search(r"^\s+[\w-]+:\s*write\b", raw_text, re.M):
         bad.append("write permission present")
@@ -105,8 +106,13 @@ def audit_gate(doc, raw_text):
             key_jobs.add(job)
         if str(st.get("uses") or "").startswith("actions/checkout"):
             ref = str((st.get("with") or {}).get("ref") or "")
-            if "pull_request.base.sha" not in ref or "event.before" not in ref:
-                bad.append("checkout ref is not base-only: %r" % ref[:80])
+            # T12-11：PR 必须 base.sha；push 走 event.after（主分支已信任提交，bootstrap 修复）；不再接受 event.before
+            if "pull_request.base.sha" not in ref:
+                bad.append("checkout ref missing PR base.sha: %r" % ref[:80])
+            if "event.after" not in ref:
+                bad.append("push checkout ref is not event.after: %r" % ref[:80])
+            if "event.before" in ref:
+                bad.append("checkout ref still uses event.before (stale base on bootstrap push): %r" % ref[:80])
             if any(x in ref for x in ("pull_request.head", "head_ref", "refs/pull/")):
                 bad.append("checkout references PR head: %r" % ref[:80])
         if re.search(r"git\s+checkout[^\n]*(head|HEAD|PR_HEAD|PUSH_AFTER|refs/pull/)", run):
