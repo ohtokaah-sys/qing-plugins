@@ -64,6 +64,7 @@ def _rc_contract_cases(rec):
 def _evidence_cases(rec):
     import importlib.util
     spec = importlib.util.spec_from_file_location("evidence_t13", os.path.join(ROOT, "tools", "evidence.py"))
+    assert spec is not None and spec.loader is not None
     ev = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(ev)
     rec("evidence_budget_from_timeouts", ev._TO.EVIDENCE_CMD_TIMEOUT_S == 900 == TO.EVIDENCE_CMD_TIMEOUT_S, "")
@@ -102,9 +103,11 @@ def _runner_integration_cases(rec):
     rcs = [r[0] for r in runs]
     dets = []
     for _rc, res in runs:
-        it = B4._item(res, "check:policy.schema") or {}
+        rd = res if isinstance(res, dict) else {}
+        it = B4._item(rd, "check:policy.schema") or {}
+        errs = rd.get("errors")
         dets.append((it.get("status"), it.get("rc"), "timeout" in str(it.get("detail", "")),
-                     "timeout" in " ".join(str(e) for e in res.get("errors", []))))
+                     isinstance(errs, list) and "timeout" in " ".join(str(e) for e in errs)))
     rec("slow_checker_top_rc2_timeout_reason_stable_3x",
         rcs == [2, 2, 2] and all(d == ("error", 3, True, True) for d in dets), (rcs, dets))
 

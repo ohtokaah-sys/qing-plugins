@@ -18,6 +18,8 @@ UNVERIFIED = "unverified"
 ERROR = "error"
 SKIP = "skip"
 
+TOP_RC = (0, 1, 2)   # T13 B1：对外顶层 rc 唯一允许集合
+
 RC = {"pass": 0, "fail": 1, "unverified": 2, "error": 3, "skip": 0}
 
 
