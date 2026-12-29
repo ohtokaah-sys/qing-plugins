@@ -16,6 +16,7 @@ T4b4c 硬化点（delta 审计 N1–N4/N8）：
 import argparse
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile

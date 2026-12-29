@@ -82,7 +82,7 @@ def effective_timeout_s(check_id_or_mod, override=None):
     return check_budget_s(check_id_or_mod)
 
 
-def budget_errors(probe_counts=None):
+def budget_errors(probe_counts=None, outer_default_s=None):
     """元测试不变量：Σ探针预算×安全系数 ≤ 外层默认；探针数漂移必须报错。
 
     probe_counts: {check_id: actual_len}（缺省用 DATA_SUBJECT_BUDGET 声明值）。
@@ -92,7 +92,7 @@ def budget_errors(probe_counts=None):
     probe_counts = dict(probe_counts or {})
     for cid, spec in CHECK_PROBE_BUDGETS.items():
         need = _outer_for(spec["probes"], spec["probe_timeout_s"])
-        outer = default_check_timeout_s()
+        outer = default_check_timeout_s() if outer_default_s is None else outer_default_s
         if outer < need:
             errs.append("%s: outer default %ss < derived budget %ss" % (cid, outer, need))
         actual = probe_counts.get(cid)

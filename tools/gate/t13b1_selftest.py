@@ -34,11 +34,12 @@ def _budget_cases(rec):
     spec = TO.CHECK_PROBE_BUDGETS["gate.data_subject"]
     old = spec["probes"]
     try:
-        spec["probes"] = 9   # 模拟探针增长但外层未同步
-        errs = TO.budget_errors()
+        spec["probes"] = 9   # 模拟探针增长但外层仍停在旧推导值 1260
+        errs = TO.budget_errors(outer_default_s=1260)
+        grow_outer = TO.default_check_timeout_s()
     finally:
         spec["probes"] = old
-    rec("budget_growth_without_outer_sync_red", bool(errs) and any("outer default" in e for e in errs), errs[:1])
+    rec("budget_growth_without_outer_sync_red", bool(errs) and any("outer default" in e for e in errs) and grow_outer > 1260, (errs[:1], grow_outer))
     rec("budget_growth_actual_count_mismatch_red", bool(TO.budget_errors({"gate.data_subject": 8})), "")
     rec("probe_default_from_timeouts", DS._probe.__defaults__ is not None and TO.PROBE_TIMEOUT_S in DS._probe.__defaults__,
         str(DS._probe.__defaults__))
