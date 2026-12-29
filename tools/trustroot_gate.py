@@ -325,7 +325,7 @@ def main(argv=None) -> int:
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    roots = args.root or [os.path.join(repo, "packages", "destructive-gate"), os.path.join(repo, "tools")]
+    roots = args.root or default_roots(repo)
     registered, allow_dynamic, perrs, prc = load_policy(args.policy)
     recs = scan_tree(roots, skip_abs=set())
     if prc != RC_OK:
@@ -348,6 +348,11 @@ def main(argv=None) -> int:
     print(json_dumps(out) if args.json else
           ("ENV-READ-OK rc=0 detected=%d registered=%d names=%s" % (len(recs), len(registered), ",".join(names))))
     return RC_OK
+
+
+def default_roots(repo):
+    """默认扫描根（单源）：安全核 + tools。CLI 与 gate 适配器共用，避免适配器再抄部署包名。"""
+    return [os.path.join(repo, "packages", "destructive-gate"), os.path.join(repo, "tools")]
 
 
 def json_dumps(obj):

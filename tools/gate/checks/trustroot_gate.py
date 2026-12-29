@@ -12,7 +12,7 @@ import os
 
 GATE_CONTRACT = {
     "id": "gate.trustroot_gate",
-    "consumes": ["tools/trustroot_env_policy.yaml", "tools/**/*.py", "packages/destructive-gate/**/*.py"],
+    "consumes": ["tools/trustroot_env_policy.yaml", "tools/**/*.py", "tools/trustroot_gate.py"],
     "requires": [],
     "selftest": "tools.gate.t12fix8_selftest:main",
     "alive_probe": "unknown policy key -> rc2; deleted env registration / unregistered env read -> rc1",
@@ -47,7 +47,7 @@ def run(repo_root="."):
     if trg is None:
         return {"id": GATE_CONTRACT["id"], "status": "unverified", "rc": 2,
                 "detail": "ENV-POLICY-UNVERIFIED: " + load_err, "fields": []}
-    roots = [os.path.join(root, "packages", "destructive-gate"), os.path.join(root, "tools")]
+    roots = trg.default_roots(root)
     policy = os.path.join(root, "tools", "trustroot_env_policy.yaml")
     registered, allow_dynamic, perrs, prc = trg.load_policy(policy)
     if prc != trg.RC_OK:
