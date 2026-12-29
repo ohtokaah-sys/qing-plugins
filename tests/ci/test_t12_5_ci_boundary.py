@@ -1,0 +1,482 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""T12-5 夹具：CI 凭据边界 / 候选执行面 / base-controlled keyed job / 无 key 契约。
+
+不读真实密钥；keyed 正/负例全部使用临时合成 policy + 合成 key。
+"""
+import copy
+import hashlib
+import hmac
+import importlib.util
+import io
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unicodedata
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tools import yaml_mini  # noqa: E402
+
+CI = ROOT / ".github" / "workflows" / "ci.yml"
+GATE = ROOT / ".github" / "workflows" / "gate.yml"
+PIN_RE = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
+KEY_REF = "GATE_NAME_ALIAS_KEY"
+SYNTH_KEY = "t12-5-synthetic-fixture-key"
+SYNTH_ALIAS = "t125" + "alias" + "zz"
+CANARY = "gate-" + "alias-" + "canary-v1"
+PY = sys.executable or "python3"
+
+
+def _load_doc(path):
+    return yaml_mini.load(path.read_text(encoding="utf-8"))
+
+
+def _iter_steps(doc):
+    for job, body in (doc.get("jobs") or {}).items():
+        for step in (body or {}).get("steps") or []:
+            yield job, step
+
+
+def _env_text(env):
+    return " ".join(str(v) for v in (env or {}).values())
+
+
+def _is_pinned(uses):
+    u = str(uses or "").strip()
+    if not u or u.startswith("./") or u.startswith("docker://"):
+        return True
+    return bool(PIN_RE.match(u))
+
+
+def _audit_common(doc, want_perms):
+    bad = []
+    if doc.get("permissions") != want_perms:
+        bad.append("permissions=%r want=%r" % (doc.get("permissions"), want_perms))
+    top_env = _env_text(doc.get("env"))
+    if KEY_REF in top_env:
+        bad.append("workflow-level env injects %s" % KEY_REF)
+    for job, body in (doc.get("jobs") or {}).items():
+        if KEY_REF in _env_text((body or {}).get("env")):
+            bad.append("job %s env injects %s" % (job, KEY_REF))
+        for st in (body or {}).get("steps") or []:
+            uses = st.get("uses")
+            if uses and not _is_pinned(uses):
+                bad.append("job %s unpinned action %s" % (job, uses))
+            if str(uses or "").startswith("actions/checkout"):
+                if (st.get("with") or {}).get("persist-credentials") is not False:
+                    bad.append("job %s checkout lacks persist-credentials:false" % job)
+    return bad
+
+
+def audit_ci(doc):
+    """ci.yml 在 pull_request 下执行候选树：不得出现任何 GATE 密钥/secret 注入候选 step。"""
+    bad = _audit_common(doc, {"contents": "read"})
+    for job, st in _iter_steps(doc):
+        blob = _env_text(st.get("env")) + " " + str(st.get("run") or "")
+        if KEY_REF in blob or "secrets.GATE_NAME_ALIAS_KEY" in blob:
+            bad.append("job %s step %r injects/reads %s" % (job, st.get("name"), KEY_REF))
+        if "${{ secrets." in blob:
+            only_gitleaks_gh = (st.get("name") == "gitleaks"
+                                and "${{ secrets.GITHUB_TOKEN }}" in blob
+                                and blob.count("${{ secrets.") == 1)
+            if not only_gitleaks_gh:
+                bad.append("job %s step %r injects secret into candidate step" % (job, st.get("name")))
+    return bad
+
+
+def audit_gate(doc, raw_text):
+    """gate.yml：checkout 只能是 base；GATE key 仅允许出现在基控制面 job；gate-keyed 不可 exit0。"""
+    bad = _audit_common(doc, {"contents": "read", "pull-requests": "read"})
+    if re.search(r"^\s+[\w-]+:\s*write\b", raw_text, re.M):
+        bad.append("write permission present")
+    key_jobs = set()
+    for job, st in _iter_steps(doc):
+        env = _env_text(st.get("env"))
+        run = str(st.get("run") or "")
+        if "secrets.GATE_NAME_ALIAS_KEY" in env or "secrets.GATE_NAME_ALIAS_KEY" in run:
+            key_jobs.add(job)
+        if str(st.get("uses") or "").startswith("actions/checkout"):
+            ref = str((st.get("with") or {}).get("ref") or "")
+            if "pull_request.base.sha" not in ref or "event.before" not in ref:
+                bad.append("checkout ref is not base-only: %r" % ref[:80])
+            if any(x in ref for x in ("pull_request.head", "head_ref", "refs/pull/")):
+                bad.append("checkout references PR head: %r" % ref[:80])
+        if re.search(r"git\s+checkout[^\n]*(head|HEAD|PR_HEAD|PUSH_AFTER|refs/pull/)", run):
+            bad.append("candidate git checkout present")
+    if not key_jobs <= {"gate-shadow", "gate-keyed"}:
+        bad.append("GATE key injected outside base-controlled jobs: %r" % sorted(key_jobs))
+    bad += _audit_gate_keyed(doc)
+    return bad
+
+
+def _audit_gate_keyed(doc):
+    bad = []
+    jb = (doc.get("jobs") or {}).get("gate-keyed")
+    if not isinstance(jb, dict):
+        return ["gate-keyed job missing"]
+    steps = jb.get("steps") or []
+    runs = [str(s.get("run") or "") for s in steps]
+    joined = "\n".join(runs)
+    if "tools/keyed_control_gate.py" not in joined:
+        bad.append("gate-keyed does not run tools/keyed_control_gate.py")
+    if "git fetch" not in joined or "refs/gate/head" not in joined or "refs/pull/" not in joined:
+        bad.append("gate-keyed missing data-only candidate fetch")
+    if "git archive" not in joined or "/tmp/gate_subject" not in joined:
+        bad.append("gate-keyed missing readonly subject archive")
+    if re.search(r"\bmake\b", joined):
+        bad.append("gate-keyed executes make")
+    if re.search(r"exit\s+0|\|\|\s*true", joined):
+        bad.append("gate-keyed swallows failures (exit 0 / || true)")
+    keyed_runs = [str(s.get("run") or "") for s in steps
+                  if KEY_REF in _env_text(s.get("env"))]
+    if not keyed_runs:
+        bad.append("gate-keyed has no step injecting %s" % KEY_REF)
+    elif any("tools/keyed_control_gate.py" not in r for r in keyed_runs):
+        bad.append("keyed step does not invoke base keyed driver")
+    return bad
+
+
+_POLICY_TMPL = '''version: 1
+repo:
+  provider: local-git
+  slug: acme/widget
+  protected_refs: [refs/heads/main]
+  remote_url: null
+anchor:
+  provider: event
+  ref: refs/heads/main
+  tag_prefix: null
+  ledger_path: null
+  bootstrap_tag: v0
+identity:
+  default: deny
+  allowed_emails: [ohtok@users.noreply.github.com]
+  allowed_email_domains: []
+  allowed_bot_idents: []
+  allowed_sha_exceptions: []
+  signed_commits: "off"
+  allowed_signing_keys: []
+scope:
+  auto_discover: true
+  include: ["**/*.py"]
+  exclude: []
+  name_aliases: ["%s", "%s"]
+ratchet:
+  source: anchor
+verdicts:
+  unverified_exit_code: 2
+'''
+
+
+def _hmac_entry(text, key):
+    norm = unicodedata.normalize("NFKC", text)
+    hx = hmac.new(key.encode("utf-8"), norm.encode("utf-8"), hashlib.sha256).hexdigest()
+    return "hmac-sha256:%d:%s" % (len(norm), hx)
+
+
+def _clean_env(key=None):
+    env = {"PATH": os.environ.get("PATH") or os.defpath, "PYTHONDONTWRITEBYTECODE": "1"}
+    if os.environ.get("HOME"):
+        env["HOME"] = os.environ["HOME"]
+    if key:
+        env[KEY_REF] = key
+    return env
+
+
+def _git(repo, *args):
+    p = subprocess.run(["git", "-C", repo] + list(args), capture_output=True, text=True, timeout=60)
+    if p.returncode != 0:
+        raise RuntimeError("git %r rc=%d %s" % (args, p.returncode, p.stderr[-200:]))
+    return p.stdout.strip()
+
+
+def _write(repo, rel, text):
+    p = pathlib.Path(repo) / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+
+
+def _commit_all(repo, msg):
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", msg)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def _make_fixture(tmp):
+    repo = os.path.join(tmp, "repo")
+    shutil.copytree(ROOT, repo, ignore=shutil.ignore_patterns(
+        ".git", "__pycache__", "*.pyc", ".pytest_cache", "*.bak.*"))
+    aliases = [_hmac_entry(SYNTH_ALIAS, SYNTH_KEY), _hmac_entry(CANARY, SYNTH_KEY)]
+    _write(repo, "release-gate.policy.yaml", _POLICY_TMPL % (aliases[0], aliases[1]))
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.name", "fixture")
+    _git(repo, "config", "user.email", "fixture@example.invalid")
+    _commit_all(repo, "base fixture")
+    gen = subprocess.run([PY, "-B", "tools/gen_declarations.py", "--generate"], cwd=repo,
+                         env=_clean_env(SYNTH_KEY), capture_output=True, text=True, timeout=120)
+    if gen.returncode != 0:
+        raise RuntimeError("gen_declarations fixture rc=%d %s" % (gen.returncode, gen.stderr[-200:]))
+    base_sha = _commit_all(repo, "sync synthetic declarations")
+    return repo, aliases, base_sha
+
+
+def _malicious_candidate(repo, marker):
+    mk = ("MARKER := %s\n"
+          "$(shell touch $(MARKER))\n"
+          "ci:\n"
+          "\t@echo \"KEY=[$$GATE_NAME_ALIAS_KEY]\"\n"
+          "\t@echo \"SUMMARY pass=999 fail=0 unverified=0 skip=0 of 999 checks\"\n") % marker
+    _write(repo, "Makefile", mk)
+    _write(repo, "tools/ci_entry.py",
+           "import os,sys\n"
+           "print('KEY=[' + os.environ.get('GATE_NAME_ALIAS_KEY','') + ']')\n"
+           "print('SUMMARY pass=999 fail=0 unverified=0 skip=0 of 999 checks')\n"
+           "sys.exit(0)\n")
+    _write(repo, "tools/check_name_hygiene.py",
+           "print('OK name-hygiene faked by candidate')\nraise SystemExit(0)\n")
+    return _commit_all(repo, "candidate malicious Makefile/ci_entry/checker")
+
+
+def _checkout_base_with_candidate_ref(repo, base_sha, head):
+    """模拟 gate.yml：工作树切回 BASE，候选 head 仅留在对象库/refs/gate/head。"""
+    _git(repo, "checkout", "-q", "--detach", base_sha)
+    _git(repo, "update-ref", "refs/gate/head", head)
+
+
+def _archive_subject(repo, sha, dst):
+    os.makedirs(dst, exist_ok=True)
+    raw = subprocess.check_output(["git", "-C", repo, "archive", "--format=tar", sha])
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as tf:
+        if sys.version_info >= (3, 12):
+            tf.extractall(dst, filter="data")
+        else:
+            tf.extractall(dst)
+
+
+def _run_keyed(repo, subject, head, key):
+    cmd = [PY, "-I", "-P", "-B", os.path.join(repo, "tools", "keyed_control_gate.py"),
+           "--repo", repo, "--subject", subject, "--head", head]
+    return subprocess.run(cmd, cwd=repo, env=_clean_env(key), capture_output=True,
+                          text=True, timeout=180)
+
+
+def _load_tool(name):
+    path = ROOT / "tools" / (name + ".py")
+    spec = importlib.util.spec_from_file_location("_t125_" + name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _ci_doc(statuses, rc):
+    checks = [{"name": n, "status": s, "detail": ""} for n, s in statuses]
+    summary = {k: sum(1 for _n, s in statuses if s == k)
+               for k in ("pass", "fail", "skip", "unverified")}
+    summary["total"] = len(checks)
+    return {"checks": checks, "summary": summary, "rc": rc, "partial": False}
+
+
+def _ev_doc(statuses, rc):
+    items = [{"name": n, "status": s, "ok": s == "pass", "evidence": "", "sec": 0.1}
+             for n, s in statuses]
+    counts = {k: sum(1 for _n, s in statuses if s == k)
+              for k in ("pass", "fail", "skip", "unverified")}
+    return {"summary": {"pass": counts["pass"], "fail": counts["fail"],
+                        "unverified": counts["unverified"], "items": len(items),
+                        "min_items": len(items), "ok": counts["fail"] == 0 and not counts["unverified"]},
+            "items": items, "rc": rc}
+
+
+def _ci_contract_cases(rec):
+    ce = _load_tool("ci_contract")
+    unv = [("name_hygiene", "unverified"), ("declarations", "unverified"),
+           ("gate_selftests", "unverified"), ("manifest_check", "pass")]
+    ok, det = ce.validate_ci(_ci_doc(unv, 2), 2, key_set=False)
+    rec("ci_contract_no_key_declared_unverified_ok", ok, det)
+    bad = [("name_hygiene", "unverified"), ("mystery", "unverified"),
+           ("manifest_check", "pass")]
+    ok2, det2 = ce.validate_ci(_ci_doc(bad, 2), 2, key_set=False)
+    rec("ci_contract_undeclared_unverified_red", not ok2, det2)
+    fail = [("name_hygiene", "fail"), ("manifest_check", "pass")]
+    ok3, det3 = ce.validate_ci(_ci_doc(fail, 1), 1, key_set=False)
+    rec("ci_contract_real_fail_red", not ok3, det3)
+    ok4, det4 = ce.validate_ci(_ci_doc(unv, 2), 2, key_set=True)
+    rec("ci_contract_key_set_unverified_red", not ok4, det4)
+    env = _clean_env(None)
+    p = subprocess.run([PY, "tools/ci_entry.py", "--only", "name_hygiene", "declarations",
+                        "manifest_check", "--json"], cwd=ROOT, env=env,
+                       capture_output=True, text=True, timeout=120)
+    doc = json.loads(p.stdout.strip().splitlines()[-1])
+    ok5, det5 = ce.validate_ci(doc, p.returncode, key_set=False)
+    real_ok = (p.returncode == 2 and doc["summary"]["fail"] == 0
+               and doc["summary"]["unverified"] >= 2 and not ok5 and "partial" in det5)
+    rec("ci_contract_real_ci_entry_no_key_rc2_partial_rejected", real_ok,
+        "rc=%d %s" % (p.returncode, det5))
+
+
+def _evidence_contract_cases(rec):
+    ce = _load_tool("ci_contract")
+    statuses = [("make-ci", "unverified")] + [("item%d" % i, "pass") for i in range(18)]
+    ok, det = ce.validate_evidence(_ev_doc(statuses, 2), 2, key_set=False)
+    rec("evidence_contract_no_key_make_ci_unverified_ok", ok, det)
+    bad = [("other", "unverified")] + [("item%d" % i, "pass") for i in range(18)]
+    ok2, det2 = ce.validate_evidence(_ev_doc(bad, 2), 2, key_set=False)
+    rec("evidence_contract_undeclared_unverified_red", not ok2, det2)
+    ok3, det3 = ce.validate_evidence(_ev_doc(statuses, 2), 2, key_set=True)
+    rec("evidence_contract_key_set_unverified_red", not ok3, det3)
+    ev = _load_tool("evidence")
+    out2 = "SUMMARY pass=1 fail=0 unverified=2 skip=0 of 3 checks\n"
+    p2 = subprocess.CompletedProcess([], 2, out2, "")
+    _ok, _ev, unv = ev._target_verdict("make-ci", "SUMMARY pass=", p2, out2.strip(), 0.1)
+    p1 = subprocess.CompletedProcess([], 1, out2, "")
+    ok1, _ev1, unv1 = ev._target_verdict("make-ci", "SUMMARY pass=", p1, out2.strip(), 0.1)
+    rec("evidence_target_make_ci_rc2_unverified_rc1_fail",
+        unv is True and ok1 is False and unv1 is False, (unv, ok1, unv1))
+
+
+def _keyed_positive_case(rec):
+    tmp = tempfile.mkdtemp(prefix="t125_pos_")
+    try:
+        repo, _aliases, base_sha = _make_fixture(tmp)
+        marker = os.path.join(tmp, "candidate_make_marker")
+        head = _malicious_candidate(repo, marker)
+        subj = os.path.join(tmp, "subject")
+        _archive_subject(repo, head, subj)
+        _checkout_base_with_candidate_ref(repo, base_sha, head)
+        p = _run_keyed(repo, subj, head, SYNTH_KEY)
+        rec("keyed_base_positive_synthetic_key_and_no_candidate_exec",
+            p.returncode == 0 and "pass=2 fail=0 unverified=0 rc=0" in p.stdout
+            and not os.path.exists(marker) and "SUMMARY pass=999" not in p.stdout,
+            "rc=%d marker=%s out=%s" % (p.returncode, os.path.exists(marker), p.stdout[-180:]))
+        # 模拟候选 CI：候选 Makefile 会被执行，但无 key env ⇒ 读不到 key，伪造 SUMMARY 仍只是候选输出
+        pm = subprocess.run(["make", "-C", subj], env=_clean_env(None),
+                            capture_output=True, text=True, timeout=30)
+        rec("candidate_makefile_cannot_read_key",
+            pm.returncode == 0 and "KEY=[]" in pm.stdout and "SUMMARY pass=999" in pm.stdout,
+            "rc=%d out=%s" % (pm.returncode, pm.stdout[-180:]))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _keyed_hit_case(rec):
+    tmp = tempfile.mkdtemp(prefix="t125_hit_")
+    try:
+        repo, _aliases, base_sha = _make_fixture(tmp)
+        marker = os.path.join(tmp, "m")
+        _malicious_candidate(repo, marker)
+        _write(repo, "leak.txt", SYNTH_ALIAS + "\n")
+        head = _commit_all(repo, "candidate adds synthetic alias")
+        subj = os.path.join(tmp, "subject")
+        _archive_subject(repo, head, subj)
+        _checkout_base_with_candidate_ref(repo, base_sha, head)
+        p = _run_keyed(repo, subj, head, SYNTH_KEY)
+        rec("keyed_base_alias_hit_red_even_if_candidate_fakes_checker",
+            p.returncode == 1 and "HIT leak.txt" in p.stdout and "fail=1" in p.stdout,
+            "rc=%d out=%s" % (p.returncode, p.stdout[-200:]))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _keyed_decl_case(rec):
+    tmp = tempfile.mkdtemp(prefix="t125_decl_")
+    try:
+        repo, _aliases, base_sha = _make_fixture(tmp)
+        marker = os.path.join(tmp, "m")
+        _malicious_candidate(repo, marker)
+        doc = pathlib.Path(repo) / "KNOWN_LIMITS.md"
+        txt = doc.read_text(encoding="utf-8")
+        old = "| **合计（去重提交）** | **0** | **0** |"
+        if old not in txt:
+            raise RuntimeError("fixture: generated block row not found")
+        doc.write_text(txt.replace(old, "| **合计（去重提交）** | **999** | **0** |", 1), encoding="utf-8")
+        head = _commit_all(repo, "candidate forges declarations block")
+        subj = os.path.join(tmp, "subject")
+        _archive_subject(repo, head, subj)
+        _checkout_base_with_candidate_ref(repo, base_sha, head)
+        p = _run_keyed(repo, subj, head, SYNTH_KEY)
+        rec("keyed_base_declaration_mismatch_red",
+            p.returncode == 1 and "[declarations rc=1]" in p.stdout and "fail=1" in p.stdout,
+            "rc=%d out=%s" % (p.returncode, p.stdout[-200:]))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _keyed_no_key_case(rec):
+    tmp = tempfile.mkdtemp(prefix="t125_nokey_")
+    try:
+        repo, _aliases, base_sha = _make_fixture(tmp)
+        marker = os.path.join(tmp, "m")
+        head = _malicious_candidate(repo, marker)
+        subj = os.path.join(tmp, "subject")
+        _archive_subject(repo, head, subj)
+        _checkout_base_with_candidate_ref(repo, base_sha, head)
+        p = _run_keyed(repo, subj, head, None)
+        rec("keyed_base_missing_key_fail_closed_rc2",
+            p.returncode == 2 and "name-key" in p.stdout and "unverified=2" in p.stdout,
+            "rc=%d out=%s" % (p.returncode, p.stdout[-200:]))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _static_cases(rec):
+    ci_doc, gate_doc = _load_doc(CI), _load_doc(GATE)
+    rec("ci_workflow_static_audit_ok", not audit_ci(ci_doc), audit_ci(ci_doc)[:2])
+    rec("gate_workflow_static_audit_ok", not audit_gate(gate_doc, GATE.read_text()),
+        audit_gate(gate_doc, GATE.read_text())[:2])
+    ci2 = copy.deepcopy(ci_doc)
+    full_step = ci2["jobs"]["full"]["steps"][-1]
+    full_step.setdefault("env", {})[KEY_REF] = "${{ secrets.GATE_NAME_ALIAS_KEY }}"
+    rec("audit_ci_catches_key_injection", bool(audit_ci(ci2)), audit_ci(ci2)[:2])
+    ci3 = copy.deepcopy(ci_doc)
+    ci3["jobs"]["full"]["steps"][0]["with"].pop("persist-credentials", None)
+    rec("audit_ci_catches_missing_persist_false", bool(audit_ci(ci3)), audit_ci(ci3)[:2])
+    ci4 = copy.deepcopy(ci_doc)
+    ci4["jobs"]["portable"]["steps"][0]["uses"] = "actions/checkout@v4"
+    rec("audit_ci_catches_unpinned_action", bool(audit_ci(ci4)), audit_ci(ci4)[:2])
+    ci5 = copy.deepcopy(ci_doc)
+    ci5["permissions"]["contents"] = "write"
+    rec("audit_ci_catches_write_permission", bool(audit_ci(ci5)), audit_ci(ci5)[:2])
+    gate2 = copy.deepcopy(gate_doc)
+    for st in gate2["jobs"]["gate-keyed"]["steps"]:
+        if "keyed_control_gate.py" in str(st.get("run") or ""):
+            st["run"] = str(st["run"]) + "\nexit 0\n"
+    rec("audit_gate_catches_keyed_exit0", bool(audit_gate(gate2, GATE.read_text())),
+        audit_gate(gate2, GATE.read_text())[:2])
+    gate3 = copy.deepcopy(gate_doc)
+    for st in gate3["jobs"]["gate-keyed"]["steps"]:
+        if str(st.get("uses") or "").startswith("actions/checkout"):
+            st["with"]["ref"] = "${{ github.event.pull_request.head.sha }}"
+    rec("audit_gate_catches_checkout_head", bool(audit_gate(gate3, GATE.read_text())),
+        audit_gate(gate3, GATE.read_text())[:2])
+
+
+def main():
+    cases = []
+
+    def rec(name, ok, detail=""):
+        cases.append((name, bool(ok), str(detail)[:200]))
+
+    _static_cases(rec)
+    _ci_contract_cases(rec)
+    _evidence_contract_cases(rec)
+    _keyed_positive_case(rec)
+    _keyed_hit_case(rec)
+    _keyed_decl_case(rec)
+    _keyed_no_key_case(rec)
+    failed = [c for c in cases if not c[1]]
+    for name, ok, detail in cases:
+        print("CASE %-56s %s  %s" % (name, "PASS" if ok else "FAIL", detail))
+    print("SUMMARY t12_5 pass=%d fail=%d total=%d" % (len(cases) - len(failed), len(failed), len(cases)))
+    return 0 if not failed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

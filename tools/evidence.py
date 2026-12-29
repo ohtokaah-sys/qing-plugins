@@ -109,10 +109,13 @@ MAKEFILE_TARGETS = ("ci", "test", "golden", "conformance", "evidence")
 RESULTS = []
 
 
-def record(name, ok, evidence, sec=None):
-    RESULTS.append({"name": name, "ok": bool(ok), "evidence": str(evidence)[:240],
+def record(name, ok, evidence, sec=None, unverified=False):
+    status = "unverified" if unverified else ("pass" if ok else "fail")
+    RESULTS.append({"name": name, "ok": status == "pass", "status": status,
+                    "evidence": str(evidence)[:240],
                     "sec": round(sec, 2) if sec is not None else None})
-    print(f"{'PASS' if ok else 'FAIL'} {name} | {str(evidence)[:200]}")
+    tag = {"pass": "PASS", "fail": "FAIL", "unverified": "UNVERIFIED"}[status]
+    print(f"{tag} {name} | {str(evidence)[:200]}")
 
 
 def run(cmd, cwd=None, env=None, timeout=900):
@@ -159,6 +162,35 @@ def check_makefile():
            "5 个入口都在" if not missing else f"缺 target: {missing}")
 
 
+_RE_CI_SUMMARY = re.compile(r"SUMMARY pass=(\d+) fail=(\d+) unverified=(\d+) skip=(\d+) of (\d+) checks")
+
+
+def _ci_summary(out):
+    """解析 ci_entry 末行 SUMMARY；缺摘要返回 None（调用方 fail-closed）。"""
+    ms = _RE_CI_SUMMARY.findall(out or "")
+    if not ms:
+        return None
+    p, f, u, s, t = (int(x) for x in ms[-1])
+    return {"pass": p, "fail": f, "unverified": u, "skip": s, "total": t}
+
+
+def _target_verdict(name, marker, p, line, sec):
+    """→ (ok, evidence, unverified)。make-ci 无 key 的 rc=2/fail=0/unverified>0 是 T12-3 声明式 UNVERIFIED。"""
+    if p.returncode == 0 and line:
+        return True, f"rc=0 {sec:.1f}s | {line}", False
+    if name == "make-ci" and p.returncode == 2:
+        s = _ci_summary(p.stdout)
+        if s and s["fail"] == 0 and s["unverified"] > 0:
+            ev = (f"rc=2 {sec:.1f}s fail=0 unverified={s['unverified']} "
+                  f"(T12-3 no-key contract，不装绿) | {line}")
+            return False, ev, True
+    why = "rc=0" if p.returncode == 0 else f"rc={p.returncode}"
+    if not line:
+        why += f" 且输出无 `{marker}` 行（跑空/跑半/改了输出格式）"
+    tail = line or pick(p.stderr, "SUMMARY")
+    return False, f"{why} {sec:.1f}s | {tail}", False
+
+
 def check_targets():
     for name, cmd, marker in TARGETS:
         try:
@@ -167,11 +199,8 @@ def check_targets():
             record(name, False, "超时 900s")
             continue
         line = pick(p.stdout, marker)
-        ok = p.returncode == 0 and bool(line)
-        why = "rc=0" if p.returncode == 0 else f"rc={p.returncode}"
-        if not line:
-            why += f" 且输出无 `{marker}` 行（跑空/跑半/改了输出格式）"
-        record(name, ok, f"{why} {sec:.1f}s | {line or pick(p.stderr, 'SUMMARY')}", sec)
+        ok, ev, unv = _target_verdict(name, marker, p, line, sec)
+        record(name, ok, ev, sec, unverified=unv)
 
 
 # ---------------------------------------------------- ② 退化输入（临时副本）
@@ -851,14 +880,15 @@ def main():
     finally:
         cleanup()
 
-    npass = sum(1 for r in RESULTS if r["ok"])
-    nfail = len(RESULTS) - npass
+    npass = sum(1 for r in RESULTS if r.get("status") == "pass")
+    nunver = sum(1 for r in RESULTS if r.get("status") == "unverified")
+    nfail = len(RESULTS) - npass - nunver
     got = {r["name"] for r in RESULTS}
     missing = [n for n in ITEM_TABLE if n not in got]
     extra = sorted(n for n in got if n not in ITEM_TABLE)
     short = len(RESULTS) < MIN_ITEMS or bool(missing) or bool(extra)
-    print(f"SUMMARY evidence pass={npass} fail={nfail} items={len(RESULTS)}/{MIN_ITEMS} "
-          f"{time.time() - t0:.1f}s")
+    print(f"SUMMARY evidence pass={npass} fail={nfail} unverified={nunver} "
+          f"items={len(RESULTS)}/{MIN_ITEMS} {time.time() - t0:.1f}s")
     if short:
         print(f"FAIL item-count | 只跑了 {len(RESULTS)} 项 < {MIN_ITEMS} —— 按「只跑一半」判红")
     if missing:
@@ -866,11 +896,15 @@ def main():
     if extra:
         print(f"FAIL item-coverage | 跑了项表里没登记的：{extra}（新项必须同时登记进 ITEM_TABLE）")
 
+    rc = 1 if (nfail or short) else (2 if nunver else 0)
     if args.json:
-        print(json.dumps({"summary": {"pass": npass, "fail": nfail, "items": len(RESULTS),
-                                      "min_items": MIN_ITEMS, "ok": nfail == 0 and not short},
-                          "items": RESULTS, "root": str(ROOT)}, ensure_ascii=False))
-    return 0 if (nfail == 0 and not short) else (2 if short and nfail == 0 else 1)
+        unv_items = [r["name"] for r in RESULTS if r.get("status") == "unverified"]
+        print(json.dumps({"summary": {"pass": npass, "fail": nfail, "unverified": nunver,
+                                      "items": len(RESULTS), "min_items": MIN_ITEMS,
+                                      "ok": nfail == 0 and not short and nunver == 0,
+                                      "unverified_items": unv_items},
+                          "items": RESULTS, "rc": rc, "root": str(ROOT)}, ensure_ascii=False))
+    return rc
 
 
 if __name__ == "__main__":

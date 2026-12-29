@@ -4,6 +4,12 @@
 # T8-fix2b F10 / T8-fix3 F10: push 事件 before=全0（新分支）→ 在任何 checkout 之前由 detect 步骤拦下，
 #   写 UNVERIFIED result 并跳过后续步骤（不 checkout 全 0、不 fetch、不跑 gate）。
 # T8-fix3 P0-01: 所有 step name 含 ": " 的一律加引号（YAML 有效；startup_failure 根因修复）。
+# T12-5 (R12-P1-04): 新增独立 `gate-keyed` job（pull_request_target 基控制面）：
+#   - checkout BASE（base.sha/event.before），永不 checkout PR head；候选 head 仅 fetch 成 git 对象，
+#     再 git archive 成只读 subject 数据目录；
+#   - 在基控制面代码里跑 keyed name-hygiene + declarations（带 GATE_NAME_ALIAS_KEY），
+#     真实违规 rc=1 直接非零退出（不套 shadow exit0）；无 key/不可验证 rc=2 同样非零（fail-closed）；
+#   - 是否需要把该 job 加入 required contexts 由主控/分支保护决定（本文件不改保护）。
 # Security model:
 #   - pull_request_target: the workflow definition AND the checkout are the BASE branch
 #     (github.event.pull_request.base.sha). PR head code is NEVER checked out or executed;
@@ -39,7 +45,7 @@ jobs:
           echo "before_zero=$bz" >> "$GITHUB_OUTPUT"
       - name: Checkout BASE control (never PR head)
         if: steps.detect.outputs.before_zero != 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.base.sha || github.event.before }}
           fetch-depth: 0
@@ -101,8 +107,67 @@ jobs:
           exit 0
       - name: Upload shadow result (artifact only)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: gate-shadow-result
           path: /tmp/gate_result.json
           if-no-files-found: error
+
+  # T12-5：基控制面 keyed 检查（非 shadow exit0；真实 fail/无 key 均非零）。
+  # 候选树只以只读 subject 数据存在；所有可执行代码/policy/checker 都来自 BASE checkout。
+  gate-keyed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: "Detect push-new-branch (before=000...) - fail-closed guard before checkout"
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          bz=false
+          if [ "$EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE" ] && [ -z "${PUSH_BEFORE//0/}" ]; then
+            bz=true
+          fi
+          echo "before_zero=$bz" >> "$GITHUB_OUTPUT"
+      - name: Checkout BASE control (never PR head)
+        if: steps.detect.outputs.before_zero != 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.base.sha || github.event.before }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch candidate head objects (DATA ONLY, no checkout, no code execution)
+        if: steps.detect.outputs.before_zero != 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_AFTER: ${{ github.event.after }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request_target" ]; then
+            git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/gate/head"
+            test "$(git rev-parse refs/gate/head)" = "$PR_HEAD"
+          else
+            git fetch --no-tags origin "+${PUSH_AFTER}:refs/gate/head"
+            test "$(git rev-parse refs/gate/head)" = "$PUSH_AFTER"
+          fi
+      - name: "Build read-only subject from head object (DATA ONLY: git archive, no checkout, no execution)"
+        if: steps.detect.outputs.before_zero != 'true'
+        run: |
+          rm -rf /tmp/gate_subject && mkdir -p /tmp/gate_subject
+          git archive --format=tar refs/gate/head | tar -x -C /tmp/gate_subject
+      - name: "Run base-controlled keyed checks (name-hygiene + declarations; candidate is read-only data)"
+        if: steps.detect.outputs.before_zero != 'true'
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_AFTER: ${{ github.event.after }}
+          GATE_NAME_ALIAS_KEY: ${{ secrets.GATE_NAME_ALIAS_KEY }}
+        run: |
+          HEAD_SHA="${PR_HEAD:-$PUSH_AFTER}"
+          python3 -I -P -B tools/keyed_control_gate.py --repo . --subject /tmp/gate_subject --head "$HEAD_SHA"
+      - name: "Fail-closed on push-new-branch (no base commit for keyed checks)"
+        if: steps.detect.outputs.before_zero == 'true'
+        run: |
+          echo "UNVERIFIED: push before=000... (no base commit); keyed control cannot verify" >&2
+          exit 2

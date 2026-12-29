@@ -104,7 +104,8 @@ control；夹具用合成身份（acme/globex…）与合成路径，不含部�
 
 - 本仓门禁当前是 **shadow-only**：真实执行并产出 artifact，但不是 required check、不阻断合并；enforce 需单独平台决策（同名 required check 伪造、候选可改 required contexts、solo-owner 窗口、首次 push 行为仍是平台残余）。
 - 保护 required contexts：`portable (3.10/3.11/3.12)`、`secrets`、`full`、`evidence`；`gate-shadow` 不在其中。
-- 名称卫生密钥 `GATE_NAME_ALIAS_KEY` 由 CI secret/本地 env 注入；gate shadow 只在 `Run shadow gate` step、CI 只在 `make ci`/`make evidence` step 可见；不要放到 workflow/job 顶层给第三方 action。
+- 名称卫生密钥 `GATE_NAME_ALIAS_KEY` 由 CI secret/本地 env 注入；**只在基控制面** `gate.yml` 的 `gate-shadow`/`gate-keyed` 步骤可见；`ci.yml` 的候选 checkout/执行面（`pull_request`）完全不注入密钥，无 key 时按 T12-3 契约 `rc=2 / fail=0 / unverified>0` 由 `tools/ci_contract.py` 显式校验，keyed 检查由基控制面 `gate-keyed`（不执行候选代码、真实 fail 非零）承担。不要放到 workflow/job 顶层给第三方 action。
+- T12-5 新增的 `gate-keyed` job 目前**不自动加入 required contexts**（保护变更由主控决定）；它可单独通过、也可在 name-hygiene/declarations 真实违规时红。
 - 公开历史按最干净处理：旧历史只保留在 private archive；当前 public 历史是干净 noreply 提交；无个人 gmail/旧 sha 例外/旧码点提示。
 - 复跑见 README「当前发布状态」与 `docs/TEST_BASELINE.md`；没有 key 时 `check_name_hygiene`/部分 evidence 会 UNVERIFIED(rc2)，不当作 PASS。
 

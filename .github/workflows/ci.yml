@@ -5,6 +5,11 @@ on:
     branches: [main, master]
   pull_request:
 
+# T12-5（R12-P1-04）：pull_request 下 checkout 的是候选树并执行候选 Makefile/tools，
+# 因此本工作流永不引用 GATE_NAME_ALIAS_KEY；keyed 检查移到 gate.yml 的基控制面 job。
+permissions:
+  contents: read
+
 jobs:
   portable:
     runs-on: ubuntu-latest
@@ -12,10 +17,11 @@ jobs:
       matrix:
         python-version: ["3.10", "3.11", "3.12"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           fetch-depth: 0   # 迭代9-R1：声明一致性检查要读受保护 base（origin/main）的 grandfather 上限（只许下降）；浅克隆读不到 → UNVERIFIED
-      - uses: actions/setup-python@v5
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: ${{ matrix.python-version }}
       # 迭代10 T7-fix：portable 也需要 PyYAML —— policy/规则 YAML 解析是 anchor 的前提；
@@ -42,12 +48,15 @@ jobs:
     # 干净 runner 上必须绿——任何偷偷依赖作者本机 ~/.hermes 的用例都会在这里暴露（处置见
     # docs/TEST_BASELINE.md「历史差异」与 KNOWN_LIMITS KL-11）；确实本环境判不了的用例显式 SKIP
     # 并计入 SUMMARY，不折算成 PASS。为什么不再单列 baseline job：make ci 已含 gen_baseline --check。
+    # T12-5：本 job 执行候选树，绝不注入 GATE_NAME_ALIAS_KEY；无 key 时按 T12-3 三态契约
+    # （fail=0, unverified>0, rc=2）由 ci_contract 校验，未核实项由基控制面 gate-keyed 承担。
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           fetch-depth: 0   # 迭代9-R1：同 portable——声明一致性检查要读受保护 base（origin/main）的 grandfather 上限
-      - uses: actions/setup-python@v5
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.11"
       # PyYAML 是 l0-safety-guard 的规则解析依赖：缺它时 checks/gate.py 会静默回落内置
@@ -55,11 +64,10 @@ jobs:
       # PR #9 的 full job 红（legacy_nas_gate ①②③）就是这个原因，不是实现回归。
       - name: 声明 PyYAML 依赖（规则文件解析）
         run: python -m pip install --quiet pyyaml && python -c "import yaml; print('pyyaml', yaml.__version__)"
-      - name: make ci
-        run: make ci
+      - name: make ci（候选树无 key；T12-3 契约守卫）
+        run: python3 tools/ci_contract.py ci
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-          GATE_NAME_ALIAS_KEY: ${{ secrets.GATE_NAME_ALIAS_KEY }}
 
   # make evidence：把「四个目标的 RC + 退化输入三分类 + 隐私扫描 + git 元数据 + 基线一致性」
   # 变成一次可复跑的证据链。它比 make ci 重（自己会再跑一遍 make ci/test/golden），所以单列一个 job，
@@ -69,11 +77,14 @@ jobs:
   evidence:
     runs-on: ubuntu-latest
     timeout-minutes: 40   # T12-3 A：evidence 内含 make ci 全链，显式超时预算
+    # T12-5：同 full——执行候选树的步骤无 key；make-ci 的 rc=2/fail=0/unverified>0 由
+    # ci_contract 按 T12-3 契约校验，不把 UNVERIFIED 折成 FAIL 或 PASS。
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
         with:
           python-version: "3.12"
       - name: 声明 make / git / Python 版本（证据链的前置）
@@ -83,19 +94,19 @@ jobs:
           python -V
       - name: 声明 PyYAML 依赖（golden 的规则文件解析）
         run: python -m pip install --quiet pyyaml && python -c "import yaml; print('pyyaml', yaml.__version__)"
-      - name: make evidence
-        run: make evidence
+      - name: make evidence（候选树无 key；T12-3 契约守卫）
+        run: python3 tools/ci_contract.py evidence
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-          GATE_NAME_ALIAS_KEY: ${{ secrets.GATE_NAME_ALIAS_KEY }}
 
   secrets:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: gitleaks
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7  # v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
