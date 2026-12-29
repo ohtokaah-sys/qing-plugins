@@ -41,6 +41,15 @@ def _base_policy(slug="acme/widget", jobs=None, assets=None, ci_packages=""):
     return pol
 
 
+def _load_ci_checks():
+    """T12-10：按 no_third_party 规则用 spec_from_file_location 静态加载 tools/ci_checks.py。"""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ci_checks_t129", os.path.join(ROOT, "tools", "ci_checks.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def main():
     cases = []
 
@@ -70,10 +79,7 @@ def main():
     rec("kernel_root_tools_hit_fail", r2.get("rc") == 1 and any("namespace:acme-prof" in h for h in r2.get("fields", [])) or "namespace:acme-prof" in str(r2.get("detail")), r2.get("detail"))
 
     # ③ ci_checks：contract.ci_packages 未配置 → SkipCheck（不假定 qing）；配置后读表
-    import importlib.util
-    _spec = importlib.util.spec_from_file_location("ci_checks_t129", os.path.join(ROOT, "tools", "ci_checks.py"))
-    CC = importlib.util.module_from_spec(_spec)
-    _spec.loader.exec_module(CC)   # T12-10：按 no_third_party 规则用 spec_from_file_location 静态加载（替代动态 import）
+    CC = _load_ci_checks()   # T12-10：静态加载（spec_from_file_location），避免动态 import 触发 no_third_party
     rec("ci_checks_no_hardcoded_profile_literal", not hasattr(CC, "PACKAGES_PROFILE"), "")
     skip_ok = False
     try:
