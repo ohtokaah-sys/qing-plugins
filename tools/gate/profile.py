@@ -9,9 +9,7 @@
 import json
 import os
 
-PROFILE_NAME = "qing"
-OVERLAY_REL = ("profile", PROFILE_NAME, "policy_overlay.json")
-SECTIONS = ("identity", "scope")
+SECTIONS = ("identity", "scope")   # T12-6a：profile 名来自 policy.profile；不再硬编码 qing
 
 
 class ProfileError(Exception):
@@ -20,8 +18,25 @@ class ProfileError(Exception):
         self.reason = reason
 
 
-def overlay_path(repo_root, profile=PROFILE_NAME):
-    return os.path.join(repo_root, "profile", profile, "policy_overlay.json")
+def overlay_rel(profile):
+    return os.path.join("profile", str(profile), "policy_overlay.json")
+
+
+def overlay_path(repo_root, profile):
+    return os.path.join(repo_root, "profile", str(profile), "policy_overlay.json")
+
+
+def resolve_overlay_file(repo_root, profile=None, obj=None):
+    """T12-6a：--profile 可为 DIR（含 policy_overlay.json）或 profile 名；缺省取 policy.profile。无 → None（无 overlay）。"""
+    if profile:
+        if os.path.isdir(profile):
+            return os.path.join(profile, "policy_overlay.json")
+        cand = os.path.join(repo_root, str(profile))
+        if os.path.isdir(cand):
+            return os.path.join(cand, "policy_overlay.json")
+        return overlay_path(repo_root, profile)
+    name = obj.get("profile") if isinstance(obj, dict) else None
+    return overlay_path(repo_root, name) if isinstance(name, str) and name else None
 
 
 def parse_overlay_bytes(raw_bytes):
@@ -48,10 +63,10 @@ def merge_policy(obj, ov):
     return out
 
 
-def load_overlay_bytes(repo_root, profile=PROFILE_NAME):
-    """返回 (bytes|None, err|None)。文件不存在 → (None, None)（兼容旧自包含 policy）。"""
-    p = overlay_path(repo_root, profile)
-    if not os.path.isfile(p):
+def load_overlay_bytes(repo_root, profile=None, obj=None):
+    """返回 (bytes|None, err|None)。无 profile/文件不存在 → (None, None)（兼容旧自包含 policy）。"""
+    p = resolve_overlay_file(repo_root, profile, obj)
+    if not p or not os.path.isfile(p):
         return None, None
     try:
         raw = open(p, "rb").read()
@@ -64,16 +79,28 @@ def load_overlay_bytes(repo_root, profile=PROFILE_NAME):
     return raw, None
 
 
-def load_merged_policy(repo_root, policy_name="gate-policy.json", profile=PROFILE_NAME):
-    """读 gate-policy.json + overlay 合并 → dict。失败抛 ProfileError(原因码)。"""
+def _load_policy_obj(repo_root, policy_name):
     pp = os.path.join(repo_root, policy_name)
+    if not os.path.isfile(pp) and policy_name == "gate-policy.json":
+        alt = os.path.join(repo_root, "release-gate.policy.yaml")   # T12-6a C：stranger 仓只有 release-gate.policy.yaml
+        if os.path.isfile(alt):
+            from .. import yaml_mini
+            try:
+                return yaml_mini.load(open(alt, encoding="utf-8").read())
+            except Exception as e:  # noqa: BLE001  # reason: 坏 YAML → ProfileError fail-closed
+                raise ProfileError("policy-bad-json: %r" % (e,))
     try:
-        obj = json.loads(open(pp, "rb").read().decode("utf-8"))
+        return json.loads(open(pp, "rb").read().decode("utf-8"))
     except OSError as e:  # noqa: BLE001  # reason: policy 不可读 → ProfileError
         raise ProfileError("policy-unreadable: %r" % (e,))
     except ValueError as e:  # noqa: BLE001  # reason: policy 坏 JSON → ProfileError
         raise ProfileError("policy-bad-json: %r" % (e,))
-    raw, err = load_overlay_bytes(repo_root, profile)
+
+
+def load_merged_policy(repo_root, policy_name="gate-policy.json", profile=None):
+    """读 policy + overlay 合并 → dict。失败抛 ProfileError(原因码)。"""
+    obj = _load_policy_obj(repo_root, policy_name)
+    raw, err = load_overlay_bytes(repo_root, profile, obj)
     if err:
         raise ProfileError(err)
     if raw is None:

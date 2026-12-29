@@ -24,8 +24,19 @@ from . import registry as registry_mod
 MANIFEST = "gate-manifest.json"
 LOCK = "gate-manifest.lock.json"
 LEDGER = os.path.join("approvals", "ledger.jsonl")
-REQUIRED_CI_JOBS = ("portable", "full", "evidence", "secrets")
-REQUIRED_MAKE_TARGETS = ("quality", "ledger", "baseline-check", "ci", "evidence")
+def load_contract(repo_root):
+    """T12-6a A：契约必需集合来自 policy.contract（缺省空；不再硬编码本仓 CI/make 形状）。"""
+    try:
+        pol = json.loads(open(os.path.join(repo_root, "gate-policy.json"), encoding="utf-8").read())
+        c = pol.get("contract") if isinstance(pol, dict) else {}
+        c = c if isinstance(c, dict) else {}
+        out = {}
+        for k in ("required_ci_jobs", "required_make_targets", "production_assets"):
+            v = c.get(k)
+            out[k] = [str(x) for x in v] if isinstance(v, list) else []
+        return out
+    except Exception:  # noqa: BLE001  # reason: 无 policy/坏 JSON → 空契约（schema 校验在别处报）
+        return {"required_ci_jobs": [], "required_make_targets": [], "production_assets": []}
 KINDS_UNDECLARED = ("review", "s2d", "doc")
 
 def  canonical(obj):
@@ -125,19 +136,19 @@ def _ci_items(ci):
     return items
 
 
-def _ci_errors(ci):
+def _ci_errors(ci, contract):
     errs = []
     if ci["error"]:
         errs.append("ci_error: %s" % ci["error"])
-    for j in REQUIRED_CI_JOBS:
+    for j in contract["required_ci_jobs"]:
         if j not in ci["jobs"]:
             errs.append("required ci job missing: %s" % j)
     return errs
 
 
-def _make_items(mk, errs):
+def _make_items(mk, errs, contract):
     items = []
-    for t in REQUIRED_MAKE_TARGETS:
+    for t in contract["required_make_targets"]:
         if t in mk:
             items.append({"id": "make:%s" % t, "kind": "make-target", "source": "Makefile:%d" % mk[t],
                           "runner": "make %s" % t, "scope": "repo", "clean_env": True,
@@ -270,9 +281,10 @@ def build(repo_root="."):
     ci = parse_ci(os.path.join(repo_root, ".github", "workflows", "ci.yml"))
     mk = parse_makefile_targets(os.path.join(repo_root, "Makefile"))
     errs = []
+    contract = load_contract(repo_root)
     items = _ci_items(ci)
-    errs.extend(_ci_errors(ci))
-    items += _make_items(mk, errs)
+    errs.extend(_ci_errors(ci, contract))
+    items += _make_items(mk, errs, contract)
     schema_bytes = _read(repo_root, "tools/gate/schema/policy-1.0.json")
     items += _policy_items(schema_bytes, errs)
     disc = registry_mod.discover()
@@ -285,7 +297,7 @@ def build(repo_root="."):
     ids = [x["id"] for x in items]
     dups = sorted({i for i in ids if ids.count(i) > 1})
     digests = _manifest_digests(repo_root, schema_bytes, check_digests)
-    required = {"ci_jobs": list(REQUIRED_CI_JOBS), "make_targets": list(REQUIRED_MAKE_TARGETS),
+    required = {"ci_jobs": list(contract["required_ci_jobs"]), "make_targets": list(contract["required_make_targets"]),
                 "checks": sorted(blocking_ids),
                 "advisory_checks": sorted(k for k in check_digests if k not in blocking_ids)}
     manifest = {

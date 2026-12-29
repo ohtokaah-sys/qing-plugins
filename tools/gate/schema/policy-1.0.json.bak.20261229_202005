@@ -1,0 +1,399 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "urn:gate:policy-1.0",
+ "title": "gate-policy 1.0 (single source of policy truth for the release gate)",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "schema",
+  "version",
+  "repo",
+  "anchor",
+  "identity",
+  "scope",
+  "env",
+  "ratchet",
+  "verdicts"
+ ],
+ "properties": {
+  "schema": {
+   "const": "policy-1.0"
+  },
+  "version": {
+   "type": "integer",
+   "minimum": 1
+  },
+  "governance": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "owners"
+   ],
+   "properties": {
+    "owners": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "type": "string",
+      "minLength": 1
+     }
+    }
+   }
+  },
+  "repo": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "provider",
+    "slug",
+    "protected_refs",
+    "remote_url"
+   ],
+   "properties": {
+    "provider": {
+     "enum": [
+      "github",
+      "gitlab",
+      "local"
+     ]
+    },
+    "slug": {
+     "type": "string",
+     "minLength": 1
+    },
+    "protected_refs": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "type": "string",
+      "pattern": "^refs/"
+     }
+    },
+    "remote_url": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   }
+  },
+  "anchor": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "provider",
+    "ref"
+   ],
+   "properties": {
+    "provider": {
+     "enum": [
+      "api",
+      "event",
+      "tag",
+      "ledger"
+     ]
+    },
+    "ref": {
+     "type": "string",
+     "pattern": "^refs/"
+    },
+    "tag_prefix": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "ledger_path": {
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "bootstrap_tag": {
+     "type": [
+      "string",
+      "null"
+     ]
+    }
+   }
+  },
+  "identity": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "allowed_emails",
+    "allowed_email_domains",
+    "allowed_bot_idents",
+    "allowed_sha_exceptions"
+   ],
+   "properties": {
+    "allowed_emails": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "pattern": "^[^@\\s]+@[^@\\s]+$"
+     }
+    },
+    "allowed_email_domains": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 1
+     }
+    },
+    "allowed_bot_idents": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 1
+     }
+    },
+    "allowed_sha_exceptions": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "sha",
+       "reason",
+       "expires"
+      ],
+      "properties": {
+       "sha": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{40}$"
+       },
+       "reason": {
+        "type": "string",
+        "minLength": 1
+       },
+       "expires": {
+        "type": "string",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+       }
+      }
+     }
+    },
+    "allowed_signing_keys": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 1
+     }
+    }
+   }
+  },
+  "scope": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "include",
+    "exclude",
+    "name_aliases"
+   ],
+   "properties": {
+    "include": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "type": "string",
+      "minLength": 1
+     }
+    },
+    "exclude": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "glob",
+       "reason",
+       "owner"
+      ],
+      "properties": {
+       "glob": {
+        "type": "string",
+        "minLength": 1
+       },
+       "reason": {
+        "type": "string",
+        "minLength": 1
+       },
+       "owner": {
+        "type": "string",
+        "minLength": 1
+       },
+       "expiry": {
+        "type": "string",
+        "minLength": 1
+       }
+      }
+     }
+    },
+    "name_aliases": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 1
+     }
+    }
+   }
+  },
+  "env": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "allow_passwd_files",
+    "allow_dynamic",
+    "env_policy",
+    "expanduser_policy"
+   ],
+   "properties": {
+    "allow_passwd_files": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/file_reason_validation"
+     }
+    },
+    "allow_dynamic": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "reason",
+      "validation",
+      "files"
+     ],
+     "properties": {
+      "reason": {
+       "type": "string",
+       "minLength": 1
+      },
+      "validation": {
+       "type": "string",
+       "minLength": 1
+      },
+      "files": {
+       "type": "array",
+       "items": {
+        "type": "string",
+        "minLength": 1
+       }
+      }
+     }
+    },
+    "env_policy": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "name",
+       "reason",
+       "validation"
+      ],
+      "properties": {
+       "name": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9_]*$"
+       },
+       "reason": {
+        "type": "string",
+        "minLength": 1
+       },
+       "validation": {
+        "type": "string",
+        "minLength": 1
+       }
+      }
+     }
+    },
+    "expanduser_policy": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/file_reason_validation"
+     }
+    },
+    "allow_no_env_reads": {
+     "type": [
+      "object",
+      "null"
+     ],
+     "additionalProperties": false,
+     "required": [
+      "reason",
+      "owner",
+      "expiry"
+     ],
+     "properties": {
+      "reason": {
+       "type": "string",
+       "minLength": 1
+      },
+      "owner": {
+       "type": "string",
+       "minLength": 1
+      },
+      "expiry": {
+       "type": "string",
+       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+      }
+     }
+    }
+   }
+  },
+  "ratchet": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "source"
+   ],
+   "properties": {
+    "source": {
+     "enum": [
+      "anchor",
+      "local"
+     ]
+    }
+   }
+  },
+  "verdicts": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "unverified_exit_code"
+   ],
+   "properties": {
+    "unverified_exit_code": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 125
+    }
+   }
+  }
+ },
+ "$defs": {
+  "file_reason_validation": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "file",
+    "reason",
+    "validation"
+   ],
+   "properties": {
+    "file": {
+     "type": "string",
+     "minLength": 1
+    },
+    "reason": {
+     "type": "string",
+     "minLength": 1
+    },
+    "validation": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  }
+ }
+}

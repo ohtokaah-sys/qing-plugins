@@ -18,13 +18,30 @@ GATE_CONTRACT = {
     "profile_required": False,
 }
 
-PROFILE_REL = os.path.join("profile", "qing", "deployment_literals.json")
+
+
+
+def _profile_rel(root):
+    """T12-6a：deployment_literals 路径来自 policy.profile；无则扫 profile/*/ 唯一命中。"""
+    try:
+        pol = json.load(open(os.path.join(root, "gate-policy.json"), encoding="utf-8"))
+        nm = pol.get("profile") if isinstance(pol, dict) else None
+        if isinstance(nm, str) and nm:
+            return os.path.join("profile", nm, "deployment_literals.json")
+    except Exception:  # noqa: BLE001  # reason: 无/坏 policy → 退化扫目录
+        pass
+    import glob
+    cands = sorted(glob.glob(os.path.join(root, "profile", "*", "deployment_literals.json")))
+    return os.path.relpath(cands[0], root) if len(cands) == 1 else None
 
 
 def _load_profile(root):
-    p = os.path.join(root, PROFILE_REL)
+    rel = _profile_rel(root)
+    if not rel:
+        return None, "profile-missing: deployment_literals.json"
+    p = os.path.join(root, rel)
     if not os.path.isfile(p):
-        return None, "profile-missing: %s" % PROFILE_REL
+        return None, "profile-missing: %s" % rel
     try:
         doc = json.load(open(p, encoding="utf-8"))
     except (OSError, ValueError) as e:  # noqa: BLE001  # reason: 坏 profile 表 → UNVERIFIED（fail-closed）

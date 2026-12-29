@@ -436,5 +436,26 @@
  "verdicts": {
   "unverified_exit_code": 2
  },
- "version": 1
+ "version": 1,
+ "profile": "qing",
+ "contract": {
+  "required_ci_jobs": [
+   "portable",
+   "full",
+   "evidence",
+   "secrets"
+  ],
+  "required_make_targets": [
+   "quality",
+   "ledger",
+   "baseline-check",
+   "ci",
+   "evidence"
+  ],
+  "production_assets": [
+   "kaah_vault.index",
+   "state.db",
+   "metadata.db"
+  ]
+ }
 }

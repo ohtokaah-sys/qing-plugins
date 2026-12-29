@@ -100,7 +100,7 @@ def run(repo, profile=None):
         return out
     prov = ((pol.get("repo") or {}) if isinstance(pol.get("repo"), dict) else {}).get("provider")
     if prov not in ("github", "local"):
-        out["problems"].append("provider-not-implemented: repo.provider=%r" % (prov,))
+        out["problems"].append("provider-unsupported: repo.provider=%r (supported: github, local; gitlab/gitea/local-git 未实现)" % (prov,))
         out["shape"] = shape
         return out
     cov = COV.compute(root, shape["head"], pol)

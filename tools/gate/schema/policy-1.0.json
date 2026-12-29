@@ -369,6 +369,39 @@
      "maximum": 125
     }
    }
+  },
+  "contract": {
+   "type": "object",
+   "additionalProperties": false,
+   "description": "T12-6a：部署/仓契约（必需 CI job/make 目标/生产资产）；缺省空=不强制任何具体形状",
+   "properties": {
+    "required_ci_jobs": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 1
+     }
+    },
+    "required_make_targets": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 1
+     }
+    },
+    "production_assets": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "minLength": 1
+     }
+    }
+   }
+  },
+  "profile": {
+   "type": "string",
+   "minLength": 1,
+   "description": "T12-6a：profile 名（overlay 目录 profile/<name>/）"
   }
  },
  "$defs": {

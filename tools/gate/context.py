@@ -13,6 +13,7 @@ import os
 import sys
 
 from . import anchor as anchor_mod
+from . import profile as profile_mod
 from . import policy as policy_mod
 from .verdict import PASS, UNVERIFIED, ERROR
 
@@ -205,7 +206,14 @@ def _load_base_policy(ctx, policy_path):
     sentry = ctx.base_control_files.get(SCHEMA_REL)
     schema_blob = (sentry.get("data") if isinstance(sentry, dict) else sentry) or anchor_mod.blob(
         ctx.repo_root, ctx.anchor_sha, ctx.gate_dir.rstrip("/") + "/" + SCHEMA_REL)
-    _ov = anchor_mod.blob(ctx.repo_root, ctx.anchor_sha, "profile/qing/policy_overlay.json")
+    _ov = None
+    if policy_blob is not None:
+        try:
+            _nm = json.loads(policy_blob.decode("utf-8")).get("profile")
+            if isinstance(_nm, str) and _nm:
+                _ov = anchor_mod.blob(ctx.repo_root, ctx.anchor_sha, profile_mod.overlay_rel(_nm))
+        except Exception:  # noqa: BLE001  # reason: 坏 policy 由 _load_policy_from_blobs 报
+            _ov = None
     pol, rc, errs = _load_policy_from_blobs(policy_blob, schema_blob, overlay_blob=_ov)
     if rc != 0:
         ctx.errors.extend(errs)
@@ -278,7 +286,8 @@ def _peek_policy_raw(repo_root, head, policy_path):
         obj = json.loads(b.decode("utf-8"))
         if not isinstance(obj, dict):
             return None
-        ov = anchor_mod.blob(repo_root, sha, "profile/qing/policy_overlay.json")   # T12-4b：identity 在 overlay
+        nm = obj.get("profile") if isinstance(obj, dict) else None
+        ov = anchor_mod.blob(repo_root, sha, profile_mod.overlay_rel(nm)) if isinstance(nm, str) and nm else None
         return _merge_overlay(obj, ov)
     except Exception:  # noqa: BLE001  # reason: 读不到/坏 JSON → None（anchor 走默认语义）
         return None

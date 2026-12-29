@@ -71,7 +71,7 @@ def load_file(path):
     _ov_raw = None
     try:
         from . import profile as profile_mod
-        _ov_raw, _ov_err = profile_mod.load_overlay_bytes(os.path.dirname(os.path.abspath(path)))
+        _ov_raw, _ov_err = profile_mod.load_overlay_bytes(os.path.dirname(os.path.abspath(path)), obj=obj)
         if _ov_err:
             raise PolicyError(["$profile: " + _ov_err], rc=2)
         if _ov_raw is not None:
