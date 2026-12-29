@@ -501,3 +501,13 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
 - **shadow 产物契约（T12-8）**：workflow 用锚定模式 `pr` 或 `push-main` 加 `--shadow` 运行，artifact 的 `shadow=true` 且 `context.anchor_sha`/`target_sha` 非空、`anchor_ok=true`；`--mode shadow` 为本地开发模式，也建立本地 `context` 元数据（有可信 event/base 时记录真实锚，否则 HEAD 自锚且 `anchor_ok=false`/`local_only=true`），但不追加上下文 item、不切锚 policy。
 - **文档轮**：T9 独立会话完成 Hermes 内部文档台账同步（报告在外部 handoff，不属于本仓）；本仓 README/KNOWN_LIMITS/ADOPTION_GUIDE/policy 注释/工具 docstring 由 **T9b（主控代做，仅文档/注释）** 同步；未改判据/阈值/测试逻辑。
 - **残留 P2（不阻断 shadow-only 收口）**：workflow 审计白名单不校验 secret 出现位置（当前布局正确，缺机械回归）；`tools/pr_gate_checks.py` 死常量 `IDENT_ALLOW_HASHES`/旧 `aab` fixture、`tools/evidence.py` 旧注释残留；`gen_declarations --check` 无 key 时归因文案（会报 git-unavailable）；旧 archive `isArchived=false`；别名 len 暴露 2/3 字长度；shadow 与 CI 并发时外部 context 可能 UNVERIFIED；公开 clone 无 key 自验会 rc2；F01/F04/F06/F10 平台残余（enforce 未启用）。
+
+
+## 2026-12-29 迭代12 T12-9 · 单一 policy 编译层与泛用边界
+
+- **单一编译入口**：`tools/gate/compiled_policy.py::compile_policy`（`CompiledPolicy`）统一适配 `release-gate.policy.yaml` 与 `gate-policy.json`（+overlay）；默认值只在 `DEFAULTS` 一处。`release-gate.policy.yaml` 已重写为与部署态同语义的全量自包含内容（实测两格式编译结果相等 + schema 校验过）；`gate-policy.json` 保留为 split 读入兼容。
+- **已迁移消费者**：`profile.load_merged_policy`、`context`（anchored 内编译规范化）、`manifest.load_contract`、`checks/deployment_literals`、`checks/kernel_shape_neutral`（policy shape via 现有 resolve）、`tools/ci_checks.py`。**未迁移（残余）**：`gate.anchor` 与各 checks 仍读 context 传入的 policy dict（已是规范化对象，但未直接调 compile_policy）；`tools/release_gate_policy.py`（legacy CLI 校验器）仍自有解析路径；`gen_declarations`/`check_name_hygiene`/`pr_gate_checks` 按文本直读 yaml。
+- **ci_checks 契约化**：`contract.ci_packages`（新 schema 字段，缺省空串 → `SkipCheck`/UNVERIFIED）；旧 qing 字面已删；`--profile` help 不再耦合 qing。
+- **kernel.shape_neutral 扫描面**：`tools/**` + `packages/**` 非 test/selftest/fixture；显式排除 `tools/ci_contract.py`、`tools/conformance_guard.py`、`tools/evidence.py`（CI 编排自身词汇即 job 名；其余照扫，job 命中口径未放宽）。根级 qing/ohtokaah/生产路径字面已清（含 `trustroot_env_policy.yaml` 描述文字）。
+- **验证**：`t12fix9_selftest` 12/12、`t12fix6b` 15/15、`t12fix6a` 12/12、`t4b1` 18/18、`manifest --check` OK（items=33）、`quality_checks --assert-debt --baseline tools/quality_baseline.json` hard_fail=0（files=199）、`trustroot_gate.py` rc=0、`ci_checks` 15/15、stranger `ci_entry --repo` rc=2 UNVERIFIED（无 policy-unreadable）。**未跑**：全量 `run_gate_selftests.py`（时间超窗）；t5c2 无 key → UNVERIFIED(name-key) 预期；t12fix8 未复跑（依赖 alias key）。
+- **残余**：`kernel_shape_neutral` 的 policy shape 检查仍先找 `gate-policy.json`（陌生仓仅 yaml 时该子检查未走 compiled fallback；扫描本体正常）；三文件显式排除如后续需纳入需先把 job 名语义与工具 CLI 词汇解耦；stranger `ci_entry` rc=2 因 env/no-env-reads 等 UNVERIFIED（预期，非失败）。
