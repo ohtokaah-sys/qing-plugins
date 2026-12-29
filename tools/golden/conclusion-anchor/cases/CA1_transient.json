@@ -1,0 +1,7 @@
+{
+ "id": "CA1_transient",
+ "fn": "_is_transient",
+ "args": [
+  "今天天气不错"
+ ]
+}

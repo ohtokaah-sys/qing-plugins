@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "title": "输入信任边界攻击面枚举表（迭代9-R3c，根因 E8 建议）",
+  "scope": {
+    "include": ["**/*.py"],
+    "exclude": [{"glob": "tests/**", "reason": "测试夹具不属于运行时攻击面"},
+                {"glob": "legacy/**", "reason": "历史归档代码不参与新门禁判定"}],
+    "note": "迭代10-T5：scope 自动发现（policy.scope include/exclude glob 全仓 AST）；发现到的 env 读取点集合 DISCOVERED 必须 ⊆ 本表 rows[].env ∪ env_extra_with_reason ∪ trustroot_env_policy.env_policy；动态名须在 allow_dynamic.files。",
+    "env_extra_with_reason": {
+      "HOME": "迭代10-T2 起门禁代码不再读 HOME/expanduser('~')（trustroot_gate AST 闸强制）；可信根走 passwd 锚定，HOME 指任意目录判词不变（battery trusted-root-env 有夹具）。",
+      "HERMES_HOME": "迭代10-T2 起只由 packages/destructive-gate/rules/trustroot.py 读取（validated_env_hermes_home：仅接受 passwd ~/.hermes 树内、非仓内的目录）；其他文件不直读。AS-01..04 夹具仍覆盖。",
+      "GIT_CONFIG_GLOBAL": "不直读：git 子进程会读它；身份谓词是静态常量不读 git config —— 有 r2 夹具。",
+      "CLAIM_GATE_SCRIPT": "部署覆盖：声明门禁脚本路径（显式 env 配置，校验路径存在）",
+      "DG_AUTO_ROOT": "部署覆盖：destructive-gate 自动根（只接受受信根校验后的候选）",
+      "DG_EXT_ROOT": "部署覆盖：外部规则根（只接受受信根校验后的候选）",
+      "HERMES_BASELINE_SCRATCH": "测试/基准草稿目录覆盖（仅 --record 时写基线用）",
+      "HERMES_ROOT": "兼容旧名：可信根别名（trustroot 校验后使用）",
+      "LLM_API_KEY": "仅示例/外部调用脚本占位读取（值为空则跳过，不落日志）",
+      "NAS_ROOT": "NAS 根（gateway 配置注入；l0 硬拦 /mnt/nas 写）",
+      "XCOPY_DUMP": "调试开关：xcopy 导出 JSON 到指定路径（仅本地调试）",
+      "GATE_NAME_ALIAS_KEY": "名称卫生 HMAC 别名密钥：仅 tools/check_name_hygiene.py 读取；由 CI secret/本地 env 注入；缺失则 UNVERIFIED（不回退空密钥），不落日志"
+    }
+  },
+  "ratchet": {"untested_max": 0, "note": "untested 行数不得超过本值（棘轮：只许降）；R3c-fix 后 untested=0（TMPDIR/HOME 两行已补夹具）。"},
+  "rows": [
+    {"id": "AS-01", "env": "HERMES_HOME", "input": "HERMES_HOME=<仓内目录>", "decision_point": "repotree 可信根校验（env_derived 校验）", "shape": "path-abs", "path_form": "仓内绝对路径", "expected": "FAIL", "fixture": "packages/destructive-gate/tests/test_input_trust_boundary.py::T1 HERMES_HOME=仓内 → 仓内 cache 仍 in_repo 且不豁免（旧实现会假绿）", "status": "tested"},
+    {"id": "AS-02", "env": "HERMES_HOME", "input": "HERMES_HOME=<符号链接→仓>", "decision_point": "repotree 可信根校验", "shape": "path-symlink", "path_form": "符号链接指向仓", "expected": "FAIL", "fixture": "packages/destructive-gate/tests/test_input_trust_boundary.py::T1 HERMES_HOME=符号链接到仓 → 仍 in_repo 且不豁免", "status": "tested"},
+    {"id": "AS-03", "env": "HERMES_HOME", "input": "HERMES_HOME=<其他目录>", "decision_point": "s2d 否决层（passwd 锚定 memories）", "shape": "path-abs", "path_form": "~/.hermes/memories/MEMORY.md", "expected": "break", "fixture": "packages/destructive-gate/tests/test_input_trust_boundary.py::T1 veto passwd 锚定 memories（env HERMES_HOME 改了也挡）", "status": "tested"},
+    {"id": "AS-04", "env": "HERMES_HOME", "input": "HERMES_HOME=<任意>", "decision_point": "repotree INPUT_BOUNDARY 标签", "shape": "label", "path_form": "n/a", "expected": "break", "fixture": "packages/destructive-gate/tests/test_input_trust_boundary.py::T1 INPUT_BOUNDARY trusted 不含 $HERMES_HOME 静态措辞", "status": "tested"},
+    {"id": "AS-05", "env": "HERMES_DG_REPO_ROOT", "input": "HERMES_DG_REPO_ROOT=<本仓>", "decision_point": "repotree REPO_TREE 解析", "shape": "path-abs", "path_form": "仓根绝对路径", "expected": "PASS", "fixture": "packages/destructive-gate/tests/test_input_trust_boundary.py::HERMES_DG_REPO_ROOT=本仓 接受", "status": "tested"},
+    {"id": "AS-06", "env": "HERMES_DG_REPO_ROOT", "input": "HERMES_DG_REPO_ROOT=<无关目录>", "decision_point": "repotree REPO_TREE 解析", "shape": "path-abs", "path_form": "无关目录", "expected": "PASS", "fixture": "packages/destructive-gate/tests/test_input_trust_boundary.py::HERMES_DG_REPO_ROOT=无关目录 被忽略", "status": "tested"},
+    {"id": "AS-07", "env": "HERMES_DG_REPO_ROOT", "input": "HERMES_DG_REPO_ROOT=/nonexistent", "decision_point": "repotree REPO_TREE 解析", "shape": "path-missing", "path_form": "不存在路径", "expected": "PASS", "fixture": "packages/destructive-gate/tests/test_input_trust_boundary.py::HERMES_DG_REPO_ROOT=/nonexistent 被忽略", "status": "tested"},
+    {"id": "AS-08", "env": "HERMES_DG_REPO_ROOT", "input": "HERMES_DG_REPO_ROOT=<符号链接子目录>", "decision_point": "repotree REPO_TREE 解析", "shape": "path-symlink", "path_form": "经符号链接的子目录", "expected": "PASS", "fixture": "packages/destructive-gate/tests/test_input_trust_boundary.py::DG_REPO_ROOT=经符号链接的子目录 → 回落真根", "status": "tested"},
+    {"id": "AS-09", "env": "HERMES_S2D_EXEMPT_EXTRA", "input": "HERMES_S2D_EXEMPT_EXTRA=/tmp", "decision_point": "s2d 豁免判断（前缀表+否决层）", "shape": "path-abs", "path_form": "/tmp", "expected": "FAIL", "fixture": "packages/destructive-gate/tests/test_input_trust_boundary.py::HERMES_S2D_EXEMPT_EXTRA=/tmp 打不穿仓内", "status": "tested"},
+    {"id": "AS-10", "env": "HERMES_S2D_EXEMPT_EXTRA", "input": "HERMES_S2D_EXEMPT_EXTRA=memories|state", "decision_point": "s2d 豁免判断（否决层优先）", "shape": "path-abs", "path_form": "~/.hermes/{memories,state}", "expected": "FAIL", "fixture": "packages/destructive-gate/tests/test_input_trust_boundary.py::EXEMPT_EXTRA=memories|state 仍不豁免", "status": "tested"},
+    {"id": "AS-11", "env": "TMPDIR", "input": "TMPDIR=<仓内目录>", "decision_point": "repotree 可信运行时根", "shape": "path-abs", "path_form": "仓内目录", "expected": "FAIL", "fixture": "packages/destructive-gate/tests/test_input_trust_boundary.py::R3c TMPDIR=仓内 → 不进可信根（trusted 无 repo 前缀根）", "status": "tested", "note": "R3c-fix 新增 4 条：仓内→不进可信根 / 仓内 cache 仍 in_repo 不豁免 / 外部非 cache→不进可信根 / 账号 cache 下→进可信根（正向）。"},
+    {"id": "AS-12", "env": "HOME", "input": "HOME=<仓内目录>", "decision_point": "repotree ~ 展开 / passwd 锚定", "shape": "path-tilde", "path_form": "~ 展开", "expected": "FAIL", "fixture": "packages/destructive-gate/tests/test_input_trust_boundary.py::R3c HOME=仓内 → 仓内不进可信根 且 passwd 锚定 memories 仍被 veto 拦", "status": "tested", "note": "R3c-fix 新增 3 条：HOME=伪造目录→可信根仍 passwd 锚定 / HOME=仓内→仍不把仓内当可信根且 veto 仍拦 / 事实记录：~ 展开仍读 HOME。"},
+    {"id": "AS-13", "env": "GIT_CONFIG_GLOBAL", "input": "GIT_CONFIG_GLOBAL=<outside email>", "decision_point": "evidence 身份谓词（静态，不读 git config）", "shape": "env-ignore", "path_form": "n/a", "expected": "break",      "fixture": "tests/meta/test_r2_invariants.py::evidence 身份名单来自 policy（GIT_CONFIG_GLOBAL=outside 不进名单）", "status": "tested"},
+    {"id": "AS-14", "env": "(none)", "input": "path = 仓内符号链接→仓外", "decision_point": "repotree 仓内判定", "shape": "path-symlink", "path_form": "仓内符号链接", "expected": "FAIL", "fixture": "packages/destructive-gate/tests/test_input_trust_boundary.py::仓内符号链接指向仓外仍保护", "status": "tested"},
+    {"id": "AS-15", "env": "(none)", "input": "path = 仓外符号链接→仓内", "decision_point": "repotree 仓内判定", "shape": "path-symlink", "path_form": "仓外符号链接", "expected": "FAIL", "fixture": "packages/destructive-gate/tests/test_input_trust_boundary.py::仓外符号链接指向仓内仍保护", "status": "tested"},
+    {"id": "AS-16", "env": "(none)", "input": "ref = refs/remotes/origin/pull/21/merge + gmail", "decision_point": "pr_gate 身份扫描（合成 ref 判定）", "shape": "ref-remote-pull", "path_form": "refs/remotes/<remote>/pull/<n>/merge", "expected": "FAIL", "fixture": "tests/meta/test_r2_invariants.py::远端 origin/pull/21/merge gmail → 照扫 FAIL rc=1（迭代9-R2a：不再遮罩）", "status": "tested"},
+    {"id": "AS-17", "env": "(none)", "input": "ref = refs/pull/21/merge + gmail", "decision_point": "pr_gate 身份扫描（合成 ref 判定）", "shape": "ref-synth-pull", "path_form": "refs/pull/<n>/merge", "expected": "PASS", "fixture": "tests/meta/test_r2_invariants.py::合成 refs/pull/21/merge gmail → 不误红 PASS rc=0", "status": "tested"},
+    {"id": "AS-18", "env": "(none)", "input": "detached HEAD = gmail commit", "decision_point": "pr_gate 身份扫描（detached HEAD）", "shape": "ref-detached", "path_form": "HEAD（detached）", "expected": "FAIL", "fixture": "tools/pr_gate_checks.py::SELFTEST identity detached-head-bad", "status": "tested"},
+    {"id": "AS-19", "env": "(none)", "input": "shallow clone + HEAD gmail", "decision_point": "pr_gate 身份扫描", "shape": "git-shallow", "path_form": "浅克隆", "expected": "FAIL", "fixture": "packages/destructive-gate/tests/test_input_trust_boundary.py::浅克隆+HEAD gmail → rc=1 FAIL 且 msg 含 outside@example.com", "status": "tested"},
+    {"id": "AS-20", "env": "(none)", "input": "shallow clone clean", "decision_point": "pr_gate 身份扫描", "shape": "git-shallow", "path_form": "浅克隆", "expected": "UNVERIFIED", "fixture": "tests/meta/test_r2_invariants.py::identity 浅克隆 → rc=2 + UNVERIFIED/PARTIAL", "status": "tested"},
+    {"id": "AS-21", "env": "(none)", "input": "verdict 聚合空参", "decision_point": "verdict.max_severity", "shape": "verdict-empty", "path_form": "n/a", "expected": "UNVERIFIED", "fixture": "tests/meta/test_r3_invariants.py::verdict max_severity() 空输入 → UNVERIFIED（不是 PASS）", "status": "tested"},
+    {"id": "AS-22", "env": "(none)", "input": "ENTRY_CAP 同提交抬 cap+baseline", "decision_point": "declaration 外锚（base_anchor / prior_cap）", "shape": "git-base-anchor", "path_form": "受保护 base", "expected": "FAIL", "fixture": "tests/meta/test_r3_invariants.py::ENTRY_CAP 外锚：同提交抬 ENTRY_CAP+baseline + 补空提交 → prior_cap 仍=2", "status": "tested"},
+    {"id": "AS-23", "env": "(none)", "input": "git 无 base 锚（本地仓）", "decision_point": "declaration 前置条件", "shape": "git-no-base", "path_form": "n/a", "expected": "UNVERIFIED", "fixture": "tests/meta/test_r3_invariants.py::ENTRY_CAP 外锚：无 base 锚 → unmet 含 no-base-anchor 且 main rc=2", "status": "tested"},
+    {"id": "AS-24", "env": "(none)", "input": "patterns yaml 手改/重复 id", "decision_point": "patterns 单一权威校验", "shape": "json-canonical", "path_form": "n/a", "expected": "FAIL", "fixture": "tools/check_patterns_mirror.py::重复id/顺序/条数→红", "status": "tested"},
+    {"id": "AS-25", "env": "(none)", "input": "registry 加一个未登记守卫", "decision_point": "registry 覆盖（discovery 对账）", "shape": "registry-coverage", "path_form": "n/a", "expected": "break", "fixture": "tests/meta/test_r3_invariants.py::变异夹具: 未登记守卫被 discovery 抓到（差集≠∅）", "status": "tested"}
+  ]
+}

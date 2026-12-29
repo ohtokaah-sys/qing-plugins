@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""AST 禁裸 env/HOME 闸（迭代10 T2 / 不变量 I3 的机械执法者）。
+
+规则（repo-agnostic，不写死任何仓/组织/路径）：
+  · 扫描目录（默认 packages/destructive-gate + tools；排除 tests/、rules/trustroot.py、本文件）。
+  · `os.environ*` / `os.getenv` / `os.putenv` / `os.unsetenv` 读取点：环境变量名必须在
+    env policy（--policy，缺省 tools/trustroot_env_policy.yaml）的 `env_policy` 中登记
+    （name + reason + validation 全部非空）；未登记 → FAIL。
+  · 间接读取（`os.environ.get(name_var)` / `setdefault` / 非常量下标）记作 `<dynamic>`：
+    未在 policy 明确 allow_dynamic=true 时 → FAIL。
+  · 禁区名 HOME / HERMES_HOME / USER / LOGNAME：只允许出现在 rules/trustroot.py，
+    在别处出现一律 FAIL（不进 env_policy 豁免通道）。
+  · `os.path.expanduser("~...")` 与 `pwd.getpwuid(...)` 只允许出现在 trustroot.py；别处 → FAIL。
+  · policy 缺失 / 空 / 非法 / reason 含「临时/例外」等敷衍词 → rc=2 UNVERIFIED（fail-closed）。
+  · 只有「已登记且不在禁区」才放行；rc: 0 通过 / 1 违规 / 2 UNVERIFIED。
+"""
+from __future__ import annotations
+
+import argparse
+import ast
+import os
+import sys
+
+RC_OK = 0
+RC_FAIL = 1
+RC_UNVERIFIED = 2
+
+FORBIDDEN_NAMES = {"HOME", "HERMES_HOME", "USER", "LOGNAME"}
+LAZY_WORDS = ("临时", "例外", "暂时", "temporarily", "users.noreply.github.com", "noreply@")
+DEFAULT_POLICY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trustroot_env_policy.yaml")
+TRUSTROOT_REL = os.path.join("rules", "trustroot.py")
+_ALLOWED_DYNAMIC_FILES = set()
+_ALLOWED_PASSWD_FILES = set()
+
+
+
+def _ym_load(text):
+    """T5a2b：stdlib mini-YAML（tools/yaml_mini.py）替代 PyYAML safe_load（按 __file__ 定位 tools/，子进程 cwd 无关）。"""
+    import importlib
+    import os
+    import sys
+    here = os.path.dirname(os.path.abspath(__file__))
+    root = os.path.dirname(here)
+    for _p in (root, here):
+        if _p not in sys.path:
+            sys.path.append(_p)
+    try:
+        mod = importlib.import_module("tools.yaml_mini")
+    except Exception:  # noqa: BLE001  # reason: 顶层包不可见时按 tools 目录直载
+        mod = importlib.import_module("yaml_mini")
+    return mod.load(text)
+
+def _file_allowed(relpath: str, allowed: set) -> bool:
+    f_norm = relpath.replace("\\", "/").lstrip("./")
+    for a in allowed:
+        a_norm = a.replace("\\", "/").lstrip("./")
+        if f_norm == a_norm or f_norm.endswith("/" + a_norm):
+            return True
+    return False
+
+
+def _const_str(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return None
+
+
+def _is_lazy(val: str) -> bool:
+    """敷衍/危险判定：过短、以占位词开头、含 noreply 通配。不禁止正文里出现「临时」等词。"""
+    s = (val or "").strip().lower()
+    if len(s) < 6:
+        return True
+    if "users.noreply.github.com" in s or "noreply@" in s:
+        return True
+    for w in ("临时", "例外", "暂时", "temporarily"):
+        if s.startswith(w):
+            return True
+    return False
+
+
+def _has_environ(node) -> bool:
+    try:
+        return "environ" in ast.unparse(node)
+    except Exception as e:  # reason: ast.unparse 失败的节点按非 environ 处理（保守：不误报）
+        return False
+
+
+def scan_files(roots):
+    out = []
+    for root in roots:
+        if not os.path.exists(root):
+            continue
+        if os.path.isfile(root):
+            out.append(root)
+            continue
+        for dp, dn, fn in os.walk(root):
+            dn[:] = [d for d in dn if d not in (".git", "__pycache__", "tests", "node_modules")]
+            for f in fn:
+                if f.endswith(".py"):
+                    out.append(os.path.join(dp, f))
+    return sorted(set(out))
+
+
+def scan_tree(roots, skip_abs):
+    recs = []
+    for p in scan_files(roots):
+        ap = os.path.relpath(p) if not os.path.isabs(p) else p
+        if os.path.basename(p) == "trustroot_gate.py":
+            continue
+        if p.endswith(TRUSTROOT_REL) or p.endswith(os.sep + "trustroot.py"):
+            continue
+        if any(p == s or p.endswith(os.sep + "rules" + os.sep + "trustroot.py") for s in skip_abs):
+            continue
+        try:
+            src = open(p, "r", encoding="utf-8").read()
+        except OSError:
+            continue
+        try:
+            tree = ast.parse(src, filename=p)
+        except SyntaxError as e:
+            recs.append({"file": ap, "line": getattr(e, "lineno", 0), "name": "<syntax-error>",
+                         "kind": "syntax", "detail": str(e)})
+            continue
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Call):
+                fn = n.func
+                attr = fn.attr if isinstance(fn, ast.Attribute) else (fn.id if isinstance(fn, ast.Name) else "")
+                if attr == "getpwuid":
+                    recs.append({"file": ap, "line": n.lineno, "name": "getpwuid", "kind": "getpwuid"})
+                if attr == "expanduser":
+                    arg0 = _const_str(n.args[0]) if n.args else None
+                    if arg0 is not None and arg0.startswith("~"):
+                        recs.append({"file": ap, "line": n.lineno, "name": "expanduser:~", "kind": "expanduser"})
+                if attr == "getenv" or (attr in ("get", "setdefault", "pop") and isinstance(fn, ast.Attribute)
+                                        and _has_environ(fn.value)):
+                    nm = _const_str(n.args[0]) if n.args else None
+                    recs.append({"file": ap, "line": n.lineno, "name": nm or "<dynamic>",
+                                 "kind": "env"})
+                elif attr in ("putenv", "unsetenv"):
+                    nm = _const_str(n.args[0]) if n.args else None
+                    recs.append({"file": ap, "line": n.lineno, "name": nm or "<dynamic>",
+                                 "kind": "env-write"})
+            elif isinstance(n, ast.Subscript) and _has_environ(n.value):
+                nm = _const_str(n.slice)
+                recs.append({"file": ap, "line": n.lineno, "name": nm or "<dynamic>", "kind": "env"})
+    return recs
+
+
+def load_policy(path):
+    """→ (registered: dict name→entry, allow_dynamic: bool, errors: list, rc)"""
+    if not path or not os.path.isfile(path):
+        return {}, False, ["env policy 不存在: %s" % path], RC_UNVERIFIED
+    text = ""
+    read_err = ""
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError as e:
+        read_err = str(e)
+    if read_err:
+        return {}, False, ["env policy 读不了: %s" % read_err], RC_UNVERIFIED
+    if not text.strip():
+        return {}, False, ["env policy 为空文档"], RC_UNVERIFIED
+    data = None
+    yerr = ""
+    try:
+        data = _ym_load(text)   # T5a2b：stdlib mini-YAML（不再依赖 PyYAML；解析失败同走 UNVERIFIED）
+    except Exception as e:  # reason: YAML 解析异常一律落成 yerr → rc=2
+        yerr = str(e)
+    if yerr:
+        return {}, False, ["env policy YAML 解析失败: %s" % yerr], RC_UNVERIFIED
+    errs = []
+    if not isinstance(data, dict):
+        return {}, False, ["env policy 顶层必须是映射"], RC_UNVERIFIED
+    allowed = {"version", "allow_dynamic", "env_policy", "allow_passwd_files"}
+    extra = sorted(set(data.keys()) - allowed)
+    if extra:
+        errs.append("env policy 未知键: %s" % ", ".join(map(str, extra)))
+    if data.get("version") != 1 or isinstance(data.get("version"), bool):
+        errs.append("env policy version 必须为 1")
+    allow_dynamic = False
+    ad = data.get("allow_dynamic", False)
+    if ad is True:
+        errs.append("allow_dynamic=true 必须写成 {reason, validation, files} 映射（不允许裸布尔放行）")
+    elif isinstance(ad, dict):
+        ad_extra = sorted(set(ad.keys()) - {"reason", "validation", "files"})
+        if ad_extra:
+            errs.append("allow_dynamic 未知键: " + ", ".join(map(str, ad_extra)))
+        for fld in ("reason", "validation"):
+            v = ad.get(fld)
+            if not isinstance(v, str) or not v.strip():
+                errs.append("allow_dynamic.%s: 必填非空" % fld)
+            elif _is_lazy(v):
+                errs.append("allow_dynamic.%s: 敷衍词/危险词不允许" % fld)
+        fl = ad.get("files")
+        if not isinstance(fl, list) or len(fl) == 0:
+            errs.append("allow_dynamic.files: 必须是非空文件清单")
+            fl = []
+        allow_dynamic = True
+        _ALLOWED_DYNAMIC_FILES.clear()
+        _ALLOWED_DYNAMIC_FILES.update(str(x) for x in fl)
+    elif ad is not False:
+        errs.append("allow_dynamic 必须是 false 或 {reason, validation, files}")
+    items = data.get("env_policy")
+    registered = {}
+    if not isinstance(items, list) or len(items) == 0:
+        errs.append("env_policy 必须是非空列表")
+    else:
+        for i, it in enumerate(items):
+            where = "env_policy[%d]" % i
+            if not isinstance(it, dict):
+                errs.append(where + ": 必须是映射")
+                continue
+            k_extra = sorted(set(it.keys()) - {"name", "reason", "validation"})
+            if k_extra:
+                errs.append(where + ": 未知键 " + ", ".join(map(str, k_extra)))
+            nm, rs, va = it.get("name"), it.get("reason"), it.get("validation")
+            if not isinstance(nm, str) or not nm.strip() or nm in ("<dynamic>",):
+                errs.append(where + ".name: 必须是非空变量名")
+                continue
+            if nm in FORBIDDEN_NAMES:
+                errs.append(where + ".name: 禁区名 %s 不允许登记豁免（只能在 trustroot.py 里读）" % nm)
+            for fld, val in (("reason", rs), ("validation", va)):
+                if not isinstance(val, str) or not val.strip():
+                    errs.append("%s.%s: 必填非空" % (where, fld))
+                elif _is_lazy(val):
+                    errs.append("%s.%s: 敷衍词/危险词不允许（%r）" % (where, fld, val))
+            if nm in registered:
+                errs.append(where + ": 重复登记 %s" % nm)
+            elif isinstance(nm, str) and nm.strip():
+                registered[nm] = it
+    if errs:
+        return {}, allow_dynamic, errs, RC_UNVERIFIED
+    # allow_passwd_files：仅允许 import-free 的降级留痕文件走与 trustroot 相同的 passwd 规则
+    apf = data.get("allow_passwd_files", [])
+    _ALLOWED_PASSWD_FILES.clear()
+    if isinstance(apf, list):
+        for it in apf:
+            if isinstance(it, dict) and isinstance(it.get("file"), str) and it.get("file").strip():
+                _ALLOWED_PASSWD_FILES.add(it["file"].replace("\\", "/").lstrip("./"))
+    return registered, allow_dynamic, [], RC_OK
+
+
+def evaluate(recs, registered, allow_dynamic):
+    violations = []
+    for r in recs:
+        nm = r["name"]
+        if nm == "<syntax-error>":
+            violations.append((r, "源文件语法解析失败"))
+            continue
+        if r["kind"] == "getpwuid":
+            if not _file_allowed(r["file"], _ALLOWED_PASSWD_FILES):
+                violations.append((r, "getpwuid 只允许出现在 rules/trustroot.py（或 policy allow_passwd_files 登记的 import-free 降级文件）"))
+            continue
+        if r["kind"] == "expanduser":
+            violations.append((r, "expanduser('~...') 只允许出现在 rules/trustroot.py"))
+            continue
+        if nm in FORBIDDEN_NAMES:
+            violations.append((r, "禁区名 %s 只允许出现在 rules/trustroot.py" % nm))
+            continue
+        if nm == "<dynamic>":
+            if not allow_dynamic:
+                violations.append((r, "间接/动态 env 读取未允许（policy allow_dynamic=false）"))
+            else:
+                hit = False
+                for a in _ALLOWED_DYNAMIC_FILES:
+                    a_norm = a.replace("\\", "/").lstrip("./")
+                    f_norm = r["file"].replace("\\", "/")
+                    if f_norm == a_norm or f_norm.endswith("/" + a_norm):
+                        hit = True
+                        break
+                if not hit:
+                    violations.append((r, "动态 env 读取文件未在 policy allow_dynamic.files 登记: %s" % r["file"]))
+            continue
+        if nm not in registered:
+            violations.append((r, "env %s 未在 env_policy 登记" % nm))
+    return violations
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="AST gate: no bare env/HOME reads outside trustroot")
+    ap.add_argument("--root", action="append", default=None,
+                    help="扫描根（可多次；默认仓库 packages/destructive-gate 与 tools）")
+    ap.add_argument("--policy", default=DEFAULT_POLICY)
+    ap.add_argument("--json", action="store_true")
+    args = ap.parse_args(argv)
+    repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    roots = args.root or [os.path.join(repo, "packages", "destructive-gate"), os.path.join(repo, "tools")]
+    registered, allow_dynamic, perrs, prc = load_policy(args.policy)
+    recs = scan_tree(roots, skip_abs=set())
+    if prc != RC_OK:
+        out = {"rc": RC_UNVERIFIED, "code": "ENV-POLICY-UNVERIFIED", "errors": perrs,
+               "detected": len(recs)}
+        print(json_dumps(out) if args.json else
+              ("ENV-POLICY-UNVERIFIED rc=2\n" + "\n".join("  - " + e for e in perrs)))
+        return RC_UNVERIFIED
+    violations = evaluate(recs, registered, allow_dynamic)
+    names = sorted({r["name"] for r in recs})
+    if violations:
+        lines = ["%s:%d: %s [%s]" % (v[0]["file"], v[0]["line"], v[1], v[0]["name"]) for v in violations]
+        out = {"rc": RC_FAIL, "code": "ENV-READ-UNREGISTERED", "violations": len(violations),
+               "detected": len(recs), "lines": lines[:200]}
+        print(json_dumps(out) if args.json else
+              ("ENV-READ-UNREGISTERED rc=1 violations=%d\n" % len(violations) + "\n".join(lines[:120])))
+        return RC_FAIL
+    out = {"rc": RC_OK, "code": "ENV-READ-OK", "detected": len(recs), "registered": len(registered),
+           "names": names}
+    print(json_dumps(out) if args.json else
+          ("ENV-READ-OK rc=0 detected=%d registered=%d names=%s" % (len(recs), len(registered), ",".join(names))))
+    return RC_OK
+
+
+def json_dumps(obj):
+    import json
+    return json.dumps(obj, ensure_ascii=False)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

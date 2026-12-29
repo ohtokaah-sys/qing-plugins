@@ -1,0 +1,7 @@
+{
+ "args": [
+  "MEDIA:/etc/passwd"
+ ],
+ "fn": "_media_gate",
+ "id": "L13_media_bad"
+}

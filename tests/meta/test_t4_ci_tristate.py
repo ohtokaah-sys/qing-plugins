@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""迭代10-T4：ci_entry 三态贯穿（UNVERIFIED 不折 fail/skip）。
+
+用 module 级 ALL_STEPS 替换成假步骤验证出口规则：
+  unverified step → rc=2 且 summary.unverified>0（不记 fail）
+  fail + unverified → rc=1（fail 优先）
+  全 pass → 0
+"""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+
+
+def _load_ci():
+    sp = importlib.util.spec_from_file_location("ci_t4_self", os.path.join(REPO, "tools", "ci_entry.py"))
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    return m
+
+
+def _run_steps(steps, extra=None):
+    m = _load_ci()
+    m.STEPS = tuple(steps)
+    m.EXTRA_STEPS = ()
+    m.ALL_STEPS = tuple(steps)
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = m.main((extra or []) + ["--json"])
+    out = buf.getvalue()
+    data = json.loads(out.strip().splitlines()[-1])
+    return rc, data
+
+
+def main():
+    ok = True
+
+    def chk(name, cond, detail):
+        nonlocal ok
+        print(("PASS " if cond else "FAIL ") + name + " " + str(detail)[:160])
+        ok = ok and cond
+
+    rc, d = _run_steps([
+        ("p1", ["-c", "print('ok')"], False),
+        ("u1", ["-c", "import sys; sys.stdout.write('UNVERIFIED(fake)\\n'); sys.exit(2)"], False),
+    ])
+    chk("unverified-not-fail", rc == 2 and d["summary"]["unverified"] == 1
+        and d["summary"]["fail"] == 0 and d["summary"]["pass"] == 1, (rc, d["summary"]))
+
+    rc, d = _run_steps([
+        ("f1", ["-c", "import sys; sys.exit(1)"], False),
+        ("u1", ["-c", "import sys; sys.exit(2)"], False),
+    ])
+    chk("fail-beats-unverified", rc == 1 and d["summary"]["fail"] == 1
+        and d["summary"]["unverified"] == 1, (rc, d["summary"]))
+
+    rc, d = _run_steps([("p1", ["-c", "print('ok')"], False)])
+    chk("all-pass-compat", rc == 0 and d["summary"]["pass"] == 1
+        and {"pass", "fail", "skip", "unverified", "total"} <= set(d["summary"]), (rc, d["summary"]))
+
+    print("SUMMARY t4_ci_tristate fail=0" if ok else "SUMMARY t4_ci_tristate fail=1")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

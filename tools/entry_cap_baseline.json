@@ -1,0 +1,4 @@
+{
+  "min_entry_cap": 0,
+  "note": "迭代8-R3：ENTRY_CAP 的长记忆下限。取「历史上 ENTRY_CAP 达到过的最小值」；与 tools/declaration_grandfather.txt 的 ENTRY_CAP 只许同步下调（下调后把这里也写成新值），上调即红——补一个空提交洗不掉（浅克隆窗口外靠本文件兜底；全量克隆另有 git 历史扫描）。"
+}

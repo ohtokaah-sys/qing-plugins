@@ -1,0 +1,3 @@
+# Q2 存量基线（2026-12-13）：无 reason 的宽 except 按「文件 允许条数」记账。
+# 已清零：packages/ 下每个宽 except 都带 # reason:（或已改 fail-closed）。
+# 本文件保持为空；任何新增无 reason 的宽 except 都会立即 FAIL。

@@ -1,0 +1,7 @@
+{
+ "args": [
+  "{NAS}/x"
+ ],
+ "fn": "_is_nas_path",
+ "id": "L17_nas_path"
+}

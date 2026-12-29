@@ -1,0 +1,407 @@
+{
+ "ci_jobs": [
+  "portable",
+  "full",
+  "evidence",
+  "secrets"
+ ],
+ "ci_python_matrix": [
+  "3.10",
+  "3.11",
+  "3.12"
+ ],
+ "counts": {
+  "check": 8,
+  "ci": 6,
+  "kinds_na": 3,
+  "make": 5,
+  "policy": 9,
+  "total": 31
+ },
+ "digests": {
+  "ci": "7d8a0c62dd5276e482c86560a86822b2b990d704841882e9ce02c72206fea510",
+  "contracts": "21faa77b3b3fecd34dbe5d3f6b0ad890658438034e8a42773bc8d139f5031301",
+  "gate_source": "96f6e67344bb41ea025a04c413c5adadba7aaec059dd191638aa132099e793c6",
+  "makefile": "454dab2b308bfb0653f1c07ab60236498dacac4d7a131be8225e2330c7c45c20",
+  "policy": "39f2813205a6bf3f448184bae29aaf3f123ea39e692a5186e9795e90e72b9a66",
+  "schema": "41b9b66c9d2ab40263b080c083d73276aaf8a5082e2b9d2b94c291b2bdf7b033",
+  "source_digest": "85c6dd17c8ff01234902a4f97c6df69576dad1ba9bbf086e049ed5d1c6549284"
+ },
+ "duplicate_ids": [],
+ "errors": [],
+ "items": [
+  {
+   "alive_probe": "subject adds unregistered env read -> attack_surface probe fail",
+   "blocking": true,
+   "clean_env": true,
+   "evidence": "check result json",
+   "expected": "selftest+alive_probe pass",
+   "id": "check:gate.data_subject",
+   "kind": "check",
+   "profile_required": false,
+   "runner": "tools.gate.checks.data_subject:run",
+   "scope": "repo",
+   "selftest": "tools.gate.t5c1_selftest:main",
+   "source": "tools/gate/checks/data_subject.py"
+  },
+  {
+   "alive_probe": "core contains profile literal -> fail",
+   "blocking": true,
+   "clean_env": true,
+   "evidence": "check result json",
+   "expected": "selftest+alive_probe pass",
+   "id": "check:gate.deployment_literals",
+   "kind": "check",
+   "profile_required": false,
+   "runner": "tools.gate.checks.deployment_literals:run",
+   "scope": "repo",
+   "selftest": "tools.gate.t6b1_selftest:main",
+   "source": "tools/gate/checks/deployment_literals.py"
+  },
+  {
+   "alive_probe": "env_policy entry missing validation -> fail",
+   "blocking": true,
+   "clean_env": true,
+   "evidence": "check result json",
+   "expected": "selftest+alive_probe pass",
+   "id": "check:gate.env_policy",
+   "kind": "check",
+   "profile_required": false,
+   "runner": "tools.gate.checks.env_policy:run",
+   "scope": "repo",
+   "selftest": "tools.gate.t5c3_selftest:main",
+   "source": "tools/gate/checks/env_policy.py"
+  },
+  {
+   "alive_probe": "tmp gate dir importing yaml -> fail",
+   "blocking": true,
+   "clean_env": true,
+   "evidence": "check result json",
+   "expected": "selftest+alive_probe pass",
+   "id": "check:gate.no_third_party",
+   "kind": "check",
+   "profile_required": false,
+   "runner": "tools.gate.checks.no_third_party:run",
+   "scope": "repo",
+   "selftest": "tools.gate.t4b4b_selftest:main",
+   "source": "tools/gate/checks/no_third_party.py"
+  },
+  {
+   "alive_probe": "unknown key / missing required / dead field -> rc=2",
+   "blocking": true,
+   "clean_env": true,
+   "evidence": "check result json",
+   "expected": "selftest+alive_probe pass",
+   "id": "check:policy.schema",
+   "kind": "check",
+   "profile_required": false,
+   "runner": "tools.gate.checks.policy_schema:run",
+   "scope": "repo",
+   "selftest": "tools.gate.t4b4b_selftest:main",
+   "source": "tools/gate/checks/policy_schema.py"
+  },
+  {
+   "alive_probe": "duplicate id / contract missing / manifest \u7f3a check item -> fail",
+   "blocking": true,
+   "clean_env": true,
+   "evidence": "check result json",
+   "expected": "selftest+alive_probe pass",
+   "id": "check:registry.wiring",
+   "kind": "check",
+   "profile_required": false,
+   "runner": "tools.gate.checks.registry_wiring:run",
+   "scope": "repo",
+   "selftest": "tools.gate.t4b4b_selftest:main",
+   "source": "tools/gate/checks/registry_wiring.py"
+  },
+  {
+   "alive_probe": "\u6ce8\u91ca/\u5b57\u7b26\u4e32/\u975e policy dict key \u63d0\u5230\u5b57\u6bb5 -> \u4ecd unverified",
+   "blocking": false,
+   "clean_env": true,
+   "evidence": "check result json",
+   "expected": "selftest+alive_probe pass",
+   "id": "check:schema.fields_consumed",
+   "kind": "check",
+   "profile_required": false,
+   "runner": "tools.gate.checks.schema_fields_consumed:run",
+   "scope": "repo",
+   "selftest": "tools.gate.t4b4b_selftest:main",
+   "source": "tools/gate/checks/schema_fields_consumed.py"
+  },
+  {
+   "alive_probe": "tmp tools/gate module with open('gate-policy.json') (incl. variable/90 spaces/multiline) -> fail",
+   "blocking": false,
+   "clean_env": true,
+   "evidence": "check result json",
+   "expected": "selftest+alive_probe pass",
+   "id": "check:schema.single",
+   "kind": "check",
+   "profile_required": false,
+   "runner": "tools.gate.checks.schema_single:run",
+   "scope": "repo",
+   "selftest": "tools.gate.t4b4b_selftest:main",
+   "source": "tools/gate/checks/schema_single.py"
+  },
+  {
+   "clean_env": true,
+   "evidence": "ci status context",
+   "expected": "job success",
+   "id": "ci:evidence",
+   "kind": "ci-job",
+   "runner": "gha:evidence",
+   "scope": "repo",
+   "source": ".github/workflows/ci.yml"
+  },
+  {
+   "clean_env": true,
+   "evidence": "ci status context",
+   "expected": "job success",
+   "id": "ci:full",
+   "kind": "ci-job",
+   "runner": "gha:full",
+   "scope": "repo",
+   "source": ".github/workflows/ci.yml"
+  },
+  {
+   "clean_env": true,
+   "evidence": "ci status context",
+   "expected": "job success",
+   "id": "ci:portable:3.10",
+   "kind": "ci-job",
+   "runner": "gha:portable[3.10]",
+   "scope": "repo",
+   "source": ".github/workflows/ci.yml"
+  },
+  {
+   "clean_env": true,
+   "evidence": "ci status context",
+   "expected": "job success",
+   "id": "ci:portable:3.11",
+   "kind": "ci-job",
+   "runner": "gha:portable[3.11]",
+   "scope": "repo",
+   "source": ".github/workflows/ci.yml"
+  },
+  {
+   "clean_env": true,
+   "evidence": "ci status context",
+   "expected": "job success",
+   "id": "ci:portable:3.12",
+   "kind": "ci-job",
+   "runner": "gha:portable[3.12]",
+   "scope": "repo",
+   "source": ".github/workflows/ci.yml"
+  },
+  {
+   "clean_env": true,
+   "evidence": "ci status context",
+   "expected": "job success",
+   "id": "ci:secrets",
+   "kind": "ci-job",
+   "runner": "gha:secrets",
+   "scope": "repo",
+   "source": ".github/workflows/ci.yml"
+  },
+  {
+   "clean_env": true,
+   "expected": "declared or N/A",
+   "id": "kind:doc",
+   "kind": "repo-kind",
+   "reason": "no repository declaration (kind=doc)",
+   "runner": "-",
+   "scope": "repo",
+   "source": "repo-declaration",
+   "status": "N/A-UNVERIFIED"
+  },
+  {
+   "clean_env": true,
+   "expected": "declared or N/A",
+   "id": "kind:review",
+   "kind": "repo-kind",
+   "reason": "no repository declaration (kind=review)",
+   "runner": "-",
+   "scope": "repo",
+   "source": "repo-declaration",
+   "status": "N/A-UNVERIFIED"
+  },
+  {
+   "clean_env": true,
+   "expected": "declared or N/A",
+   "id": "kind:s2d",
+   "kind": "repo-kind",
+   "reason": "no repository declaration (kind=s2d)",
+   "runner": "-",
+   "scope": "repo",
+   "source": "repo-declaration",
+   "status": "N/A-UNVERIFIED"
+  },
+  {
+   "clean_env": true,
+   "evidence": "stdout + RC",
+   "expected": "rc=0",
+   "id": "make:baseline-check",
+   "kind": "make-target",
+   "runner": "make baseline-check",
+   "scope": "repo",
+   "source": "Makefile:31"
+  },
+  {
+   "clean_env": true,
+   "evidence": "stdout + RC",
+   "expected": "rc=0",
+   "id": "make:ci",
+   "kind": "make-target",
+   "runner": "make ci",
+   "scope": "repo",
+   "source": "Makefile:43"
+  },
+  {
+   "clean_env": true,
+   "evidence": "stdout + RC",
+   "expected": "rc=0",
+   "id": "make:evidence",
+   "kind": "make-target",
+   "runner": "make evidence",
+   "scope": "repo",
+   "source": "Makefile:61"
+  },
+  {
+   "clean_env": true,
+   "evidence": "stdout + RC",
+   "expected": "rc=0",
+   "id": "make:ledger",
+   "kind": "make-target",
+   "runner": "make ledger",
+   "scope": "repo",
+   "source": "Makefile:7"
+  },
+  {
+   "clean_env": true,
+   "evidence": "stdout + RC",
+   "expected": "rc=0",
+   "id": "make:quality",
+   "kind": "make-target",
+   "runner": "make quality",
+   "scope": "repo",
+   "source": "Makefile:64"
+  },
+  {
+   "clean_env": true,
+   "evidence": "policy.schema",
+   "expected": "present+valid",
+   "id": "policy:anchor",
+   "kind": "policy-section",
+   "runner": "-",
+   "scope": "repo",
+   "source": "gate-policy.json"
+  },
+  {
+   "clean_env": true,
+   "evidence": "policy.schema",
+   "expected": "present+valid",
+   "id": "policy:env",
+   "kind": "policy-section",
+   "runner": "-",
+   "scope": "repo",
+   "source": "gate-policy.json"
+  },
+  {
+   "clean_env": true,
+   "evidence": "policy.schema",
+   "expected": "present+valid",
+   "id": "policy:identity",
+   "kind": "policy-section",
+   "runner": "-",
+   "scope": "repo",
+   "source": "gate-policy.json"
+  },
+  {
+   "clean_env": true,
+   "evidence": "policy.schema",
+   "expected": "present+valid",
+   "id": "policy:ratchet",
+   "kind": "policy-section",
+   "runner": "-",
+   "scope": "repo",
+   "source": "gate-policy.json"
+  },
+  {
+   "clean_env": true,
+   "evidence": "policy.schema",
+   "expected": "present+valid",
+   "id": "policy:repo",
+   "kind": "policy-section",
+   "runner": "-",
+   "scope": "repo",
+   "source": "gate-policy.json"
+  },
+  {
+   "clean_env": true,
+   "evidence": "policy.schema",
+   "expected": "present+valid",
+   "id": "policy:schema",
+   "kind": "policy-section",
+   "runner": "-",
+   "scope": "repo",
+   "source": "gate-policy.json"
+  },
+  {
+   "clean_env": true,
+   "evidence": "policy.schema",
+   "expected": "present+valid",
+   "id": "policy:scope",
+   "kind": "policy-section",
+   "runner": "-",
+   "scope": "repo",
+   "source": "gate-policy.json"
+  },
+  {
+   "clean_env": true,
+   "evidence": "policy.schema",
+   "expected": "present+valid",
+   "id": "policy:verdicts",
+   "kind": "policy-section",
+   "runner": "-",
+   "scope": "repo",
+   "source": "gate-policy.json"
+  },
+  {
+   "clean_env": true,
+   "evidence": "policy.schema",
+   "expected": "present+valid",
+   "id": "policy:version",
+   "kind": "policy-section",
+   "runner": "-",
+   "scope": "repo",
+   "source": "gate-policy.json"
+  }
+ ],
+ "required": {
+  "advisory_checks": [
+   "schema.fields_consumed",
+   "schema.single"
+  ],
+  "checks": [
+   "gate.data_subject",
+   "gate.deployment_literals",
+   "gate.env_policy",
+   "gate.no_third_party",
+   "policy.schema",
+   "registry.wiring"
+  ],
+  "ci_jobs": [
+   "portable",
+   "full",
+   "evidence",
+   "secrets"
+  ],
+  "make_targets": [
+   "quality",
+   "ledger",
+   "baseline-check",
+   "ci",
+   "evidence"
+  ]
+ },
+ "schema": "gate-manifest-1"
+}

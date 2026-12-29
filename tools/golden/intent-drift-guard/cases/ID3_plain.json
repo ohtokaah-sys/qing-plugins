@@ -1,0 +1,7 @@
+{
+ "id": "ID3_plain",
+ "fn": "_is_system_msg",
+ "args": [
+  "普通用户消息"
+ ]
+}

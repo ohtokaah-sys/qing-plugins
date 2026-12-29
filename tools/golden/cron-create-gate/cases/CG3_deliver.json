@@ -1,0 +1,11 @@
+{
+ "id": "CG3_deliver",
+ "fn": "should_advise",
+ "args": [
+  "create",
+  {
+   "prompt": "x",
+   "deliver": "telegram"
+  }
+ ]
+}

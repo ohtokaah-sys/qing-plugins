@@ -1,0 +1,5 @@
+name: claim-verify-gate
+version: "1.0.0"
+description: "已退役（2026-10-08）：拒止桩，不是门禁。hook 仍注册，但 transform 恒返回 None（不改回复）；扫描脚本 exit 78。见包内 README。"
+hooks:
+  - transform_llm_output

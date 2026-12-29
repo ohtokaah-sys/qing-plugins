@@ -1,0 +1,7 @@
+{
+ "id": "IG3_parse_l2",
+ "fn": "_parse_l2_verdict",
+ "args": [
+  "{\"risk\": \"high\", \"reason\": \"fixture\"}"
+ ]
+}

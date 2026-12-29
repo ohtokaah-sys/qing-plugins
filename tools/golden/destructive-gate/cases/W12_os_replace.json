@@ -1,0 +1,10 @@
+{
+ "args": [
+  "execute_code",
+  {
+   "code": "import os\nos.replace(\"/tmp/a\",\"{FLAG}\")"
+  }
+ ],
+ "fn": "_scan_tool_call",
+ "id": "W12_os_replace"
+}

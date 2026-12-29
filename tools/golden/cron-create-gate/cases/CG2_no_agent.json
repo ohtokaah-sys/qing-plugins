@@ -1,0 +1,11 @@
+{
+ "id": "CG2_no_agent",
+ "fn": "should_advise",
+ "args": [
+  "create",
+  {
+   "prompt": "x",
+   "no_agent": true
+  }
+ ]
+}

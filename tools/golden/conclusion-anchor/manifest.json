@@ -1,0 +1,23 @@
+{
+ "package": "conclusion-anchor",
+ "recorded_at": "2026-12-13",
+ "runner": "tests/golden/run_matrix.py",
+ "note": "synthetic inputs only; golden freezes behaviour, correctness is covered elsewhere",
+ "cases": [
+  {
+   "id": "CA1_transient",
+   "fn": "_is_transient",
+   "file": "tools/golden/conclusion-anchor/cases/CA1_transient.json"
+  },
+  {
+   "id": "CA2_wordmatch",
+   "fn": "_word_match",
+   "file": "tools/golden/conclusion-anchor/cases/CA2_wordmatch.json"
+  },
+  {
+   "id": "CA3_stable",
+   "fn": "_is_transient",
+   "file": "tools/golden/conclusion-anchor/cases/CA3_stable.json"
+  }
+ ]
+}

@@ -1,0 +1,15 @@
+{
+ "packages/claim-verify-gate/plugin.yaml": "acd35429f1f5573dbac0b6da9bb3ce841d37c75eee43d6cf97748a2789adfdb8",
+ "packages/conclusion-anchor/plugin.yaml": "4bbdda2831fa14a8dbde4ffe30c4f02eeaa8aa8351bddfb21b74054fdf250360",
+ "packages/cron-create-gate/plugin.yaml": "b83f965d64d155378da572b12f107dca7bf5318b220955b10800168105eb5595",
+ "packages/destructive-gate/patterns.yaml": "f8cf5d70942c7b280f6f232742f72ed1c994c323af529dd4ca0b41b5a0108ca4",
+ "packages/destructive-gate/plugin.yaml": "63583a00a594e764e39db034791a5a828414d8ac210c9014026ca14fd5d036fd",
+ "packages/injection-guard/plugin.yaml": "3c6d54d162387af36558c3de7a30159b8eb2e5fa5d2f55087cb608378b064f9b",
+ "packages/intent-drift-guard/plugin.yaml": "15cfb23df8e339f319aec9b49be728089c9d4b88f2cf5e2157f559ded95d89fa",
+ "packages/l0-safety-guard/plugin.yaml": "e853e85923ab1cc59c36ddaa05c42295f8585c5b13f7c9f2bd33f2722d42f7de",
+ "packages/memory_summary_hook/plugin.yaml": "093913c1f531bbac1833b7d0f19df96a116112b45383695d0a7d159b3126ab62",
+ "packages/system_prompt_stability/plugin.yaml": "135c950493ac365d79165b184a6339617299ce4afe54fe182abdff936873ee8b",
+ "release-gate.policy.yaml": "dd7ffcdd16e25e5ce71b14e174ebfdbdb8a20d0bab99523580ff4b7f15a9f32d",
+ "tools/release_gate_policy.example.yaml": "6531d2205437e3bd01c6d6c5234b0d5c116a5fd2ddc7fdd48455136c095163e2",
+ "tools/trustroot_env_policy.yaml": "c2e946d0a2a803eded16ecc0c161d80f373e261d7748f4759900196edc300b2b"
+}

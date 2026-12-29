@@ -1,0 +1,8 @@
+{
+ "_note": "旧代码豁免账本：只许降不许升；新增文件不得入账",
+ "debt_totals": {
+  "violations": 0
+ },
+ "files": {},
+ "fixtures_exempt": {}
+}

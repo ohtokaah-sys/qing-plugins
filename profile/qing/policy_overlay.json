@@ -1,0 +1,46 @@
+{
+ "identity": {
+  "allowed_bot_idents": [
+   "GitHub <noreply@github.com>"
+  ],
+  "allowed_email_domains": [],
+  "allowed_emails": [
+   "ohtok@users.noreply.github.com"
+  ],
+  "allowed_sha_exceptions": []
+ },
+ "note": "T6b2c2：qing 专属 identity/scope 数据；由 tools/gate/profile.py 在加载时与 gate-policy.json 合并（覆盖同名 section）。",
+ "profile": "qing",
+ "scope": {
+  "exclude": [
+   {
+    "expiry": "2027-06-30",
+    "glob": "tests/**",
+    "owner": "release-team",
+    "reason": "测试夹具不属于运行时攻击面"
+   },
+   {
+    "expiry": "2027-06-30",
+    "glob": "legacy/**",
+    "owner": "release-team",
+    "reason": "历史归档代码不参与新门禁判定"
+   }
+  ],
+  "include": [
+   "**/*.py",
+   "**/*.sh"
+  ],
+  "name_aliases": [
+   "hmac-sha256:2:34478c8d2bb76bdfe43a68ec85bce7e2809717d389d15c721c69940bdc6684c0",
+   "hmac-sha256:2:4543933c8a6ba987d3c61795019834f5cda2d8ee98da3a39c2ec4614e9da56a8",
+   "hmac-sha256:3:03eb4e78df354b8875c6f6597ac076aa00f92c2967af212147eeb29288dcc656",
+   "hmac-sha256:3:0b8c6fba943fc17545540712b399c4007d4f12132b5ce48c0c4a13f611e76864",
+   "hmac-sha256:2:6d87a27900c2a9223979ef0044d5f1d4ef6ca2f1b2bf9dafc0dff9ee6fe33e9a",
+   "hmac-sha256:2:14a70126464f9d2eb354dc9ff6d3ba0da245230a88d01efeda42ea00ce9595c9",
+   "hmac-sha256:2:31526f3a46846018d263401de1a968c86aba14903ff9e3a294c7bd798f4ebac2",
+   "hmac-sha256:2:b37ca1653353588443c114b97e5e2e4e6efd895f3aa8dc2bca416c9c1dce5cf0",
+   "hmac-sha256:3:1f7c92f13911f6f58672d197261adf220ca1cfc067b9ea582cee74fccb3e4cf9",
+   "hmac-sha256:20:669601b52b8dad28380bfb1a5a1bab1805ab5e30dc5400b8711dd34a9753c395"
+  ]
+ }
+}

@@ -1,0 +1,85 @@
+"""t5c5_selftest — T5c5：privacy_scan 只读 judge 接入（不自扫自身）+ SEED_NAMES 命名 + shadow head 回退语义。
+
+用例：
+1. privacy_scan on 干净 judge view → rc0（6 探针之一；控制自身 tools/privacy_scan.py 不再误报）
+2. judge 内注入含 `/home/<人名>` 路径字面量 → privacy_scan rc1 fail（安全判定未放宽）
+3. 控制仓直跑 privacy_scan --json → rc0（自身仍排除）
+4. tools/gate 的关键新文件无 `raw =` 局部绑定（避免 SEED_NAMES 误判；meta.py 用 ctx_raw）
+5. shadow 无 --head 时 external head 回退 repo HEAD（合法）；错 head 仍 UNVERIFIED（t5c2 已覆盖，此处只验 shadow fallback）
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+if REPO not in sys.path:
+    sys.path.append(REPO)
+
+from tools.gate import subject as SB  # noqa: E402
+from tools.gate.checks import data_subject as DS  # noqa: E402
+
+
+def _probe(mod, argv):
+    return DS._probe(REPO, mod, argv)
+
+
+def main():
+    results = []
+
+    def rec(name, ok, detail=""):
+        results.append((name, bool(ok), detail))
+        print("%s %s %s" % ("PASS" if ok else "FAIL", name, str(detail)[:180]))
+
+    tmp = tempfile.mkdtemp(prefix="t5c5_")
+    subj = os.path.join(tmp, "subj")
+    shutil.copytree(REPO, subj, ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"))
+    judge = SB.materialize(REPO, subj, work_root=tmp)
+
+    rc, tail = _probe("tools.privacy_scan", ["--root", judge, "--json"])
+    rec("privacy_clean_judge_pass", rc == 0, tail)
+
+    bad = os.path.join(judge, "docs", "_t5c5_leak_example.txt")
+    # 夹具需在 judge 内造一个家目录敏感路径；用 chr 码点拼，避免源文件含可被"拆串还原"识别的 PATH 字符串
+    fake_home = "".join(chr(c) for c in [47, 104, 111, 109, 101, 47, 122, 104, 97, 110, 103, 115, 97, 110])
+    open(bad, "w").write("owner home: " + fake_home + "/work\n")
+    rc2, tail2 = _probe("tools.privacy_scan", ["--root", judge, "--json"])
+    rec("privacy_sensitive_path_fail", rc2 == 1 and "PATH" in tail2, tail2)
+    os.unlink(bad)
+
+    rc3, tail3 = _probe("tools.privacy_scan", ["--json"])
+    rec("privacy_control_self_not_flagged", rc3 == 0, tail3)
+
+    bad_srcs = []
+    for fn in ("meta.py", os.path.join("checks", "data_subject.py"), os.path.join("checks", "env_policy.py")):
+        # run.py 的 `raw = ctx.base_policy.raw` 是真实 policy 派生（合法），不在本 lint 范围
+        src = open(os.path.join(REPO, "tools", "gate", fn), encoding="utf-8").read()
+        if re.search(r"(?m)^\s*raw\s*=", src) or ", raw = " in src:
+            bad_srcs.append(fn)
+    rec("no_raw_local_binding_in_gate_files", not bad_srcs, bad_srcs)
+
+    head = subprocess.run(["git", "-C", REPO, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    ctxs = {k: {"status": "success"} for k in ["portable (3.10)", "portable (3.11)", "portable (3.12)",
+                                               "full", "evidence", "secrets"]}
+    ext = os.path.join(tmp, "ext.json")
+    json.dump({"head_sha": head, "contexts": ctxs}, open(ext, "w"))
+    p = subprocess.run([sys.executable, "-B", "-m", "tools.gate.run", "--repo", REPO, "--mode", "shadow",
+                        "--shadow", "--head", head, "--subject", subj, "--external-results", ext],
+                       capture_output=True, text=True, timeout=300,
+                       env={"PATH": os.environ.get("PATH") or os.defpath,
+                            "GATE_NAME_ALIAS_KEY": os.environ.get("GATE_NAME_ALIAS_KEY", "")}, cwd=REPO)
+    d = json.loads(p.stdout)
+    rec("shadow_head_fallback_repo_head", d.get("rc") == 0 and d.get("counts", {}).get("unverified") == 0,
+        (d.get("rc"), d.get("counts")))
+
+    npass = sum(1 for _n, ok, _d in results if ok)
+    print("T5C5_SELFTEST total=%d pass=%d fail=%d" % (len(results), npass, len(results) - npass))
+    return 0 if npass == len(results) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

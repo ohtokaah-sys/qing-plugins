@@ -1,0 +1,102 @@
+{
+  "profile": "qing",
+  "note": "本部署（qing-plugins）专属字面表：core 代码/schema 不得出现，出现即 FAIL；profile/ 目录自身豁免扫描。T6b2 接 loader 时由 profile 覆盖。",
+  "literals": [
+    {
+      "literal": "ohtokaah-sys",
+      "kind": "org-owner",
+      "tier": "P0",
+      "reason": "GitHub owner / slug 前缀"
+    },
+    {
+      "literal": "qing-plugins",
+      "kind": "repo-name",
+      "tier": "P0",
+      "reason": "本仓 slug 名"
+    },
+    {
+      "literal": "kaah",
+      "kind": "vault-dir",
+      "tier": "P0",
+      "reason": "知识库目录名 / patterns 包名"
+    },
+    {
+      "literal": "ohtok",
+      "kind": "user-path",
+      "tier": "P0",
+      "reason": "本机用户名/邮箱本地部分"
+    },
+    {
+      "literal": "restic-daily-repo",
+      "kind": "backup-repo",
+      "tier": "P0",
+      "reason": "备份仓名"
+    },
+    {
+      "literal": "restic-kaah-repo",
+      "kind": "backup-repo",
+      "tier": "P0",
+      "reason": "备份仓名"
+    },
+    {
+      "literal": "/mnt/nas",
+      "kind": "nas-path",
+      "tier": "P1",
+      "reason": "NAS 挂载路径"
+    },
+    {
+      "literal": "l0-safety-guard",
+      "kind": "package-name",
+      "tier": "P1",
+      "reason": "本部署 9 包之一"
+    },
+    {
+      "literal": "destructive-gate",
+      "kind": "package-name",
+      "tier": "P1",
+      "reason": "本部署 9 包之一"
+    },
+    {
+      "literal": "injection-guard",
+      "kind": "package-name",
+      "tier": "P1",
+      "reason": "本部署 9 包之一"
+    },
+    {
+      "literal": "conclusion-anchor",
+      "kind": "package-name",
+      "tier": "P1",
+      "reason": "本部署 9 包之一"
+    },
+    {
+      "literal": "cron-create-gate",
+      "kind": "package-name",
+      "tier": "P1",
+      "reason": "本部署 9 包之一"
+    },
+    {
+      "literal": "intent-drift-guard",
+      "kind": "package-name",
+      "tier": "P1",
+      "reason": "本部署 9 包之一"
+    },
+    {
+      "literal": "memory_summary_hook",
+      "kind": "package-name",
+      "tier": "P1",
+      "reason": "本部署 9 包之一"
+    },
+    {
+      "literal": "system_prompt_stability",
+      "kind": "package-name",
+      "tier": "P1",
+      "reason": "本部署 9 包之一"
+    },
+    {
+      "literal": "claim-verify-gate",
+      "kind": "package-name",
+      "tier": "P1",
+      "reason": "本部署 9 包之一"
+    }
+  ]
+}

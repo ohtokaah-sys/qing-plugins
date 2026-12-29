@@ -1,0 +1,25 @@
+{
+ "package": "claim-verify-gate",
+ "recorded_at": "2026-12-13",
+ "runner": "tests/golden/run_matrix.py",
+ "note": "synthetic inputs only; golden freezes behaviour, correctness is covered elsewhere",
+ "cases": [
+  {
+   "id": "CV1_digit_claim",
+   "fn": "_scan",
+   "file": "tools/golden/claim-verify-gate/cases/CV1_digit_claim.json"
+  },
+  {
+   "id": "CV2_no_claim",
+   "fn": "_scan",
+   "file": "tools/golden/claim-verify-gate/cases/CV2_no_claim.json"
+  },
+  {
+   "id": "CV3_empty",
+   "fn": "_scan",
+   "file": "tools/golden/claim-verify-gate/cases/CV3_empty.json"
+  }
+ ],
+ "weak_inputs": true,
+ "weak_reason": "入口 _scan 调外部 GATE_SCRIPT，当前环境扫不到 ⇒ 基线冻结的是「扫描不可用→None」降级路径，非判据本身"
+}

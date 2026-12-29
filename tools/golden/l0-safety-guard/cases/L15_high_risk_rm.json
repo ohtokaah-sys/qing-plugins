@@ -1,0 +1,10 @@
+{
+ "args": [
+  "terminal",
+  {
+   "command": "rm -rf /home/user/kaah"
+  }
+ ],
+ "fn": "_is_high_risk_call",
+ "id": "L15_high_risk_rm"
+}

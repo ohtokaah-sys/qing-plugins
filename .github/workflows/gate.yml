@@ -1,0 +1,106 @@
+# iter11 T4c1 (A1): shadow-only release gate.
+# T8-fix2b F02: SHADOW 工作流（非 required、末尾 exit 0 恒绿，仅产 artifact/日志）；enforce 形态
+#   （exit $RC + 进 required contexts）需 F01/F04 决策后另立，不得直接把 shadow 设 required。
+# T8-fix2b F10 / T8-fix3 F10: push 事件 before=全0（新分支）→ 在任何 checkout 之前由 detect 步骤拦下，
+#   写 UNVERIFIED result 并跳过后续步骤（不 checkout 全 0、不 fetch、不跑 gate）。
+# T8-fix3 P0-01: 所有 step name 含 ": " 的一律加引号（YAML 有效；startup_failure 根因修复）。
+# Security model:
+#   - pull_request_target: the workflow definition AND the checkout are the BASE branch
+#     (github.event.pull_request.base.sha). PR head code is NEVER checked out or executed;
+#     head is passed only as a sha (data) for git object reads by the BASE control plane.
+#   - No secrets, no write permissions, no required status context (shadow-only until T8).
+#   - fetch-depth: 0 keeps full history so anchor/shallow detection is not fail-closed.
+name: gate-shadow
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main, master]
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  gate-shadow:
+    runs-on: ubuntu-latest
+    steps:
+      - name: "Detect push-new-branch (before=000...) - fail-closed guard before checkout"
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          bz=false
+          if [ "$EVENT_NAME" = "push" ] && [ -n "$PUSH_BEFORE" ] && [ -z "${PUSH_BEFORE//0/}" ]; then
+            echo "T8-fix3 F10: push before=000... (new branch, no base commit) -> UNVERIFIED fail-closed (skip checkout/gate)"
+            printf '%s\n' '{"schema":"gate-result-1","verdict":"UNVERIFIED","reasons":["PUSH_BEFORE_ZERO: new-branch push (event.before all zeros) has no base commit"]}' > /tmp/gate_result.json
+            bz=true
+          fi
+          echo "before_zero=$bz" >> "$GITHUB_OUTPUT"
+      - name: Checkout BASE control (never PR head)
+        if: steps.detect.outputs.before_zero != 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.base.sha || github.event.before }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch candidate head objects (DATA ONLY, no checkout, no code execution)
+        if: steps.detect.outputs.before_zero != 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_AFTER: ${{ github.event.after }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request_target" ]; then
+            git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/gate/head"
+            test "$(git rev-parse refs/gate/head)" = "$PR_HEAD"
+          else
+            git fetch --no-tags origin "+${PUSH_AFTER}:refs/gate/head"
+            test "$(git rev-parse refs/gate/head)" = "$PUSH_AFTER"
+          fi
+      - name: "Build event payload (data only, sha strings)"
+        if: steps.detect.outputs.before_zero != 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_NUM: ${{ github.event.pull_request.number }}
+          PR_USER: ${{ github.event.pull_request.user.login }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.event.after }}
+          PUSH_REF: ${{ github.ref }}
+        run: |
+          python3 -I -c 'import json,os; ev={"pull_request":{"number":int(os.environ["PR_NUM"] or 0),"user":{"login":os.environ["PR_USER"]},"base":{"sha":os.environ["PR_BASE"]},"head":{"sha":os.environ["PR_HEAD"]}}} if os.environ["EVENT_NAME"]=="pull_request_target" else {"before":os.environ["PUSH_BEFORE"],"after":os.environ["PUSH_AFTER"],"ref":os.environ["PUSH_REF"]}; json.dump(ev, open("/tmp/gate_event.json","w"))'
+      - name: "Build read-only subject from head object (DATA ONLY: git archive, no checkout, no execution)"
+        if: steps.detect.outputs.before_zero != 'true'
+        run: |
+          rm -rf /tmp/gate_subject && mkdir -p /tmp/gate_subject
+          git archive --format=tar refs/gate/head | tar -x -C /tmp/gate_subject
+      - name: "Run shadow gate (BASE control code, isolated python, head as data)"
+        if: steps.detect.outputs.before_zero != 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_AFTER: ${{ github.event.after }}
+          GATE_GH_TOKEN: ${{ github.token }}
+        run: |
+          HEAD_SHA="${PR_HEAD:-$PUSH_AFTER}"
+          MODE=pr
+          if [ "$EVENT_NAME" = "push" ]; then MODE=push-main; fi
+          set +e
+          python3 -I -P -c 'import os,sys; sys.path.append(os.path.abspath(os.getcwd())); from tools.gate.run import main; raise SystemExit(main(["--repo",".","--mode",sys.argv[1],"--event","/tmp/gate_event.json","--head",sys.argv[2],"--subject","/tmp/gate_subject","--ci-trusted"]))' "$MODE" "$HEAD_SHA" > /tmp/gate_result.json
+          RC=$?
+          if [ ! -s /tmp/gate_result.json ]; then echo "ERROR: gate_result.json missing/empty (shadow gate crash)" >&2; exit 1; fi
+          python3 -I -P -c 'import json,sys; d=json.load(open("/tmp/gate_result.json", encoding="utf-8")); r=d.get("rc") if isinstance(d, dict) else None; ok=isinstance(r,int) and r in (0,1,2) and r==int(sys.argv[1]); print("gate-shadow validate: proc_rc=%s json_rc=%s ok=%s"%(sys.argv[1],r,ok)); raise SystemExit(0 if ok else 1)' "$RC" || { echo "ERROR: gate_result.json invalid/rc mismatch (shadow gate crash)" >&2; exit 1; }
+          set -e
+          cat /tmp/gate_result.json
+          echo "gate-shadow rc=$RC (shadow-only: not required, does not block)"
+          exit 0
+      - name: Upload shadow result (artifact only)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-shadow-result
+          path: /tmp/gate_result.json
+          if-no-files-found: error

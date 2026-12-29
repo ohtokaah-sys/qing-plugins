@@ -1,0 +1,72 @@
+{
+ "digests": {
+  "ci": "7d8a0c62dd5276e482c86560a86822b2b990d704841882e9ce02c72206fea510",
+  "contracts": "21faa77b3b3fecd34dbe5d3f6b0ad890658438034e8a42773bc8d139f5031301",
+  "gate_source": "96f6e67344bb41ea025a04c413c5adadba7aaec059dd191638aa132099e793c6",
+  "makefile": "454dab2b308bfb0653f1c07ab60236498dacac4d7a131be8225e2330c7c45c20",
+  "policy": "39f2813205a6bf3f448184bae29aaf3f123ea39e692a5186e9795e90e72b9a66",
+  "schema": "41b9b66c9d2ab40263b080c083d73276aaf8a5082e2b9d2b94c291b2bdf7b033",
+  "source_digest": "85c6dd17c8ff01234902a4f97c6df69576dad1ba9bbf086e049ed5d1c6549284"
+ },
+ "item_ids": [
+  "check:gate.data_subject",
+  "check:gate.deployment_literals",
+  "check:gate.env_policy",
+  "check:gate.no_third_party",
+  "check:policy.schema",
+  "check:registry.wiring",
+  "check:schema.fields_consumed",
+  "check:schema.single",
+  "ci:evidence",
+  "ci:full",
+  "ci:portable:3.10",
+  "ci:portable:3.11",
+  "ci:portable:3.12",
+  "ci:secrets",
+  "kind:doc",
+  "kind:review",
+  "kind:s2d",
+  "make:baseline-check",
+  "make:ci",
+  "make:evidence",
+  "make:ledger",
+  "make:quality",
+  "policy:anchor",
+  "policy:env",
+  "policy:identity",
+  "policy:ratchet",
+  "policy:repo",
+  "policy:schema",
+  "policy:scope",
+  "policy:verdicts",
+  "policy:version"
+ ],
+ "manifest_sha256": "97d04a93096cc44b413144efc2621bf1be1ac443c3df3792e5599c08448594ff",
+ "required": {
+  "advisory_checks": [
+   "schema.fields_consumed",
+   "schema.single"
+  ],
+  "checks": [
+   "gate.data_subject",
+   "gate.deployment_literals",
+   "gate.env_policy",
+   "gate.no_third_party",
+   "policy.schema",
+   "registry.wiring"
+  ],
+  "ci_jobs": [
+   "portable",
+   "full",
+   "evidence",
+   "secrets"
+  ],
+  "make_targets": [
+   "quality",
+   "ledger",
+   "baseline-check",
+   "ci",
+   "evidence"
+  ]
+ }
+}

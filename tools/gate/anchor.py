@@ -1,0 +1,396 @@
+"""anchor.py — 锚（可信基线）解析唯一实现（stdlib only；不 import 旧 tools）。
+
+规则（T2）：
+  pr         : 锚 = event.pull_request.base.sha；要求 CI 可信、对象存在、base!=head、merge-base 可算；
+               只从 base 读 policy/control（调用方用 blob/list_tree 从对象库读，不读工作区）。
+  push-main  : 锚 = event.before；要求 CI 可信、非全 0、before!=after/head、before 是 after 祖先。
+  release    : 锚 = event.release.anchor_sha（bootstrap 前无则 UNVERIFIED）。
+  local-audit: 显式 --base；对象存在且 base!=head；**标 local_only，永不算发布 PASS**。
+  api 解析   : 只给 local-audit 用；timeout=15s，超时/失败 → rc=2；CI 的 pr/push 不读远端 main。
+任何异常/自锚/缺失/不可达/非祖先 → rc=2（UNVERIFIED），reason 以 ANCHOR_ 开头。
+"""
+import os
+import re
+import subprocess
+
+ZERO_SHA = "0" * 40
+_HEX40 = re.compile(r"^[0-9a-f]{40}$")
+API_TIMEOUT = 15
+
+
+class AnchorDecision(object):
+    __slots__ = ("rc", "sha", "source", "reason", "detail", "local_only")
+
+    def __init__(self, rc, sha=None, source=None, reason=None, detail="", local_only=False):
+        self.rc = rc
+        self.sha = sha
+        self.source = source
+        self.reason = reason
+        self.detail = detail
+        self.local_only = local_only
+
+    def __repr__(self):
+        return "AnchorDecision(rc=%r, sha=%r, source=%r, reason=%r, local_only=%r)" % (
+            self.rc, self.sha, self.source, self.reason, self.local_only)
+
+
+_GIT_CANDIDATES = ("/usr/bin/git", "/bin/git", "/usr/local/bin/git")
+
+
+def _find_git():
+    """绝对 git 路径：优先系统固定位置（候选树 PATH 劫持无效），最后才回退 which。"""
+    for p in _GIT_CANDIDATES:
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    import shutil as _sh
+    return _sh.which("git") or "git"
+
+
+GIT_BIN = _find_git()
+_POISON_ENV = ("GIT_DIR", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_OBJECT_DIRECTORY",
+               "GIT_COMMON_DIR", "GIT_REPLACE_REF_BASE", "GIT_INDEX_FILE", "PYTHONPATH",
+               "GIT_NAMESPACE", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES")
+
+
+def _clean_env():
+    """净化的子进程环境：去 GIT_*/PYTHONPATH 污染、禁 replace/grafts、禁 SSH/非白名单协议、禁交互。"""
+    e = {k: v for k, v in os.environ.items() if k not in _POISON_ENV}
+    e["PATH"] = "/usr/bin:/bin"
+    e["GIT_NO_REPLACE_OBJECTS"] = "1"
+    e["GIT_GRAFT_FILE"] = "/dev/null"
+    e["GIT_ALLOW_PROTOCOL"] = "file:https"
+    e["GIT_SSH_COMMAND"] = "/bin/false"
+    e["GIT_TERMINAL_PROMPT"] = "0"
+    e["GIT_CONFIG_NOSYSTEM"] = "1"
+    return e
+
+
+def _git_dir_of(repo):
+    """用净化环境求真实 gitdir（绝对路径）。"""
+    e = _clean_env()
+    r = subprocess.run([GIT_BIN, "-C", repo, "rev-parse", "--absolute-git-dir"],
+                       capture_output=True, text=True, timeout=30, env=e)
+    if r.returncode == 0 and r.stdout.strip():
+        return r.stdout.strip()
+    r = subprocess.run([GIT_BIN, "-C", repo, "rev-parse", "--git-dir"],
+                       capture_output=True, text=True, timeout=30, env=e)
+    gd = r.stdout.strip() if r.returncode == 0 else ""
+    if gd and not os.path.isabs(gd):
+        gd = os.path.join(os.path.abspath(repo), gd)
+    return gd
+
+
+def _git_env(repo=None):
+    """对象库读取的硬隔离：固定 GIT_DIR、禁 replace/grafts、清 GIT_*/PYTHONPATH 污染。"""
+    e = _clean_env()
+    if repo:
+        gd = _git_dir_of(repo)
+        if gd:
+            e["GIT_DIR"] = gd
+    return e
+
+
+def _git(repo, args, timeout=None, runner=None):
+    """runner 注入点（测试用）；默认：绝对 git + 净化环境 + 固定 GIT_DIR + 关 commit-graph。"""
+    if runner is not None:
+        return runner(repo, args, timeout)
+    cmd = [GIT_BIN, "-c", "core.commitGraph=false", "-C", repo] + list(args)
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=_git_env(repo))
+
+
+def _out(res):
+    return (getattr(res, "stdout", "") or "").strip()
+
+
+def rev_parse(repo, ref):
+    try:
+        r = _git(repo, ["rev-parse", "--verify", "%s^{commit}" % ref])
+    except Exception:  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
+        return None
+    return _out(r) if r.returncode == 0 and _HEX40.match(_out(r)) else None
+
+
+def commit_exists(repo, sha):
+    if not isinstance(sha, str) or not _HEX40.match(sha):
+        return False
+    try:
+        r = _git(repo, ["cat-file", "-e", "%s^{commit}" % sha])
+    except Exception:  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
+        return False
+    return r.returncode == 0
+
+
+def is_ancestor(repo, older, newer):
+    try:
+        r = _git(repo, ["merge-base", "--is-ancestor", older, newer])
+    except Exception:  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
+        return False
+    return r.returncode == 0
+
+
+def merge_base(repo, a, b):
+    try:
+        r = _git(repo, ["merge-base", a, b])
+    except Exception:  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
+        return None
+    return _out(r) if r.returncode == 0 and _HEX40.match(_out(r)) else None
+
+
+def tree_oid(repo, sha):
+    """<sha>^{tree} 的 40-hex OID（输出用于证据绑定）。"""
+    try:
+        r = _git(repo, ["rev-parse", "%s^{tree}" % sha])
+    except Exception:  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
+        return None
+    return _out(r) if r.returncode == 0 and _HEX40.match(_out(r)) else None
+
+
+def cat_blob(repo, oid):
+    """按 oid 读 blob 原始字节（不依赖路径解析，newline 路径安全）。"""
+    try:
+        r = subprocess.run([GIT_BIN, "-c", "core.commitGraph=false", "-C", repo, "cat-file", "blob", oid],
+                           capture_output=True, timeout=60, env=_git_env(repo))
+    except Exception:  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def blob(repo, sha, path):
+    """从对象库读 <sha>:<path> 的原始字节；不存在返回 None。"""
+    if not commit_exists(repo, sha):
+        return None
+    try:
+        r = subprocess.run([GIT_BIN, "-c", "core.commitGraph=false", "-C", repo,
+                            "show", "%s:%s" % (sha, path)],
+                           capture_output=True, timeout=30, env=_git_env(repo))
+    except Exception:  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def list_tree(repo, sha, subdir):
+    """返回 {相对 subdir 路径: {mode,type,oid,data}}；ls-tree -r -z 原始字节解析（换行/特殊名安全）。
+    不静默丢条目：非 blob / symlink(mode 120000) / gitlink(type commit) 也保留（data=None），由调用方判错。
+    """
+    out = {}
+    if not commit_exists(repo, sha):
+        return out
+    r = subprocess.run([GIT_BIN, "-c", "core.commitGraph=false", "-C", repo,
+                        "ls-tree", "-r", "-z", sha, "--", subdir],
+                       capture_output=True, timeout=120, env=_git_env(repo))
+    if r.returncode != 0:
+        return out
+    prefix = subdir.rstrip("/") + "/"
+    for chunk in r.stdout.split(b"\0"):
+        if not chunk:
+            continue
+        meta, _, raw_path = chunk.partition(b"\t")
+        parts = meta.decode("ascii", "replace").split()
+        if len(parts) < 3:
+            continue
+        mode, typ, oid = parts[0], parts[1], parts[2]
+        path = raw_path.decode("utf-8", "surrogateescape")
+        rel = path[len(prefix):] if path.startswith(prefix) else path
+        data = cat_blob(repo, oid) if typ == "blob" else None
+        out[rel] = {"mode": mode, "type": typ, "oid": oid, "data": data}
+    return out
+
+
+def _ci_is_trusted(ci_trusted, expected_names):
+    if ci_trusted is not None:
+        return bool(ci_trusted)
+    return (os.environ.get("GITHUB_ACTIONS") == "true"
+            and os.environ.get("GITHUB_EVENT_NAME") in expected_names)
+
+
+def resolve_api_anchor(repo, ref, remote="origin", timeout=API_TIMEOUT, runner=None):
+    """local-audit 可选：git ls-remote 取远端 ref。超时/失败 → rc=2；从不用于 CI pr/push。"""
+    try:
+        r = _git(repo, ["ls-remote", remote, ref], timeout=timeout, runner=runner)
+    except subprocess.TimeoutExpired:
+        return AnchorDecision(2, reason="ANCHOR_API_TIMEOUT", detail="ls-remote > %ss" % (timeout,))
+    except Exception as e:  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
+        return AnchorDecision(2, reason="ANCHOR_API_UNAVAILABLE", detail=str(e)[:200])
+    if r.returncode != 0:
+        return AnchorDecision(2, reason="ANCHOR_API_UNAVAILABLE", detail=_out(r)[:200])
+    lines = [l for l in _out(r).splitlines() if l.strip()]
+    if not lines:
+        return AnchorDecision(2, reason="ANCHOR_API_EMPTY", detail="ls-remote returned no ref")
+    sha = lines[0].split()[0]
+    if not _HEX40.match(sha):
+        return AnchorDecision(2, reason="ANCHOR_API_BAD_SHA", detail=sha[:80])
+    return AnchorDecision(0, sha=sha, source="api:%s" % ref, local_only=True)
+
+
+def _ok(sha, source, local_only=False):
+    return AnchorDecision(0, sha=sha, source=source, local_only=local_only)
+
+
+def _bad(reason, detail="", local_only=False):
+    return AnchorDecision(2, reason=reason, detail=detail, local_only=local_only)
+
+
+def find_git_anomalies(repo):
+    """对象视图异常（fail-closed）：replace refs / grafts / alternates / shallow / promisor。
+    返回 [(reason, detail), ...]。"""
+    import glob as _glob
+    bad = []
+    try:
+        r = _git(repo, ["for-each-ref", "refs/replace", "--format=%(refname)"])
+        if r.returncode == 0 and _out(r).strip():
+            bad.append(("ANCHOR_REPLACE_DETECTED", "refs/replace: " + ",".join(_out(r).splitlines()[:3])))
+    except Exception:  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
+        pass
+    gd = _git_dir_of(repo)
+    if gd:
+        gp = os.path.join(gd, "info", "grafts")
+        if os.path.isfile(gp) and os.path.getsize(gp) > 0:
+            bad.append(("ANCHOR_REPLACE_DETECTED", "grafts file non-empty: %s" % gp))
+        alt = os.path.join(gd, "objects", "info", "alternates")
+        if os.path.isfile(alt) and os.path.getsize(alt) > 0:
+            bad.append(("ANCHOR_ALTERNATES_DETECTED", "objects/info/alternates: %s" % alt))
+        if os.path.isfile(os.path.join(gd, "shallow")):
+            bad.append(("ANCHOR_SHALLOW_DETECTED", "shallow file present (need full-depth clone): %s" % gd))
+        prom = _glob.glob(os.path.join(gd, "objects", "pack", "*.promisor"))
+        if prom:
+            bad.append(("ANCHOR_PROMISOR_DETECTED", "promisor packs: " + ",".join(os.path.basename(x) for x in prom[:3])))
+    return bad
+
+
+def find_replace_or_grafts(repo):
+    """兼容旧调用：返回第一条 anomaly 的 detail（无则 None）。"""
+    a = find_git_anomalies(repo)
+    return a[0][1] if a else None
+
+
+def _anchor_pr(repo, h, event, ci_trusted):
+    if not _ci_is_trusted(ci_trusted, ("pull_request", "pull_request_target")):
+        return _bad("ANCHOR_EVENT_UNTRUSTED", "pr anchor only from CI-trusted event payload")
+    if not isinstance(event, dict):
+        return _bad("ANCHOR_EVENT_MISSING", "pr mode needs event payload")
+    pr = event.get("pull_request") or {}
+    cand = (pr.get("base") or {}).get("sha")
+    ev_head = (pr.get("head") or {}).get("sha")
+    if not isinstance(cand, str) or not _HEX40.match(cand):
+        return _bad("ANCHOR_MISSING", "event.pull_request.base.sha missing/invalid")
+    if not isinstance(ev_head, str) or not _HEX40.match(ev_head):
+        return _bad("ANCHOR_MISSING", "event.pull_request.head.sha missing/invalid (binding required)")
+    return _anchor_pr_checks(repo, h, cand, ev_head)
+
+
+def _anchor_pr_checks(repo, h, cand, ev_head):
+    if ev_head != h:
+        return _bad("ANCHOR_HEAD_MISMATCH", "event head %s != checkout %s" % (ev_head[:12], h[:12]))
+    if cand == h:
+        return _bad("ANCHOR_SELF", "base.sha == HEAD (self anchor)")
+    if not commit_exists(repo, cand):
+        return _bad("ANCHOR_UNREACHABLE", "base %s not in object db" % cand[:12])
+    if merge_base(repo, cand, h) is None:
+        return _bad("ANCHOR_NO_MERGE_BASE", "no merge-base(base, head)")
+    return _ok(cand, "event:pr")
+
+
+def _anchor_push(repo, h, event, ci_trusted, protected_refs):
+    if not _ci_is_trusted(ci_trusted, ("push",)):
+        return _bad("ANCHOR_EVENT_UNTRUSTED", "push anchor only from CI-trusted event payload")
+    if not isinstance(event, dict):
+        return _bad("ANCHOR_EVENT_MISSING", "push-main needs event payload")
+    before = event.get("before")
+    after = event.get("after")
+    if not isinstance(before, str) or not _HEX40.match(before):
+        return _bad("ANCHOR_MISSING", "event.before/after missing/invalid")
+    if not isinstance(after, str) or not _HEX40.match(after):
+        return _bad("ANCHOR_MISSING", "event.before/after missing/invalid")
+    return _anchor_push_checks(repo, h, event, before, after, protected_refs)
+
+
+def _anchor_push_checks(repo, h, event, before, after, protected_refs):
+    if before == ZERO_SHA:
+        return _bad("ANCHOR_ZERO", "first push / new branch: no trusted anchor (bootstrap required)")
+    if before == after or before == h:
+        return _bad("ANCHOR_SELF", "before == after/head (self anchor)")
+    if after != h:
+        return _bad("ANCHOR_HEAD_MISMATCH", "event.after %s != HEAD %s" % (after[:12], h[:12]))
+    if protected_refs is not None and event.get("ref") not in protected_refs:
+        return _bad("ANCHOR_REF_NOT_PROTECTED",
+                    "event.ref %r not in protected_refs %r" % (event.get("ref"), list(protected_refs)))
+    if not commit_exists(repo, before):
+        return _bad("ANCHOR_UNREACHABLE", "before %s not in object db" % before[:12])
+    if not is_ancestor(repo, before, after):
+        return _bad("ANCHOR_NOT_ANCESTOR", "before is not an ancestor of after")
+    return _ok(before, "event:push")
+
+
+def _release_tags(repo, policy_raw):
+    """T4c3 AUD-09：release 候选 tag 按 policy.anchor.tag_prefix 过滤；bootstrap_tag 单独返回。"""
+    anchor_cfg = (policy_raw or {}).get("anchor") or {}
+    prefix = anchor_cfg.get("tag_prefix")
+    r = _git(repo, ["tag", "--sort=-v:refname"])
+    tags = [t.strip() for t in _out(r).splitlines() if t.strip()] if r.returncode == 0 else []
+    if isinstance(prefix, str) and prefix:
+        tags = [t for t in tags if t.startswith(prefix)]
+    return tags, anchor_cfg.get("bootstrap_tag")
+
+
+def _prev_stable_tag(tag, tags):
+    prev = [t for t in tags if t != tag]
+    return prev[0] if prev else None
+
+
+def _anchor_release(repo, h, event, policy_raw=None):
+    if not isinstance(event, dict):
+        return _bad("ANCHOR_EVENT_MISSING", "release needs event payload")
+    rel = event.get("release") or {}
+    tag = rel.get("tag_name") or str(event.get("ref") or "").replace("refs/tags/", "")
+    if not tag:
+        return _bad("ANCHOR_EVENT_MISSING", "release needs release.tag_name or ref refs/tags/<t>")
+    tags, bootstrap_tag = _release_tags(repo, policy_raw)
+    if isinstance(bootstrap_tag, str) and bootstrap_tag and tag == bootstrap_tag:
+        return _bad("RELEASE_BOOTSTRAP_REQUIRED",
+                    "tag %r is the bootstrap tag (first tag / bootstrap record not supported)" % tag)
+    cand_tag = _prev_stable_tag(tag, tags)
+    if cand_tag is None:
+        return _bad("RELEASE_BOOTSTRAP_REQUIRED",
+                    "no previous stable tag before %r (first tag / bootstrap not supported)" % tag)
+    cand = rev_parse(repo, cand_tag + "^{commit}")
+    if not cand:
+        return _bad("ANCHOR_UNREACHABLE", "previous tag %s does not peel to a commit" % cand_tag)
+    if cand == h:
+        return _bad("ANCHOR_SELF", "previous tag %s points at HEAD (self anchor)" % cand_tag)
+    if not is_ancestor(repo, cand, h):
+        return _bad("ANCHOR_NOT_ANCESTOR", "previous tag %s is not an ancestor of target" % cand_tag)
+    return _ok(cand, "tag:%s" % cand_tag)
+
+
+def _anchor_local(repo, h, base):
+    if base is None:
+        return _bad("LOCAL_BASE_REQUIRED", "local-audit requires explicit --base <sha>", local_only=True)
+    if not isinstance(base, str) or not _HEX40.match(base):
+        return _bad("ANCHOR_MISSING", "base must be 40-hex sha", local_only=True)
+    if base == h:
+        return _bad("ANCHOR_SELF", "base == HEAD (self anchor)", local_only=True)
+    if not commit_exists(repo, base):
+        return _bad("ANCHOR_UNREACHABLE", "base %s not in object db" % base[:12], local_only=True)
+    return _ok(base, "local-arg", local_only=True)
+
+
+def resolve_anchor(repo, *, mode, event=None, base=None, head=None, ci_trusted=None, protected_refs=None,
+                   policy_raw=None):
+    """唯一锚入口。返回 AnchorDecision；rc=0 才可继续，否则一律 UNVERIFIED(2)。
+    policy_raw（可选，release 用）：读 anchor.tag_prefix / anchor.bootstrap_tag（AUD-09）。"""
+    anomalies = find_git_anomalies(repo)
+    if anomalies:
+        return _bad(anomalies[0][0], anomalies[0][1])
+    h = head or rev_parse(repo, "HEAD")
+    if not h or not _HEX40.match(h):
+        return _bad("ANCHOR_NO_HEAD", "cannot resolve HEAD commit in %s" % repo)
+    handlers = {
+        "pr": lambda: _anchor_pr(repo, h, event, ci_trusted),
+        "push-main": lambda: _anchor_push(repo, h, event, ci_trusted, protected_refs),
+        "release": lambda: _anchor_release(repo, h, event, policy_raw),
+        "local-audit": lambda: _anchor_local(repo, h, base),
+    }
+    fn = handlers.get(mode)
+    if fn is None:
+        return _bad("ANCHOR_UNKNOWN_MODE", "unknown mode %r" % (mode,))
+    return fn()

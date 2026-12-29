@@ -1,0 +1,23 @@
+{
+ "package": "memory_summary_hook",
+ "recorded_at": "2026-12-13",
+ "runner": "tests/golden/run_matrix.py",
+ "note": "synthetic inputs only; golden freezes behaviour, correctness is covered elsewhere",
+ "cases": [
+  {
+   "id": "MS1_clean",
+   "fn": "_threat_scan",
+   "file": "tools/golden/memory_summary_hook/cases/MS1_clean.json"
+  },
+  {
+   "id": "MS2_numbers",
+   "fn": "_threat_scan",
+   "file": "tools/golden/memory_summary_hook/cases/MS2_numbers.json"
+  },
+  {
+   "id": "MS3_guard",
+   "fn": "_apply_constraint_guard",
+   "file": "tools/golden/memory_summary_hook/cases/MS3_guard.json"
+  }
+ ]
+}

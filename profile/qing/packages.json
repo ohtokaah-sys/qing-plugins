@@ -1,0 +1,15 @@
+{
+ "profile": "qing",
+ "note": "T6c1：ci_checks 结构/hook 检查的包清单（数据源；改此文件即改变 ci_checks 枚举，缺/坏/空 → fail-closed）。",
+ "packages": [
+  "l0-safety-guard",
+  "destructive-gate",
+  "injection-guard",
+  "conclusion-anchor",
+  "cron-create-gate",
+  "intent-drift-guard",
+  "memory_summary_hook",
+  "system_prompt_stability",
+  "claim-verify-gate"
+ ]
+}

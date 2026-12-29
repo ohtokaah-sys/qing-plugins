@@ -1,0 +1,10 @@
+{
+ "args": [
+  "terminal",
+  {
+   "command": "uname -a"
+  }
+ ],
+ "fn": "_scan_tool_call",
+ "id": "N2_local_cmd"
+}

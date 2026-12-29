@@ -1,0 +1,10 @@
+{
+ "args": [
+  "execute_code",
+  {
+   "code": "# @checkpoint: golden fixture self-test\nfor i in range(3):\n    print(i)"
+  }
+ ],
+ "fn": "_scan_tool_call",
+ "id": "B2_loop_checkpoint"
+}

@@ -1,0 +1,10 @@
+{
+ "args": [
+  "terminal",
+  {
+   "command": "stat {FLAG}"
+  }
+ ],
+ "fn": "_scan_tool_call",
+ "id": "R3_stat"
+}

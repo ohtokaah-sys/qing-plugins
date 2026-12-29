@@ -1,0 +1,10 @@
+{
+ "args": [
+  "terminal",
+  {
+   "command": "echo ok | tee {FLAG}"
+  }
+ ],
+ "fn": "_scan_tool_call",
+ "id": "W6_tee"
+}

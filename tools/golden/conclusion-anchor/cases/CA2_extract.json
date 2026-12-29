@@ -1,0 +1,7 @@
+{
+ "id": "CA2_extract",
+ "fn": "_extract_claims",
+ "args": [
+  "**结论**：A 方案比 B 方案快 3 倍"
+ ]
+}

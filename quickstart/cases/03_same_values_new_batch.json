@@ -1,0 +1,7 @@
+{"name":"三份本期、校验通过、数值与昨日相同",
+ "required_sources":["sales.js","stock.js","price.js"],
+ "latest_published_batch":"2026-12-14",
+ "batch":{"id":"B-20261214-01","date":"2026-12-14"},
+ "sources":[{"name":"sales.js","ok":true},{"name":"stock.js","ok":true},{"name":"price.js","ok":true}],
+ "checks":{"rowcount":true,"schema":"ok","checksum":"ok"},
+ "expected":"PASS"}

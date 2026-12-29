@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "qing-plugins"
+version = "0.1.0"
+description = "Hermes 网关层机械门禁插件集（脱敏公开版）：注入防护、破坏性操作拦截、成本/授权/声明一致性等 hook 插件"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+keywords = ["hermes", "plugins", "guardrails", "gate", "prompt-injection"]
+classifiers = [
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+]
+
+# ===== B3：本仓没有「pip 安装成可导入库」这个分发形态 =====
+# 插件的部署形态是「把 packages/<pkg>/ 整个目录拷进 ~/.hermes/plugins/」（见 README
+# 「快速开始」），由 Hermes 按目录加载；不存在 import qing_plugins 这个入口。
+# 早先用 package-dir + packages.find 会把 9 个含连字符的目录名（如 l0-safety-guard/）
+# 原样塞进 site-packages——连字符不是合法 Python 包名，装完既 import 不到，又污染环境。
+# 故显式置空：`pip install .` 只落 qing_plugins-*.dist-info（元数据），不落任何模块。
+# 若将来真要提供可导入 API：新增顶层 qing_plugins/ 包（C08 约定的命名空间）并用
+# package-dir 把 packages/<pkg>/ 映射进去——那是结构性变更，不在本文件范围内。
+[tool.setuptools]
+packages = []

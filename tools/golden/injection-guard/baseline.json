@@ -1,0 +1,20 @@
+[
+ {
+  "fn": "_strip_fence",
+  "id": "IG1_strip_fence",
+  "out": "hello"
+ },
+ {
+  "fn": "_l1_findings_text",
+  "id": "IG2_l1_text",
+  "out": ""
+ },
+ {
+  "fn": "_parse_l2_verdict",
+  "id": "IG3_parse_l2",
+  "out": {
+   "reason": "fixture",
+   "risk": "high"
+  }
+ }
+]

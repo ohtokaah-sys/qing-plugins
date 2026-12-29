@@ -1,0 +1,10 @@
+{
+ "args": [
+  "execute_code",
+  {
+   "code": "open(\"{FLAG}\",\"w\").close()"
+  }
+ ],
+ "fn": "_scan_tool_call",
+ "id": "W9_py_open"
+}

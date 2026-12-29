@@ -1,0 +1,31 @@
+# release-gate.policy.example.yaml —— 泛用发布门禁策略示例（acme / globex，无任何真实组织/人/路径）
+# 用法: python3 tools/release_gate_policy.py check <本文件>   → rc=0 才可被门禁消费
+version: 1
+repo:
+  provider: github                  # github | gitlab | gitea | local-git | generic-git
+  slug: acme-a/widget
+  protected_refs: [refs/heads/main]
+anchor:
+  provider: event                   # event | api | tag | ledger
+  ref: refs/heads/main
+  tag_prefix: null
+  ledger_path: null
+  bootstrap_tag: gate-bootstrap-1
+identity:
+  default: deny                     # deny | unverified
+  allowed_emails: [release-bot@acme.example]
+  allowed_email_domains: [acme.example]
+  allowed_bot_idents: ["dependabot[bot]"]
+  allowed_sha_exceptions: []
+  signed_commits: if-present        # required | if-present | off
+  allowed_signing_keys: []
+scope:
+  auto_discover: true
+  include: ["**/*.py"]
+  exclude:
+    - {glob: "tests/**", reason: "测试夹具不属于运行时攻击面", owner: release-team}
+  name_aliases: []
+ratchet:
+  source: anchor                    # anchor | none
+verdicts:
+  unverified_exit_code: 2

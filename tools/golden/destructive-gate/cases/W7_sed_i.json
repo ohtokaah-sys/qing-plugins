@@ -1,0 +1,10 @@
+{
+ "args": [
+  "terminal",
+  {
+   "command": "sed -i 's/a/b/' {FLAG}"
+  }
+ ],
+ "fn": "_scan_tool_call",
+ "id": "W7_sed_i"
+}

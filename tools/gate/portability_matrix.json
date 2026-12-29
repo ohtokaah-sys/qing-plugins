@@ -1,0 +1,121 @@
+{
+ "version": 1,
+ "note": "T7b portability matrix：tested=true 必须有 evidence（真实跑过的夹具/命令）；棘轮只降不升（升格需更新 baseline 并复核）。",
+ "cells": [
+  {
+   "id": "provider=github/anchor=api/clone=normal/history=full/encoding=utf8/lang=python",
+   "tested": true,
+   "evidence": "repo ci_entry --json 30/30 (T7a HEAD 8d52353) + t7a coverage 212 files"
+  },
+  {
+   "id": "provider=github/anchor=api/clone=normal/history=full/encoding=utf8/lang=shell",
+   "tested": true,
+   "evidence": "t7a coverage real repo .sh 6 files parsed; t7a_selftest shell_* 14 cases"
+  },
+  {
+   "id": "provider=github/anchor=api/clone=normal/history=full/encoding=utf8/lang=javascript",
+   "tested": true,
+   "evidence": "t7a js_no_adapter_unverified: UNVERIFIED rc2 no-adapter-for"
+  },
+  {
+   "id": "provider=github/anchor=api/clone=normal/history=full/encoding=utf8/lang=go",
+   "tested": true,
+   "evidence": "t7a go_no_adapter_unverified: UNVERIFIED rc2 no-adapter-for"
+  },
+  {
+   "id": "provider=local/anchor=event/clone=normal/history=full/encoding=utf8/lang=python",
+   "tested": true,
+   "evidence": "t7b_selftest env_policy local+event pass"
+  },
+  {
+   "id": "provider=gitlab/anchor=api/clone=normal/history=full/encoding=utf8/lang=python",
+   "tested": false,
+   "evidence": null
+  },
+  {
+   "id": "provider=gitea/anchor=api/clone=normal/history=full/encoding=utf8/lang=python",
+   "tested": false,
+   "evidence": null
+  },
+  {
+   "id": "provider=generic-git/anchor=api/clone=normal/history=full/encoding=utf8/lang=python",
+   "tested": false,
+   "evidence": null
+  },
+  {
+   "id": "clone=shallow/history=truncated/detection",
+   "tested": true,
+   "evidence": "t7b_selftest shallow probe + base_reachable False"
+  },
+  {
+   "id": "clone=shallow/gate-run",
+   "tested": true,
+   "evidence": "T7c1 shallow clone (/tmp/t7c1_shallow2, depth1): local-audit --base HEAD~1 rc2 counts pass14/unverified13; context unverified ANCHOR_SHALLOW_DETECTED; pr mode rc2 同 counts (无假 PASS)"
+  },
+  {
+   "id": "clone=empty/detection",
+   "tested": true,
+   "evidence": "t7b_selftest empty probe commits=0 no-commits"
+  },
+  {
+   "id": "clone=empty/gate-run",
+   "tested": false,
+   "evidence": null
+  },
+  {
+   "id": "clone=bare/detection",
+   "tested": true,
+   "evidence": "t7b_selftest bare probe"
+  },
+  {
+   "id": "clone=bare/gate-run",
+   "tested": false,
+   "evidence": null
+  },
+  {
+   "id": "clone=worktree/detection",
+   "tested": true,
+   "evidence": "t7b_selftest worktree probe"
+  },
+  {
+   "id": "clone=worktree/gate-run",
+   "tested": true,
+   "evidence": "repo itself is linked worktree; ci_entry 30/30"
+  },
+  {
+   "id": "base=non-ancestor/detection",
+   "tested": true,
+   "evidence": "t7b_selftest is_ancestor False"
+  },
+  {
+   "id": "encoding=gbk/lang=python",
+   "tested": true,
+   "evidence": "t7b_selftest gbk -> files_unparsed rc2"
+  },
+  {
+   "id": "filename=non-ascii-emoji-fullwidth/lang=python",
+   "tested": true,
+   "evidence": "t7b_selftest coverage+reconcile+name scan"
+  },
+  {
+   "id": "pyver=3.14",
+   "tested": true,
+   "evidence": "this repo: Python 3.14.9 (python3 -V)"
+  },
+  {
+   "id": "pyver=3.10",
+   "tested": true,
+   "evidence": "docker python:3.10-slim+git (Python 3.10.22, uid1000, ro mount): selftest/t5c1/t5c2/t6c1/t6c2/t7a/t7b/reconcile --full/manifest --check/matrix_check 全部 rc0 (131s)"
+  },
+  {
+   "id": "pyver=3.11",
+   "tested": true,
+   "evidence": "docker python:3.11-slim+git (Python 3.11.18, uid1000, ro mount): 同 10 命令全部 rc0 (118s)"
+  },
+  {
+   "id": "blackbox=ci_entry--repo--profile",
+   "tested": true,
+   "evidence": "T7c2 t7c2_selftest 15/15: 6 clean synthetic repos blackbox rc0; ci_entry --repo <synth> --json rc0; env/alias/secret/scope rc1; js/gbk/no-policy/gitlab rc2; shallow rc2"
+  }
+ ]
+}
