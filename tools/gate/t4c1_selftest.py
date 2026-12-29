@@ -28,7 +28,7 @@ def _wf_perm_issues(text):
         bad.append("approval reachability missing (GATE_GH_TOKEN / PR number / user.login)")
     if re.search(r"^\s+[\w-]+:\s*write\b", text, re.M):
         bad.append("write permission present")
-    if "secrets." in text:
+    if re.search(r"secrets\.(?!GATE_NAME_ALIAS_KEY\b)", text):
         bad.append("secrets referenced")
     return bad
 

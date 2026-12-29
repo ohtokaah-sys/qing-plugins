@@ -8,9 +8,12 @@
 #   - pull_request_target: the workflow definition AND the checkout are the BASE branch
 #     (github.event.pull_request.base.sha). PR head code is NEVER checked out or executed;
 #     head is passed only as a sha (data) for git object reads by the BASE control plane.
-#   - No secrets, no write permissions, no required status context (shadow-only until T8).
+#   - Only GATE_NAME_ALIAS_KEY secret for HMAC name-hygiene; no write permissions, no required status context (shadow-only until T8).
 #   - fetch-depth: 0 keeps full history so anchor/shallow detection is not fail-closed.
 name: gate-shadow
+
+env:
+  GATE_NAME_ALIAS_KEY: ${{ secrets.GATE_NAME_ALIAS_KEY }}
 
 on:
   pull_request_target:
