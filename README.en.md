@@ -4,15 +4,15 @@
 
 A set of **gateway-layer (hook layer) mechanical gate plugins**: the rules are not in the prompt, they are in the hook — the model cannot read them and cannot change them. Each plugin corresponds to one rule that has already caused an incident, and enforces it with code rather than with reminders.
 
-## Current release status (iteration 11, 2026-12-29)
+## Current release status (iteration 12, 2026-12-30)
 
-- **Shadow-only**: the release gate really runs and uploads an artifact, but it is **not a required check and does not block merges**; enforcement is not enabled. Platform residuals (same-name required-check spoofing, candidate-editable required contexts, solo-owner protection window, first-push behavior) are listed separately; no enforced gate is claimed.
-- The public repository has a **clean history** (6 noreply commits); legacy history is kept only in a private archive and is not publicly reachable; the current tree/history contains no real names, personal Gmail, or old exceptions.
+- **Shadow-only (enforcement not enabled)**: the release gate really runs and uploads an artifact, but it is **not a required check and does not block merges**. `--shadow` is a switch on the same kernel (`--mode pr|push-main --shadow` adds a `shadow` block to the artifact; `--mode shadow` is a local report-only mode with a self-anchored single run and no appended context item); the workflow runs on `pull_request` and `push(main)`. Platform residuals F01, F04, F06, F10 are listed separately; no enforced gate is claimed.
+- The public repository has a **clean history** (all noreply commits; count as printed by `git rev-list --count HEAD`; relative to remote main, `git rev-list --count 6774267..HEAD` was 61 before this documentation round); legacy history is kept only in a private archive and is not publicly reachable; the current tree/history contains no real names, personal Gmail, or old exceptions.
 - Protection: six required contexts (`portable (3.10/3.11/3.12)`, `secrets`, `full`, `evidence`); strict, enforce_admins, reviews=1.
 - `tools/check_name_hygiene.py` aliases are **HMAC** entries in policy (`hmac-sha256:<len>:<hex>`) plus a canary; `GATE_NAME_ALIAS_KEY` lives only in CI secret/local env, never in the repo; missing/wrong/rotated key fail-closed (rc2). CI injects it only in the `make ci`/`make evidence` steps; shadow only in the `Run shadow gate` step.
-- Evidence: 37/37 gate self-tests, GateManifest 31 items, quality 185 files DEBT0, both TEST_BASELINE rows match, attack battery 0 VULN; CI and shadow artifact are in Actions.
+- Evidence (measured 2026-12-30 by T12-7 on baseline `e3edb78`): 47 gate self-test modules (`ls tools/gate/*_selftest.py | wc -l`=47; full runner on the maintainer's verify4 run: total=47 pass=42 fail=0 unverified=5); `python3 -m tools.gate.manifest --check` → `MANIFEST-CHECK OK` (rc0, items=33); `python3 tools/quality_checks.py --root . --baseline tools/quality_baseline.json --thresholds tools/quality_thresholds.json --assert-debt` → files=199 hard_fail=0 DEBT now=0 (rc0); `python3 tools/pr_gate_checks.py --selftest` → ALL PASS (rc0); `python3 tests/generalization/attack_battery.py --tree . --gate` → controls_ok=True reproduced=0 guarded=28 (rc0); TEST_BASELINE was not re-run this round; CI/shadow artifact byte sizes were not read back this round (unverified).
 - Bilingual article: <https://github.com/ohtokaah-sys/knowledge-base/blob/master/articles/release-gate-self-evidence-en.md> / [中文](https://github.com/ohtokaah-sys/knowledge-base/blob/master/articles/release-gate-self-evidence-zh.md).
-- Docs round: independent T9 first synced the Hermes internal documentation ledger; this repository's docs were synced by the maintainer in T9b against the final tree (README/KNOWN_LIMITS/ADOPTION_GUIDE/policy comments). Residual P2s are listed in `KNOWN_LIMITS.md`.
+- Docs round: iteration 12 T12-7 (independent session) synced counts and claims in this file/README.en/KNOWN_LIMITS/ADOPTION_GUIDE against the final tree; residuals (including P1-09 residual and P2) are listed in `KNOWN_LIMITS.md`.
 
 ## Run it in 5 minutes
 
@@ -38,6 +38,7 @@ if `ci_entry.py` is red, read the `== [i/n] 步名 ==` sections it prints — th
 - Hook points in use: `pre_llm_call` / `pre_tool_call` / `post_tool_call` / `transform_tool_result` / `transform_llm_output` (the architecture diagram marks which plugin hangs where).
 - Changing frameworks means rewriting the integration layer: the enforcement rules (YAML + environment variables) and the logic inside each package can be carried over, **the wiring must be rewritten** — it lives in each package's own `__init__.py` and `plugin.yaml` (the package list is as printed by `ls -d packages/*/`); the decoupling route and non-local dependencies are in `docs/PORTABILITY.md`.
 - No multi-tenancy / SaaS: state lives only in local files and in-process, with no tenant isolation and no central control plane.
+- **Adopting this release gate on any repo** (write one `release-gate.policy.yaml`: anchor event/api/tag/ledger, identity/trust root/scope configured explicitly, three-state rc 0/1/2, synthetic third-party repo battery, known limits): see [`docs/ADOPTION_GUIDE.md`](docs/ADOPTION_GUIDE.md) (Chinese is authoritative).
 
 **Download and run (standalone demo package)**: `examples/governed-agent-30min/` is also packaged separately as a **history-free, unpack-and-run** package, see
 [Releases · v0.1.0-demo](https://github.com/ohtokaah-sys/qing-plugins/releases/tag/v0.1.0-demo)
@@ -84,7 +85,7 @@ rewriting / reminding / logging, with the strength stated in the "Type" column o
 
 ## Test layering
 
-- `make ci` is the **single authoritative gate**: `tools/ci_entry.py` chains nine steps (`ci_checks` items → privacy scan → baseline recompute →
+- `make ci` is the **single authoritative gate**: `tools/ci_entry.py` chains 21 steps (`ci_entry.py --list` prints them; includes `attack_battery`): `ci_checks` items → privacy scan → baseline recompute →
   degradation fixtures + entry contract → adopt smoke → git_meta metadata → cross_engine coverage → demo + mutants → 30-minute slice). `make ci` is only sugar;
   machines without make run `python3 tools/ci_entry.py` directly
   (`--json` / `--only` contract in [`docs/PORTABILITY.md`](docs/PORTABILITY.md) §7; `--list` prints step names only, step→command is in `--help`).
@@ -154,7 +155,7 @@ and packages load normally without them). Every number below is produced on the 
 | `python3 tools/run_golden_all.py` | `SUMMARY golden packages=… ran=… skip_env=… cases=… fail=0` (**numbers as printed by the command**) |
 | `python3 -S tools/run_golden_all.py` (no PyYAML) | same as above (as printed by the command) |
 
-**These three places are not the same number**: the per-item check count of `ci_checks` (real output in the table above), the count merged by the nine-step chain (an observed value, not a formula — read the final line of `make ci`), and `cases=` is the 9-package golden matrix.
+**These three places are not the same number**: the per-item check count of `ci_checks` (real output in the table above), the count merged by the 21-step chain (an observed value, not a formula — read the final line of `make ci`), and `cases=` is the 9-package golden matrix.
 The four counts (legacy 34 cases / package contract 9 / package smoke 35 functions / golden 77 cases) **cover the same batch of 9 packages and must not be added together**;
 granularity and denominators, per-item re-run commands, and why they cannot be added — all in [`docs/METRICS.md`](docs/METRICS.md) §4.
 SKIP behavior without PyYAML and its impact: `KNOWN_LIMITS.md` KL-13.
@@ -177,7 +178,7 @@ bash quickstart/check.sh      # or make adopt: copy into an empty directory and 
 
 Going green requires three independent results to agree: the `expected` field of the case, the baseline conclusions in [quickstart/golden.tsv](quickstart/golden.tsv), and the `结论：X` printed by `run.py`. If any of the three disagrees, or a case has no `expected` at all, it exits non-zero — "I cannot find anything wrong" is not the same as "it is right". It also runs one negative control: change some case's `expected` to a wrong value on purpose, and `run.py` must refuse; if this step goes red, `run.py`'s own expectation comparison has been hollowed out.
 
-**Platform prerequisites (only what has been run)**: what has been measured is Linux + bash + python3 + make + PyYAML (3 cases in `make test` read `plugin.yaml`, and without PyYAML they are counted as case-level SKIP, so it qualifies as a prerequisite); machines without make run `python3 tools/ci_entry.py` directly, and that path itself depends only on the standard library and runs the same nine-step chain. Not yet measured: macOS has never been run once; Windows only reaches single points — the `msvcrt` branch of `packages/l0-safety-guard/_platform_lock.py` and the symlink→junction→directory-copy three-level degradation of `tests/golden/run_matrix.py` were branched from a real run report on Windows 11 + py3.13 (see the comments in those two files), but the whole `make ci` / `ci_entry` has **not** been run on Windows, so this reads "not yet measured", not "supported".
+**Platform prerequisites (only what has been run)**: what has been measured is Linux + bash + python3 + make + PyYAML (3 cases in `make test` read `plugin.yaml`, and without PyYAML they are counted as case-level SKIP, so it qualifies as a prerequisite); machines without make run `python3 tools/ci_entry.py` directly, and that path itself depends only on the standard library and runs the same 21-step chain. Not yet measured: macOS has never been run once; Windows only reaches single points — the `msvcrt` branch of `packages/l0-safety-guard/_platform_lock.py` and the symlink→junction→directory-copy three-level degradation of `tests/golden/run_matrix.py` were branched from a real run report on Windows 11 + py3.13 (see the comments in those two files), but the whole `make ci` / `ci_entry` has **not** been run on Windows, so this reads "not yet measured", not "supported".
 
 **This repo is not distributed as a Python package**: `pip install .` only installs metadata (`qing_plugins-*.dist-info`) and produces no importable module — `import qing_plugins` does not exist, and `pyproject.toml` is used only to declare metadata. There is exactly one way to install: copy the whole `packages/<pkg>/` directory into `~/.hermes/plugins/` (as in the `cp -r` above).
 

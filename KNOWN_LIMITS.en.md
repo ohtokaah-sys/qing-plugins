@@ -9,7 +9,7 @@
 > Principle: **only what can be mechanically proven may be written down**; nothing listed here is a "known risk, already recorded" style disclaimer — each is debt with an ID and a way to re-run it.
 > The sentence "every entry has a re-run line" was checked item by item on 2026-12-14: until then KL-03/07/12/14 had only the disposition and the measurement and no pasteable re-run command; this round filled them in (see the 2026-12-14 re-run line in each entry).
 > The numbers on a re-run line are the values seen at the moment the command ran; where the old hand-copied numbers in this document conflict with them, the command wins (the old numbers in KL-04/KL-05 have been replaced by on-the-spot values).
-> Last updated: 2026-12-14 (re-run lines added for KL-03/07/12/14; KL-04's readings that conflicted with the on-the-spot value swapped out; KL-05's title changed to "no longer valid"; KL-13 given its number convention); 2026-12-15 added KL-16 (cross-engine coverage corpus)
+> Last updated: 2026-12-14 (re-run lines added for KL-03/07/12/14; KL-04's readings that conflicted with the on-the-spot value swapped out; KL-05's title changed to "no longer valid"; KL-13 given its number convention); 2026-12-15 added KL-16 (cross-engine coverage corpus); 2026-12-30 iteration-12 T12-7 documentation round: counts in README/README.en/ADOPTION_GUIDE aligned to the final tree (self-test module count via `ls tools/gate/*_selftest.py`, manifest/quality via their commands); all iteration-12 KNOWN_LIMITS sections after the first 60 lines are kept in the Chinese original only.
 
 ## KL-01 `wide_except` two rule sets: which one is authoritative
 

@@ -4,15 +4,15 @@
 
 一组**网关层（hook 层）机械门禁插件**：规则不在提示词里，在 hook 里——模型读不到、改不了；每条插件对应一条已经出过事的规则，用代码而不是嘱咐来执法。
 
-## 当前发布状态（迭代11，2026-12-29）
+## 当前发布状态（迭代12，2026-12-30）
 
-- **shadow-only**：发布门禁真实执行并产出 artifact，但**不是 required check、不阻断合并**；enforce 未启用。平台残余（同名 required check 伪造、候选可改 required contexts、solo-owner 临时窗口、首次 push 行为）单列，不宣称强制门禁。
-- 公开仓为**干净历史**（6 个 noreply 提交）；旧历史保存在 private archive，不提供公开访问；当前树/历史无真名/gmail/旧例外。
+- **shadow-only（enforce 未启用）**：发布门禁真实执行并产出 artifact，但**不是 required check、不阻断合并**。`--shadow` 是同一内核的开关（`--mode pr|push-main --shadow` 在 artifact 里附 `shadow` 块；`--mode shadow` 为本地 report-only 模式，自锚单 run、不追加 context item）；workflow 在 `pull_request` 与 `push(main)` 上跑。平台残余 F01、F04、F06、F10 单列，不宣称强制门禁。
+- 公开仓为**干净历史**（全部 noreply 提交；条数以 `git rev-list --count HEAD` 现读为准，且以远端 main 为基：`git rev-list --count 6774267..HEAD` 本轮文档提交前 61 条）；旧历史保存在 private archive，不提供公开访问；当前树/历史无真名/gmail/旧例外。
 - 保护：6 个 required contexts（`portable (3.10/3.11/3.12)`、`secrets`、`full`、`evidence`）；strict、enforce_admins、reviews=1。
 - `tools/check_name_hygiene.py` 的别名是 policy 中的 **HMAC** 条目（`hmac-sha256:<len>:<hex>`）+ canary；密钥 `GATE_NAME_ALIAS_KEY` 仅在 CI secret/本地 env，不在仓库；无 key/错 key/轮换 key fail-closed。CI 只在 `make ci`/`make evidence` step 注入；shadow 仅在 `Run shadow gate` step 注入。
-- 证据：37/37 门禁自测、GateManifest 31 项、质量 185 文件 DEBT0、TEST_BASELINE 两行一致、攻击电池 0 VULN；CI 与 shadow artifact 见 Actions。
+- 证据（2026-12-30 T12-7 实测，基线 `e3edb78`）：门禁自测 47 个模块（`ls tools/gate/*_selftest.py | wc -l`=47；全量 runner 主控 verify4 回显 total=47 pass=42 fail=0 unverified=5）；`python3 -m tools.gate.manifest --check` → `MANIFEST-CHECK OK`（rc0，items=33）；`python3 tools/quality_checks.py --root . --baseline tools/quality_baseline.json --thresholds tools/quality_thresholds.json --assert-debt` → files=199 hard_fail=0 DEBT now=0（rc0）；`python3 tools/pr_gate_checks.py --selftest` → ALL PASS（rc0）；`python3 tests/generalization/attack_battery.py --tree . --gate` → controls_ok=True reproduced=0 guarded=28（rc0）；TEST_BASELINE 本轮未复跑；CI/shadow artifact 字节本轮未回读（未核对）。
 - 双语文章（本次方法论沉淀）：<https://github.com/ohtokaah-sys/knowledge-base/blob/master/articles/release-gate-self-evidence-zh.md> / [English](https://github.com/ohtokaah-sys/knowledge-base/blob/master/articles/release-gate-self-evidence-en.md)。
-- 文档轮：T9 独立会话先做 Hermes 内部文档台账同步；本仓文档由主控在 T9b 按最终树补齐（本文件/KNOWN_LIMITS/ADOPTION_GUIDE/policy 注释）。残留 P2 见 `KNOWN_LIMITS.md`。
+- 文档轮：迭代12 T12-7 独立会话按最终树同步本文件/README.en/KNOWN_LIMITS/ADOPTION_GUIDE 的计数与声明；残留（含 P1-09 残余与 P2）见 `KNOWN_LIMITS.md`。
 
 ## 5 分钟怎么跑
 
@@ -157,7 +157,7 @@ flowchart LR
 | `python3 tools/run_golden_all.py` | `SUMMARY golden packages=… ran=… skip_env=… cases=… fail=0`（**数字以命令现读为准**） |
 | `python3 -S tools/run_golden_all.py`（无 PyYAML） | 同上（以命令现读为准） |
 
-**这三处不是同一个数**：`ci_checks` 的单项检查数（上表回显）、九步链合并后的条数（观测值，非算式，以 `make ci` 末行现读为准）、`cases=` 是 9 包 golden 矩阵。
+**这三处不是同一个数**：`ci_checks` 的单项检查数（上表回显）、21 步链（`python3 tools/ci_entry.py --list` 现读 21 步，含 `attack_battery`）合并后的条数（观测值，非算式，以 `make ci` 末行现读为准）、`cases=` 是 9 包 golden 矩阵。
 四套计数（legacy 34 例 / 包契约 9 / 包冒烟 35 函数 / golden 77 例；数值以 docs/METRICS.md §4 的复跑命令现读为准）**覆盖同一批 9 包，禁止相加**；
 粒度与分母、逐条复跑命令、为什么不能相加，全部见 [`docs/METRICS.md`](docs/METRICS.md) §4。
 无 PyYAML 时的 SKIP 与影响见 `KNOWN_LIMITS.md` KL-13。
@@ -180,7 +180,7 @@ bash quickstart/check.sh      # 或 make adopt：拷进空目录跑一遍，再�
 
 判绿要三份独立对齐：用例的 `expected` 字段、[quickstart/golden.tsv](quickstart/golden.tsv) 里的基线结论、`run.py` 打印的 `结论：X`。任何一份对不上、或某个用例根本没有 `expected`，都直接非 0——「挑不出错」不等于「对了」。另外还会跑一次负向对照：把某个用例的 `expected` 故意改错，`run.py` 必须拒绝；这一步红了说明 `run.py` 自己的期望比对已经被架空。
 
-**平台前提（只写跑过的）**：已实测的是 Linux + bash + python3 + make + PyYAML（`make test` 里有 3 条用例要读 `plugin.yaml`，缺 PyYAML 就按用例级 SKIP 计，所以它算前提）；没有 make 的机器直接 `python3 tools/ci_entry.py`，那条路本身只依赖标准库，跑的是同一条九步链。尚未实测：macOS 一次没跑过；Windows 只到单点——`packages/l0-safety-guard/_platform_lock.py` 的 `msvcrt` 分支、`tests/golden/run_matrix.py` 的符号链接→junction→目录副本三级退化，是按 Windows 11 + py3.13 的实跑报告落的分支（见两个文件自己的注释），但整条 `make ci` / `ci_entry` **没有**在 Windows 上跑过，所以这里写「未实测」，不写「已支持」。
+**平台前提（只写跑过的）**：已实测的是 Linux + bash + python3 + make + PyYAML（`make test` 里有 3 条用例要读 `plugin.yaml`，缺 PyYAML 就按用例级 SKIP 计，所以它算前提）；没有 make 的机器直接 `python3 tools/ci_entry.py`，那条路本身只依赖标准库，跑的是同一条 21 步链。尚未实测：macOS 一次没跑过；Windows 只到单点——`packages/l0-safety-guard/_platform_lock.py` 的 `msvcrt` 分支、`tests/golden/run_matrix.py` 的符号链接→junction→目录副本三级退化，是按 Windows 11 + py3.13 的实跑报告落的分支（见两个文件自己的注释），但整条 `make ci` / `ci_entry` **没有**在 Windows 上跑过，所以这里写「未实测」，不写「已支持」。
 
 **本仓不作为 Python 包分发**：`pip install .` 只会装入元数据（`qing_plugins-*.dist-info`），不会产生任何可导入模块——`import qing_plugins` 不存在，`pyproject.toml` 仅用于声明元数据。安装方式只有一个：把 `packages/<pkg>/` 整个目录拷进 `~/.hermes/plugins/`（如上面的 `cp -r`）。
 

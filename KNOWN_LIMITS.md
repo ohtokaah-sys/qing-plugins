@@ -400,7 +400,7 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
 ## 2026-12-26 提交身份（迭代6-Q S5 · 如实披露，不写邮箱字面）
 - **现状**：当前及后续提交 author 与 committer 均用 noreply 身份（`*@users.noreply.github.com`；
   GitHub 网页合并产生的 committer 为 `noreply@github.com`）。
-- **历史例外**：新仓为干净新历史（当前 6 个 noreply 提交），**无旧 merge/旧邮箱例外**；policy `allowed_sha_exceptions=[]`。旧历史保留在 private archive（不提供公开访问）；**新的个人邮箱提交一律判红**。
+- **历史例外**：新仓为干净新历史（全部 noreply 提交；条数以 `git rev-list --count HEAD` 现读为准；相对远端 main `git rev-list --count 6774267..HEAD`，2026-12-30 本轮文档提交前 61 条），**无旧 merge/旧邮箱例外**；policy `allowed_sha_exceptions=[]`。旧历史保留在 private archive（不提供公开访问）；**新的个人邮箱提交一律判红**。
 - **旧口径为什么假干净**：`tools/evidence.py` 的 `git-meta-identity` 与提交身份检查此前带 `--no-merges`
   （为排除 GitHub PR 合成 merge），把全部 merge 提交的身份一起跳过 ⇒ 历史那笔个人邮箱 merge 从未被测到，
   检查一直是 PASS。现已去掉 `--no-merges`（覆盖 merge），并加 `pr_gate_checks.py identity <root>`
@@ -494,7 +494,7 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
 
 ## 2026-12-29 迭代11 T8/T9b · shadow-only 收口与文档同步
 
-- **最终公开树**：public repo ohtokaah-sys/qing-plugins main `010e755` 起（T9b 文档提交后可能变更；以远端 main 为准）；历史为干净 noreply 提交；旧历史在 private archive，`allowed_sha_exceptions=[]`，公开树/历史无本人/同事真名、无个人 gmail、无旧码点提示。
+- **最终公开树**：public repo ohtokaah-sys/qing-plugins 远端 main 在 2026-12-30 回读为 `6774267`（本轮迭代12 文档提交**尚未 push**；主控 push 后以远端 main 为准）；历史为干净 noreply 提交；旧历史在 private archive，`allowed_sha_exceptions=[]`，公开树/历史无本人/同事真名、无个人 gmail、无旧码点提示。
 - **名称卫生**：`scope.name_aliases` 为 10 条 `hmac-sha256:<len>:<hex>`（9 个业务别名 + 1 个 canary）；`GATE_NAME_ALIAS_KEY` 只在 GitHub secret/本地 env，不在仓库；无 key/错 key/轮换 key → rc=2，不静默 0 命中。`check_name_hygiene` 的 probe 现在扫描候选 judge 树（不是 base），旧明文/无盐 sha256 别名已移除；公开 fork 无 secret 时该检查 fail-closed（UNVERIFIED）。
 - **保护与 CI**：required contexts = `portable (3.10/3.11/3.12)`、`secrets`、`full`、`evidence`（6 个）；strict/EA true/reviews1。`GATE_NAME_ALIAS_KEY` 仅在 CI 的 `make ci`/`make evidence` step 与 shadow 的 `Run shadow gate` step env；`gate.yml`/`ci.yml` 顶层 env 不含密钥。
 - **shadow 语义**：shadow workflow 成功 ≠ gate PASS；artifact 中 `rc=2` 的 UNVERIFIED（外部 CI contexts、控制面变更）如实保留。shadow 已带 name-hygiene key；崩溃/空 result/非法 JSON/rc 不匹配 → exit 1（不再静默绿）。
@@ -511,3 +511,10 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
 - **kernel.shape_neutral 扫描面**：`tools/**` + `packages/**` 非 test/selftest/fixture；显式排除 `tools/ci_contract.py`、`tools/conformance_guard.py`、`tools/evidence.py`（CI 编排自身词汇即 job 名；其余照扫，job 命中口径未放宽）。根级 qing/ohtokaah/生产路径字面已清（含 `trustroot_env_policy.yaml` 描述文字）。
 - **验证**：`t12fix9_selftest` 12/12、`t12fix6b` 15/15、`t12fix6a` 12/12、`t4b1` 18/18、`manifest --check` OK（items=33）、`quality_checks --assert-debt --baseline tools/quality_baseline.json` hard_fail=0（files=199）、`trustroot_gate.py` rc=0、`ci_checks` 15/15、stranger `ci_entry --repo` rc=2 UNVERIFIED（无 policy-unreadable）。**未跑**：全量 `run_gate_selftests.py`（时间超窗）；t5c2 无 key → UNVERIFIED(name-key) 预期；t12fix8 未复跑（依赖 alias key）。
 - **残余**：`kernel_shape_neutral` 的 policy shape 检查仍先找 `gate-policy.json`（陌生仓仅 yaml 时该子检查未走 compiled fallback；扫描本体正常）；三文件显式排除如后续需纳入需先把 job 名语义与工具 CLI 词汇解耦；stranger `ci_entry` rc=2 因 env/no-env-reads 等 UNVERIFIED（预期，非失败）。
+
+## 2026-12-30 迭代12 T12-7 · 声明/计数同步（基线 `e3edb78`，T12-9+T12-10）
+
+- **T12-10 回归修复**：T12-9 曾引入 8 个 selftest 失败（t12fix_dyn/t4b2/t4c1/t4c2/t4dfix3/t5a2a/t6b2c1/t7c2），T12-10 修复并入主线；主控 verify4 在 `e3edb78` 全量 runner 回显 `total=47 pass=42 fail=0 unverified=5`（360.3s，key=unset）；主控 verify5 在隔离 clone 复核（本轮写稿时结果未到）。未复跑项照旧标未验证。
+- **对外计数（本轮实测，命令+RC）**：selftest 模块 `ls tools/gate/*_selftest.py | wc -l`=47；`python3 -m tools.gate.manifest --check` → `MANIFEST-CHECK OK` rc=0（items=33，checks 模块 10）；`python3 tools/quality_checks.py --root . --baseline tools/quality_baseline.json --thresholds tools/quality_thresholds.json --assert-debt` → `files=199 grandfathered=0 hard_fail=0`，`DEBT now=0 baseline=0` rc=0；`python3 tools/pr_gate_checks.py --selftest` → `ALL PASS` rc=0；`python3 tests/generalization/attack_battery.py --tree . --gate` → `controls_ok=True reproduced=0 guarded=28 error=0` rc=0；`python3 tools/ci_entry.py --list` → 21 步（含 `attack_battery`）；tracked 文件 498；相对远端 main 提交数 `git rev-list --count 6774267..HEAD`=61（本轮文档提交前）。
+- **未核对/未跑**：CI/shadow artifact 字节本轮未回读；`docs/TEST_BASELINE.md` 未复跑；远端 main 仍为 `6774267`（本轮改动未 push，由主控合并后更新）。
+- **文档修正**：README/README.en 同步以上计数与命令真实路径（旧文两条自测命令路径为错指，已改为 `tests/generalization/attack_battery.py` 与 `pr_gate_checks --selftest` 等真实命令）；`--shadow` 叙述改为同内核开关 + enforce 未启用 + F01/F04/F06/F10 单列；单提交/九步链等旧口径改为现读（21 步链、提交数现读）。KB 双语文章与 profile README/AUDIT 的 pin 指向本仓 FINAL_SHA（见 `handoff/迭代12_T12-7_report.md`；pin 写入外部仓，不在本仓写自身 SHA）。
