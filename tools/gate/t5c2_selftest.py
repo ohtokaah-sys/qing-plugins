@@ -1,7 +1,7 @@
 """t5c2_selftest — T5c2：23 meta 分类 + --external-results 语义夹具（shadow E2E）。
 
 用例：
-1. 全 external pass（6 context success、head=HEAD）→ rc0（counts pass=24 unverified=0 fail=0；na 不进 counts）
+1. 全 external pass（6 context success、head=HEAD）→ rc0（counts pass=27 unverified=0 fail=0；na 不进 counts）
 2. full=failure → rc1（fail=3：ci:full + make:baseline-check + make:ci）
 3. 缺 evidence → rc2（unverified=2：ci:evidence + make:evidence）
 4. secrets=skipped → rc2（unverified 含 ci:secrets；skip 不当 pass）
@@ -60,7 +60,7 @@ def _count_unverified(d):
 def _case_pass_and_full(subj, tmp, good, results):
     d = _run(subj, _write_ext(tmp, "all.json", good))
     _rec(results, "all_external_pass_rc0",
-         d["rc"] == 0 and d["counts"].get("pass") == 26 and d["counts"].get("unverified") == 0
+         d["rc"] == 0 and d["counts"].get("pass") == 27 and d["counts"].get("unverified") == 0
          and d["counts"].get("fail") == 0 and d["counts"].get("na") is None and d["not_executed"] == 0,
          (d["rc"], d["counts"], d["not_executed"]))
     d = _run(subj, _write_ext(tmp, "fullfail.json", {**good, "full": "failure"}))

@@ -10,7 +10,7 @@ allow_passwd_files:
 allow_dynamic:
   reason: "隐私词表/沙箱根/l0 路径规则走模块常量或函数参数（PRIVACY_PERSON_RX / PRIVACY_TERMS / 沙箱 env_var / l0 规则 env 名），非用户可控字面量"
   validation: "变量名来自模块常量或固定参数；值仅作词表/临时根/规则开关；空值回落默认；路径候选仅取存在且受信根校验过的目录"
-  files: [tools/evidence.py, tools/privacy_scan.py, tools/sandbox_base.py, packages/l0-safety-guard/paths/rules.py, tools/gate/t2_selftest.py, tools/gate/waiver.py]
+  files: [tools/evidence.py, tools/privacy_scan.py, tools/sandbox_base.py, packages/l0-safety-guard/paths/rules.py, tools/gate/t2_selftest.py, tools/gate/waiver.py, tools/gate/t12fix4_anchor_selftest.py]
 env_policy:
   - {name: DESTRUCTIVE_GATE_AUTO_REPREPARE, reason: "开关：写前自动 re-prepare 回退网", validation: "仅 '0'/'1' 判断；其他值按默认"}
   - {name: DESTRUCTIVE_GATE_FS_CHECK_OFF, reason: "开关：临时关闭 FS 校验（测试/便携模式）", validation: "仅 '1' 视为开；其他忽略"}
@@ -46,6 +46,10 @@ env_policy:
   - {name: PATH, reason: "子进程环境构造（系统 PATH）", validation: "原样透传子进程，不参与任何判据"}
   - {name: PYTHONPATH, reason: "子进程 python 搜索路径（测试夹具）", validation: "原样透传子进程，不参与任何判据"}
   - {name: TMPDIR, reason: "系统约定临时目录（tempfile 回退位置）", validation: "仅当落在可信 cache 根下才被采用（repotree._trusted_runtime_roots 校验）"}
+  - {name: GATE_NAME_ALIAS_KEY, reason: "T4d 起名称卫生 HMAC 验证与 CI 三态契约读取（含 runner 子进程透传）", validation: "仅作 HMAC 比较/是否设置的分支；无 key 或错 key fail-closed UNVERIFIED，不打印值"}
+  - {name: GATE_SUBJECT, reason: "T5c1：--subject 只读数据面目录（runner 子进程 env 传；缺省→数据 check UNVERIFIED）", validation: "仅作目录路径判断（isdir）；不合法/缺失→unverified rc2，不外泄"}
+  - {name: GATE_SUBJECT_HEAD, reason: "T8-fix1 F03：候选 head sha（runner 子进程 env 透传给 data_subject）", validation: "仅作 git 对象 sha 字符串比较/取树，非法 sha→unverified rc2"}
+  - {name: GNUPGHOME, reason: "T4c3/T2 夹具临时 GnuPG 主目录（仅测试签名标签；不参与生产信任根）", validation: "仅由测试夹具指向临时目录；生产代码不读，判词不依赖该变量"}
 
 expanduser_policy:
   # 迭代10-T6-fix：跨包 expanduser/pwd/Path.home 读点登记（file → reason/validation；未登记 → attack_surface 红）

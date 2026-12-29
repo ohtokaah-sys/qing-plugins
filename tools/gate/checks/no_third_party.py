@@ -7,7 +7,7 @@ GATE_CONTRACT = {
     "id": "gate.no_third_party",
     "consumes": ["tools/gate/**/*.py"],
     "requires": [],
-    "selftest": "tools.gate.t4b4b_selftest:main",
+    "selftest": "tools.gate.t4b4a_selftest:main",
     "alive_probe": "tmp gate dir importing yaml -> fail",
     "blocking": True,
     "profile_required": False,

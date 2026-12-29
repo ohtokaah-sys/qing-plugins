@@ -11,5 +11,5 @@
  "packages/system_prompt_stability/plugin.yaml": "135c950493ac365d79165b184a6339617299ce4afe54fe182abdff936873ee8b",
  "release-gate.policy.yaml": "dd7ffcdd16e25e5ce71b14e174ebfdbdb8a20d0bab99523580ff4b7f15a9f32d",
  "tools/release_gate_policy.example.yaml": "6531d2205437e3bd01c6d6c5234b0d5c116a5fd2ddc7fdd48455136c095163e2",
- "tools/trustroot_env_policy.yaml": "c2e946d0a2a803eded16ecc0c161d80f373e261d7748f4759900196edc300b2b"
+ "tools/trustroot_env_policy.yaml": "27782db38df34edf3d1c76fe15da75c197199e1c80ba3c85e0341ce841ae0c42"
 }

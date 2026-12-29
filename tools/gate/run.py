@@ -21,6 +21,7 @@ import sys
 import tempfile
 import time
 
+from . import anchor as anchor_mod
 from . import context as context_mod
 from . import manifest as manifest_mod
 from . import meta as meta_mod
@@ -76,9 +77,7 @@ def _run_check(repo_root, modname, policy_override, timeout_s, subject=None, hea
     os.unlink(out_path)
     # T4d P2-2：子进程最小 env 白名单（不继承代理/token/随机变量）；逐 key 字面读（静态 env 扫描可见）
     env = {"PATH": os.environ.get("PATH") or os.defpath, "PYTHONDONTWRITEBYTECODE": "1"}
-    _h = os.environ.get("HOME")
-    if _h:
-        env["HOME"] = _h
+    # R12-P1-10：不继承 HOME（trustroot_gate 禁区；子检查应使用显式路径/TMPDIR，不依赖宿主根）
     _t = os.environ.get("TMPDIR")
     if _t:
         env["TMPDIR"] = _t
@@ -161,10 +160,35 @@ def _context_detail(result, ev, ctx, mode, event):
     return detail
 
 
+def _shadow_context_meta(repo_root, base, event, ci_trusted, head):
+    """R12-P1-08：--mode shadow 也产出 context 元数据（本地 report-only，不建立外锚覆盖）。
+
+    - 显式 --base 或 CI-trusted pr/push event 能解析出与 target 不同的可信锚时如实记录；
+    - 否则记录本地 HEAD 自锚（anchor_ok=false, local_only=true），不冒充外锚。
+    """
+    target = anchor_mod.rev_parse(repo_root, head or "HEAD")
+    anchor_sha, source, anchor_ok = target, "local:shadow-head", False
+    if isinstance(base, str) and anchor_mod.commit_exists(repo_root, base) and base != target:
+        anchor_sha, source, anchor_ok = base, "local-arg", True
+    elif isinstance(event, dict) and (event.get("pull_request") or event.get("before")):
+        emode = "pr" if isinstance(event.get("pull_request"), dict) else "push-main"
+        d = anchor_mod.resolve_anchor(repo_root, mode=emode, event=event,
+                                      head=head or _event_head(event), ci_trusted=ci_trusted)
+        if d.rc == 0 and d.sha and d.sha != target:
+            anchor_sha, source, anchor_ok = d.sha, "event:" + emode, True
+    return {"anchor_sha": anchor_sha, "anchor_source": source, "target_sha": target,
+            "control_diff": False, "local_only": True, "anchor_ok": anchor_ok}
+
+
 def _setup_context(result, repo_root, profile, mode, base, event, ci_trusted, prof_path, head=None):
-    """mode != shadow → context item + 锚策略 override；返回 (policy_override, unver_rc, ctx)。"""
+    """建立 context：pr/push-main/release/local-audit 追加 context item；shadow 写本地 context 元数据。
+
+    返回 (policy_override, unver_rc, ctx)。shadow 不追加 item、不切锚 policy，保持 T5c2 等既有
+    meta 分类计数与 shadow report-only 语义；但产物 context 非空（R12-P1-08）。
+    """
     policy_override, unver_rc, ctx = prof_path, None, None
     if mode == "shadow":
+        result["context"] = _shadow_context_meta(repo_root, base, event, ci_trusted, head)
         return policy_override, unver_rc, ctx
     ctx = context_mod.build_context(repo_root, mode=mode, base=base, event=event, head=head,
                                     ci_trusted=ci_trusted, policy_path=profile)
@@ -460,10 +484,17 @@ def _head_gate(result, mode, head, event, subject=None):
 
 
 def execute(repo_root=".", profile="gate-policy.json", mode="shadow", base=None, event=None,
-            ci_trusted=None, shadow=True, head=None, allow_dirty=False, subject=None, external_results=None):
-    """shadow 旗标（DN9）：mode=shadow 恒为 True；其它 mode 不接受 --shadow（main 里拒绝）。"""
+            ci_trusted=None, shadow=None, head=None, allow_dirty=False, subject=None, external_results=None):
+    """shadow 旗标（R12-P1-08）：mode=shadow 恒 True；锚定上下文模式 pr/push-main 可通过 --shadow 置 True。
+
+    mode 表示锚/上下文模式（pr/push-main/release/local-audit/shadow），shadow 表示 report-only 产物标记。
+    workflow 的 shadow-only 实跑用 `--mode pr|push-main --shadow`，因而产物同时满足 shadow=true 与
+    非空 anchor/context（anchor_ok=true）。`--mode shadow` 是本地开发模式：仍建立本地 context 元数据
+    （有可信 event/base 时记录真实锚，否则 HEAD 自锚且 anchor_ok=false/local_only=true），不切锚 policy。
+    """
     repo_root = os.path.abspath(repo_root)
-    shadow_val = True if mode == "shadow" else False
+    mode_shadow = (mode == "shadow")
+    shadow_val = True if mode_shadow else (bool(shadow) if shadow is not None else False)
     result = {"schema": "gate-result-1", "mode": mode, "shadow": shadow_val,
               "repo": ".", "digests": {}, "digests_errors": [], "context": None,
               "items": [], "errors": [], "rc": 2}
@@ -526,11 +557,13 @@ def main(argv=None):
     ap.add_argument("--subject", default=None, help="T5c1: read-only data subject dir (PR/push candidate snapshot); data checks only, never executed")
     ap.add_argument("--allow-dirty", action="store_true",
                     help="仅 local-audit：允许脏 worktree（结果标 dirty=true, dirty_allowed_local=true）")
-    ap.add_argument("--shadow", action="store_true", help="mark report as shadow (report-only)")
+    ap.add_argument("--shadow", action="store_true",
+                    help="mark report as report-only shadow (valid with mode shadow, or context modes pr/push-main)")
     args = ap.parse_args(argv)
-    if args.shadow and args.mode != "shadow":
+    if args.shadow and args.mode not in ("shadow", "pr", "push-main"):
         out = {"schema": "gate-result-1", "mode": args.mode, "shadow": False,
-               "errors": ["--shadow flag is only valid with --mode shadow (DN9 reject)"], "items": [], "rc": 2}
+               "errors": ["--shadow flag is only valid with --mode shadow, pr, or push-main (DN9 reject)"],
+               "items": [], "rc": 2}
         print(json.dumps(out, ensure_ascii=True, indent=1))
         return 2
 
@@ -539,14 +572,15 @@ def main(argv=None):
         try:
             event = json.load(open(args.event, encoding="utf-8"))
         except Exception as e:  # noqa: BLE001  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
-            out = {"schema": "gate-result-1", "mode": args.mode, "shadow": True,
+            out = {"schema": "gate-result-1", "mode": args.mode,
+                   "shadow": (args.mode == "shadow" or args.shadow),
                    "errors": ["event unreadable: %r" % (e,)], "items": [], "rc": 2}
             print(json.dumps(out, ensure_ascii=True, indent=1))
             return 2
 
     res = execute(args.repo, profile=args.profile, mode=args.mode, base=args.base, subject=args.subject, external_results=args.external_results,
                   event=event, ci_trusted=True if args.ci_trusted else None,
-                  shadow=(args.mode == "shadow"), head=args.head, allow_dirty=args.allow_dirty)
+                  shadow=(args.mode == "shadow" or args.shadow), head=args.head, allow_dirty=args.allow_dirty)
     print(json.dumps(res, ensure_ascii=True, indent=1, sort_keys=True))
     return res["rc"]
 

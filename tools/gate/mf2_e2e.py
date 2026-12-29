@@ -62,7 +62,6 @@ def run_battery(tree):
     子进程超时/异常 → 结构化 rc。"""
     t0 = time.time()
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-           "HOME": os.environ.get("HOME", "/nonexistent"),
            "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
     env["HTTP_PROXY"] = env["HTTPS_PROXY"] = "http://127.0.0.1:9"
     env["NO_PROXY"] = ""

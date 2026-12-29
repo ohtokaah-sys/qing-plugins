@@ -128,6 +128,7 @@ control；夹具用合成身份（acme/globex…）与合成路径，不含部�
 - 保护 required contexts：`portable (3.10/3.11/3.12)`、`secrets`、`full`、`evidence`；`gate-shadow` 不在其中。
 - 名称卫生密钥 `GATE_NAME_ALIAS_KEY` 由 CI secret/本地 env 注入；**只在基控制面** `gate.yml` 的 `gate-shadow`/`gate-keyed` 步骤可见；`ci.yml` 的候选 checkout/执行面（`pull_request`）完全不注入密钥，无 key 时按 T12-3 契约 `rc=2 / fail=0 / unverified>0` 由 `tools/ci_contract.py` 显式校验，keyed 检查由基控制面 `gate-keyed`（不执行候选代码、真实 fail 非零）承担。不要放到 workflow/job 顶层给第三方 action。
 - T12-5 新增的 `gate-keyed` job 目前**不自动加入 required contexts**（保护变更由主控决定）；它可单独通过、也可在 name-hygiene/declarations 真实违规时红。
+- **shadow 产物契约（T12-8 / R12-P1-08）**：`gate-shadow` workflow 实际以锚定上下文模式 `--mode pr|push-main --shadow` 调用内核；产物恒为 `"shadow": true`（含 push-new-branch 早退 JSON），常规路径 `context` 非空、`anchor_sha`/`target_sha` 合法、`anchor_ok=true`。`shadow=true` 仅表示 report-only（非 required、不阻断、成功 ≠ PASS）；`--mode shadow` 为本地开发模式，仍建立 `context` 元数据（有可信 event/base 时记录真实锚，否则 HEAD 自锚 `anchor_ok=false`/`local_only=true`），不追加上下文 item、不切锚 policy。
 - 公开历史按最干净处理：旧历史只保留在 private archive；当前 public 历史是干净 noreply 提交；无个人 gmail/旧 sha 例外/旧码点提示。
 - 复跑见 README「当前发布状态」与 `docs/TEST_BASELINE.md`；没有 key 时 `check_name_hygiene`/部分 evidence 会 UNVERIFIED(rc2)，不当作 PASS。
 

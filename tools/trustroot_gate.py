@@ -33,6 +33,17 @@ TRUSTROOT_REL = os.path.join("rules", "trustroot.py")
 _ALLOWED_DYNAMIC_FILES = set()
 _ALLOWED_PASSWD_FILES = set()
 
+# R12-P1-10：policy allowlist 与字段 schema 的单一真源（load_policy / 负例夹具共用）。
+# 任何新 policy 段必须先登记在 POLICY_KEYS，再在 ENTRY_FIELDS 声明条目必填字段；
+# 未登记键一律 fail-closed（RC_UNVERIFIED），不再出现「policy 已加键、本闸不认」的永久红。
+POLICY_KEYS = ("version", "allow_dynamic", "env_policy", "allow_passwd_files", "expanduser_policy")
+ALLOW_DYNAMIC_FIELDS = ("reason", "validation", "files")
+ENTRY_FIELDS = {
+    "env_policy": ("name", "reason", "validation"),
+    "allow_passwd_files": ("file", "reason", "validation"),
+    "expanduser_policy": ("file", "reason", "validation"),
+}
+
 
 
 def _ym_load(text):
@@ -147,6 +158,28 @@ def scan_tree(roots, skip_abs):
     return recs
 
 
+def _file_entries_errs(items, section, errs):
+    """校验 allow_passwd_files / expanduser_policy 条目：{file, reason, validation} 必填且不得敷衍。"""
+    req = ENTRY_FIELDS[section]
+    if not isinstance(items, list) or len(items) == 0:
+        errs.append("%s 必须是非空列表" % section)
+        return
+    for i, it in enumerate(items):
+        where = "%s[%d]" % (section, i)
+        if not isinstance(it, dict):
+            errs.append(where + ": 必须是映射")
+            continue
+        k_extra = sorted(set(it.keys()) - set(req))
+        if k_extra:
+            errs.append(where + ": 未知键 " + ", ".join(map(str, k_extra)))
+        for fld in req:
+            v = it.get(fld)
+            if not isinstance(v, str) or not v.strip():
+                errs.append("%s.%s: 必填非空" % (where, fld))
+            elif fld in ("reason", "validation") and _is_lazy(v):
+                errs.append("%s.%s: 敷衍词/危险词不允许（%r）" % (where, fld, v))
+
+
 def load_policy(path):
     """→ (registered: dict name→entry, allow_dynamic: bool, errors: list, rc)"""
     if not path or not os.path.isfile(path):
@@ -173,10 +206,15 @@ def load_policy(path):
     errs = []
     if not isinstance(data, dict):
         return {}, False, ["env policy 顶层必须是映射"], RC_UNVERIFIED
-    allowed = {"version", "allow_dynamic", "env_policy", "allow_passwd_files"}
+    # R12-P1-10：allowlist 直接由 POLICY_KEYS 派生，避免两处名单漂移。
+    allowed = set(POLICY_KEYS)
+    missing = [k for k in ("version", "allow_dynamic", "env_policy", "allow_passwd_files", "expanduser_policy")
+               if k not in data]
+    if missing:
+        errs.append("env policy 缺少顶层键: %s" % ", ".join(missing))
     extra = sorted(set(data.keys()) - allowed)
     if extra:
-        errs.append("env policy 未知键: %s" % ", ".join(map(str, extra)))
+        errs.append("env policy 未知键: %s（已知: %s）" % (", ".join(map(str, extra)), ", ".join(POLICY_KEYS)))
     if data.get("version") != 1 or isinstance(data.get("version"), bool):
         errs.append("env policy version 必须为 1")
     allow_dynamic = False
@@ -184,7 +222,7 @@ def load_policy(path):
     if ad is True:
         errs.append("allow_dynamic=true 必须写成 {reason, validation, files} 映射（不允许裸布尔放行）")
     elif isinstance(ad, dict):
-        ad_extra = sorted(set(ad.keys()) - {"reason", "validation", "files"})
+        ad_extra = sorted(set(ad.keys()) - set(ALLOW_DYNAMIC_FIELDS))
         if ad_extra:
             errs.append("allow_dynamic 未知键: " + ", ".join(map(str, ad_extra)))
         for fld in ("reason", "validation"):
@@ -212,7 +250,7 @@ def load_policy(path):
             if not isinstance(it, dict):
                 errs.append(where + ": 必须是映射")
                 continue
-            k_extra = sorted(set(it.keys()) - {"name", "reason", "validation"})
+            k_extra = sorted(set(it.keys()) - set(ENTRY_FIELDS["env_policy"]))
             if k_extra:
                 errs.append(where + ": 未知键 " + ", ".join(map(str, k_extra)))
             nm, rs, va = it.get("name"), it.get("reason"), it.get("validation")
@@ -230,17 +268,18 @@ def load_policy(path):
                 errs.append(where + ": 重复登记 %s" % nm)
             elif isinstance(nm, str) and nm.strip():
                 registered[nm] = it
+    # R12-P1-10：expanduser_policy 与 allow_passwd_files 共用同一 file/reason/validation schema。
+    _file_entries_errs(data.get("allow_passwd_files"), "allow_passwd_files", errs)
+    _file_entries_errs(data.get("expanduser_policy"), "expanduser_policy", errs)
     if errs:
         return {}, allow_dynamic, errs, RC_UNVERIFIED
     # allow_passwd_files：仅允许 import-free 的降级留痕文件走与 trustroot 相同的 passwd 规则
     apf = data.get("allow_passwd_files", [])
     _ALLOWED_PASSWD_FILES.clear()
-    if isinstance(apf, list):
-        for it in apf:
-            if isinstance(it, dict) and isinstance(it.get("file"), str) and it.get("file").strip():
-                _ALLOWED_PASSWD_FILES.add(it["file"].replace("\\", "/").lstrip("./"))
+    for it in apf:
+        if isinstance(it, dict) and isinstance(it.get("file"), str) and it.get("file").strip():
+            _ALLOWED_PASSWD_FILES.add(it["file"].replace("\\", "/").lstrip("./"))
     return registered, allow_dynamic, [], RC_OK
-
 
 def evaluate(recs, registered, allow_dynamic):
     violations = []

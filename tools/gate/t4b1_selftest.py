@@ -21,7 +21,8 @@ from .checks import registry_wiring as chk_wiring
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
 WANT_IDS = ["gate.data_subject", "gate.deployment_literals", "gate.env_policy", "gate.no_third_party",
-            "kernel.shape_neutral", "policy.schema", "registry.wiring", "schema.fields_consumed", "schema.single"]   # T12-6b +kernel.shape_neutral
+            "gate.trustroot_gate", "kernel.shape_neutral", "policy.schema", "registry.wiring",
+            "schema.fields_consumed", "schema.single"]   # T12-6b +kernel.shape_neutral; T12-8 +trustroot_gate
 
 
 def _load_r3_module():

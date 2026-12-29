@@ -80,6 +80,8 @@ STEPS = (
     ("attack_surface", ["tools/attack_surface_check.py", "--check"], False),
     # T12-3 A：manifest/lock 校验与 gate selftest 全量进默认链（不再只手跑）；selftest 每模块超时见 runner
     ("manifest_check", ["-m", "tools.gate.manifest", "--check"], False),
+    # R12-P1-10：trustroot AST 闸进入默认链（不再存在零调用方的「死门禁」）
+    ("trustroot_gate", ["tools/trustroot_gate.py"], False),
     ("gate_selftests", ["tools/run_gate_selftests.py"], False),
     # T12-5：CI 凭据边界静态审计 + 候选无 key / 基控制面 keyed 合成夹具（不读真实 secret）
     ("ci_boundary", ["tests/ci/test_t12_5_ci_boundary.py"], False),

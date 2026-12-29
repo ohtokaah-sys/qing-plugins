@@ -37,6 +37,8 @@ def _validator_cases(V, rec):
         rec(name + "_rejected", not ok, why)
     ok, why = V([], 2)
     rec("non_object_rejected", not ok, why)
+    ok, why = V(_ok_obj(shadow=True, context={"anchor_sha": "a" * 40, "target_sha": "b" * 40}), 2)
+    rec("shadow_true_with_context_accepted", ok, why)
 
 
 def _workflow_cases(yml, V, rec):
@@ -44,6 +46,10 @@ def _workflow_cases(yml, V, rec):
     step = m.group(0) if m else ""
     rec("gate_yml_calls_validator", "validate_shadow_result" in step, "")
     rec("gate_yml_no_isinstance_bool_hole", "isinstance(r,int)" not in step and "json.load" in step, "")
+    # R12-P1-08：workflow 必须用锚定模式 pr/push-main + --shadow（不是无外锚的 --mode shadow）
+    rec("gate_yml_uses_context_mode", "MODE=pr" in yml and "MODE=push-main" in yml
+        and '"$MODE"' in step and "--mode" in step, "")
+    rec("gate_yml_passes_shadow_flag", '"--shadow"' in step, "")
     m2 = re.search(r"printf '%s\\n' '(\{.*?\})' > /tmp/gate_result\.json", yml, flags=re.S)
     if not m2:
         rec("f10_json_found", False, "pattern not found")
@@ -58,7 +64,7 @@ def _workflow_cases(yml, V, rec):
     rec("f10_json_passes_contract_rc2", ok, why)
     rec("f10_json_has_full_fields",
         f10.get("schema") == "gate-result-1" and f10.get("mode") == "push-main"
-        and f10.get("shadow") is False and f10.get("rc") == 2
+        and f10.get("shadow") is True and f10.get("rc") == 2
         and isinstance(f10.get("items"), list) and isinstance(f10.get("counts"), dict)
         and isinstance(f10.get("verdict"), str) and isinstance(f10.get("reasons"), list), "")
 
