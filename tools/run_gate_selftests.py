@@ -26,11 +26,15 @@ def _mods(only=None):
     return names
 
 
+def _has_explicit_key_marker(out):
+    """仅认独立 UNVERIFIED(name-key*) 标记行；子检查 detail 偶然提及 name-key 不得掩盖真实 fail。"""
+    return any(line.strip().startswith("UNVERIFIED(name-key") for line in (out or "").splitlines())
+
+
 def _classify(rc, out, key_set):
-    low = out or ""
     if rc == 0:
         return "pass"
-    if not key_set and ("name-key" in low or "GATE_NAME_ALIAS_KEY" in low):
+    if not key_set and _has_explicit_key_marker(out):
         return "unverified(name-key)"
     return "fail"
 
