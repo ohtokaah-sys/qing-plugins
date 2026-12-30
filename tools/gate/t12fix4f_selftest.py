@@ -153,7 +153,7 @@ def _case_attack_surface_event(rec, base, head):
         data = {}
     checks = data.get("checks") or []
     ok = (p.returncode == 2 and data.get("rc") == 2 and data.get("summary", {}).get("unverified", 0) >= 1
-          and any(c.get("name") == "attack_surface" for c in checks)
+          and any(c.get("name") == "attack_surface" and c.get("status") == "pass" for c in checks)
           and any("local-untrusted" in str(c.get("detail") or "") for c in checks))
     rec("ci_entry_env_forged_event_unverified_rc2", ok, (p.returncode, data.get("summary"), p.stderr[-120:]))
 
@@ -170,17 +170,16 @@ def _case_event_anchor_injected(rec, head):
         data = {}
     hits = [c for c in (data.get("checks") or []) if c.get("name") == "attack_surface"]
     # B2a/B2b 负例：env 伪造 event（无显式 flag/env 开关）→ 不授信，顶层锚 UNVERIFIED（local-untrusted）
-    # B3：attack_surface 不再能靠 api provider 的自锚/无锚拿到假绿 —— 只要求记录在场且顶层锚 untrusted
     ok = (p.returncode == 2 and data.get("rc") == 2 and bool(hits)
-          and any(c.get("name") == "attack_surface" for c in (data.get("checks") or []))
+          and hits[0].get("status") == "pass"
           and any(c.get("name") == "anchor" and c.get("status") == "unverified"
                   and "local-untrusted" in str(c.get("detail") or "") for c in (data.get("checks") or [])))
     rec("ci_entry_env_forged_event_anchor_unverified", ok, (p.returncode, hits[:1]))
 
 
 def _case_trusted_self_anchor_rejected(rec, head):
-    """B2b 正例 + B3 4-F-01：--ci-trusted --event-name + 可信 event（base==HEAD）→ 顶层 anchor 层即拒
-    （ANCHOR_SELF，anchor-unverified 记录在场，无 local-untrusted）；不再放行到 attack_surface 才判自锚。"""
+    """B2b 正例+T12-4 C：--ci-trusted --event-name + 可信 event（base==HEAD）→ 事件锚解析成功并注入
+    → 下层 attack_surface 自锚拒绝（rc2/unverified），且迭代14-B4 起顶层也记 anchor-unverified（自锚=未授信），不 local-untrusted。"""
     td, ev = _event_file(head, head)
     try:
         p = _run_ci_attack_surface(ev, ["--ci-trusted", "--event-name", "pull_request"])
@@ -192,10 +191,11 @@ def _case_trusted_self_anchor_rejected(rec, head):
         data = {}
     checks = data.get("checks") or []
     hits = [c for c in checks if c.get("name") == "attack_surface"]
+    arecs = [c for c in checks if c.get("name") == "anchor"]
     ok = (p.returncode == 2 and data.get("rc") == 2
-          and any(c.get("name") == "anchor" and c.get("status") == "unverified"
-                  and "ANCHOR_SELF" in str(c.get("detail") or "") for c in checks)
-          and bool(hits)
+          and bool(arecs) and arecs[0].get("status") == "unverified"
+          and bool(hits) and hits[0].get("status") == "unverified"
+          and "自锚" in str(hits[0].get("detail") or "")
           and "local-untrusted" not in json.dumps(data, ensure_ascii=False))
     rec("ci_entry_trusted_flag_self_anchor_rejected", ok, (p.returncode, data.get("summary"), hits[:1]))
 
@@ -219,6 +219,28 @@ def _case_trusted_event_anchor_injected(rec, base, head):
           and "local-untrusted" not in json.dumps(data, ensure_ascii=False)
           and (base[:8] in detail or hits[0].get("status") == "pass"))
     rec("ci_entry_trusted_event_anchor_injected", ok, (p.returncode, hits[:1]))
+
+
+def _case_only_manifest_check_self_anchor(rec):
+    """迭代14-B4/B3残余：--only manifest_check 自锚（anchor==HEAD）必须记 anchor-unverified 并 rc=2。"""
+    ce = _load_ci()
+    head = _git("rev-parse", "HEAD")
+    old = (ce._resolve_anchor_once,)
+    try:
+        ce._resolve_anchor_once = lambda *a, **k: (head, "api:github-http:self-anchor")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = ce.main(["--only", "manifest_check", "--json"])
+        data = json.loads(buf.getvalue())
+    finally:
+        (ce._resolve_anchor_once,) = old
+    checks = data.get("checks") or []
+    arecs = [c for c in checks if c.get("name") == "anchor"]
+    ok = (rc == 2 and data.get("rc") == 2 and data.get("partial") is True
+          and bool(arecs) and arecs[0].get("status") == "unverified"
+          and data.get("summary", {}).get("unverified", 0) >= 1
+          and not data.get("summary", {}).get("fail"))
+    rec("only_manifest_check_self_anchor_rc2", ok, (rc, data.get("summary"), arecs[:1]))
 
 
 def _case_anchor_unverified_counted(rec):
@@ -273,6 +295,7 @@ def main():
     _case_trusted_self_anchor_rejected(rec, head)
     _case_trusted_event_anchor_injected(rec, base, head)
     _case_anchor_unverified_counted(rec)
+    _case_only_manifest_check_self_anchor(rec)
     _case_policy_registration(rec)
     failed = [c for c in cases if not c[1]]
     for n, ok, det in cases:

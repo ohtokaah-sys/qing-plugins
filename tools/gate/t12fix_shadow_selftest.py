@@ -16,7 +16,8 @@ GATE_YML = os.path.join(HERE, "..", "..", ".github", "workflows", "gate.yml")
 
 def _ok_obj(**kw):
     d = {"schema": "gate-result-1", "mode": "push-main", "shadow": False, "rc": 2,
-         "items": [], "counts": {"pass": 0, "fail": 0, "unverified": 1, "error": 0, "skip": 0, "advisory": 0}}
+         "items": [{"id": "anchor", "kind": "meta", "status": "unverified", "rc": 2, "detail": "base missing"}],
+         "counts": {"pass": 0, "fail": 0, "unverified": 1, "error": 0, "skip": 0, "advisory": 0}}
     d.update(kw)
     return d
 
@@ -24,6 +25,43 @@ def _ok_obj(**kw):
 def _validator_cases(V, rec):
     ok, why = V(_ok_obj(), 2)
     rec("valid_normal_rc2", ok, why)
+    # R14-B4（2-F-04）：空 items 一律拒，rc0 假 OK 尤其拒。
+    ok, why = V(_ok_obj(items=[], rc=0, counts={"pass": 0, "fail": 0, "unverified": 0,
+                                                "error": 0, "skip": 0, "advisory": 0}), 0)
+    rec("empty_items_rc0_fake_ok_rejected", (not ok) and "items-empty" in why, why)
+    ok, why = V(_ok_obj(items=[], rc=2, counts={"pass": 0, "fail": 0, "unverified": 1,
+                                                "error": 0, "skip": 0, "advisory": 0}), 2)
+    rec("empty_items_rc2_rejected", (not ok) and "items-empty" in why, why)
+    # 全 SKIP 不得 rc0（rc0 与 items 状态不自洽）。
+    ok, why = V(_ok_obj(items=[{"id": "x", "status": "skip", "rc": 0}], rc=0,
+                        counts={"pass": 0, "fail": 0, "unverified": 0, "error": 0,
+                                "skip": 1, "advisory": 0}), 0)
+    rec("all_skip_rc0_rejected", (not ok) and "rc-items-mismatch" in why, why)
+    # 真实 PASS 仍绿。
+    ok, why = V(_ok_obj(items=[{"id": "x", "status": "pass", "rc": 0}], rc=0,
+                        counts={"pass": 1, "fail": 0, "unverified": 0, "error": 0,
+                                "skip": 0, "advisory": 0}), 0)
+    rec("real_pass_rc0_accepted", ok, why)
+    # counts / items / rc 互不自洽 → 拒。
+    ok, why = V(_ok_obj(counts={"pass": 0, "fail": 0, "unverified": 2, "error": 0,
+                                "skip": 0, "advisory": 0}), 2)
+    rec("counts_mismatch_rejected", not ok, why)
+    ok, why = V(_ok_obj(items=[{"id": "x", "status": "fail", "rc": 1}], rc=2,
+                        counts={"pass": 0, "fail": 1, "unverified": 0, "error": 0,
+                                "skip": 0, "advisory": 0}), 2)
+    rec("rc_items_mismatch_rejected", not ok, why)
+    ok, why = V(_ok_obj(items=[{"status": "pass"}], rc=0,
+                        counts={"pass": 1, "fail": 0, "unverified": 0, "error": 0,
+                                "skip": 0, "advisory": 0}), 0)
+    rec("item_missing_id_rejected", not ok, why)
+    ok, why = V(_ok_obj(items=[{"id": "x", "status": "pass"}, {"id": "x", "status": "pass"}], rc=0,
+                        counts={"pass": 2, "fail": 0, "unverified": 0, "error": 0,
+                                "skip": 0, "advisory": 0}), 0)
+    rec("duplicate_item_id_rejected", not ok, why)
+    ok, why = V(_ok_obj(items=[{"id": "x", "status": "ok"}], rc=0,
+                        counts={"pass": 0, "fail": 0, "unverified": 0, "error": 0,
+                                "skip": 0, "advisory": 0}), 0)
+    rec("item_bad_status_rejected", not ok, why)
     ok, why = V(_ok_obj(counts=None), 0)
     rec("counts_none_rejected", not ok, why)
     ok, why = V({k: v for k, v in _ok_obj().items() if k != "counts"}, 2)

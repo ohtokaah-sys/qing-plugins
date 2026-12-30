@@ -96,6 +96,7 @@ def _runner_integration_cases(rec):
     try:
         a0 = B4._base_commit(td)
         B4._mutate_check(td, "policy_schema.py", "    import time\n    time.sleep(30)\n")
+        B4._mutate_check(td, "schema_fields_consumed.py", "    import time\n    time.sleep(30)\n")
         B4._finalize(td, a0)
         runs = [B4._run(td, timeout=1) for _ in range(3)]
     finally:
@@ -111,6 +112,15 @@ def _runner_integration_cases(rec):
                      isinstance(errs, list) and "timeout" in " ".join(str(e) for e in errs)))
     rec("slow_checker_top_rc2_timeout_reason_stable_3x",
         rcs == [2, 2, 2] and all(d == ("error", 3, True, True) for d in dets), (rcs, dets))
+    # 迭代14-B4（1-F1）：同一夹具下非阻断 checker（schema.single）超时也不得折成 advisory rc=0。
+    nb = []
+    for _rc, res in runs:
+        rd = res if isinstance(res, dict) else {}
+        it = B4._item(rd, "check:schema.fields_consumed") or {}
+        nb.append((it.get("status"), it.get("rc")))
+    rec("slow_nonblocking_checker_timeout_not_advisory_green",
+        rcs == [2, 2, 2] and all(s in ("unverified", "error") and isinstance(r, int) and r != 0 for s, r in nb),
+        nb)
 
 
 def _head_gate_cases(rec):

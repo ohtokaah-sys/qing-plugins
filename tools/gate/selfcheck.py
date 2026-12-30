@@ -176,8 +176,72 @@ def validate_shadow_result(d, proc_rc):
         return False, "rc-not-strict-int-0/1/2"
     if isinstance(proc_rc, bool) or not isinstance(proc_rc, int) or rc != proc_rc:
         return False, "rc!=proc_rc"
+    # 迭代14-B4（2-F-04）：items 契约（含空 items 拒、counts/rc 自洽）全部下沉到 helper 控 ccn。
+    err = _shadow_payload_err(d, rc)
+    return (False, err) if err else (True, "ok")
+
+
+def _shadow_payload_err(d, rc):
+    """items/counts/rc 自洽契约：空 items 一律拒（fail-closed，不看 rc 是否 0）。"""
     if type(d.get("items")) is not list:
-        return False, "items-not-list"
+        return "items-not-list"
     if "counts" in d and type(d.get("counts")) is not dict:
-        return False, "counts-not-dict"
-    return True, "ok"
+        return "counts-not-dict"
+    items = d.get("items")
+    if not items:
+        return "items-empty"
+    err, tally = _shadow_items_contract(items)
+    if err:
+        return err
+    err = _shadow_counts_contract(d.get("counts"), tally)
+    if err:
+        return err
+    return _shadow_rc_contract(items, rc)
+
+
+def _shadow_counts_contract(counts, tally):
+    """counts 若存在必须与 items 实计完全一致（na 不计入）。"""
+    if counts is None:
+        return None
+    for k in tally:
+        if type(counts.get(k)) is not int or counts.get(k) != tally[k]:
+            return "counts-mismatch:%s=%r!=items %d" % (k, counts.get(k), tally[k])
+    return None
+
+
+ALLOWED_ITEM = ("pass", "fail", "unverified", "error", "skip", "na", "advisory")
+
+
+def _shadow_items_contract(items):
+    """校验 items 每项形状/status/去重，返回 (err, 各状态计数 tally)。"""
+    seen = set()
+    tally = {k: 0 for k in ("pass", "fail", "unverified", "error", "skip", "advisory")}
+    for idx, it in enumerate(items):
+        if type(it) is not dict:
+            return "item-not-object@%d" % idx, tally
+        iid = it.get("id")
+        if not isinstance(iid, str) or not iid:
+            return "item-id-missing@%d" % idx, tally
+        if iid in seen:
+            return "item-id-duplicate:%s" % iid, tally
+        seen.add(iid)
+        st = it.get("status")
+        if st not in ALLOWED_ITEM:
+            return "item-status-invalid:%s@%s" % (st, iid), tally
+        if st in tally:
+            tally[st] += 1
+    return None, tally
+
+
+def _shadow_rc_contract(items, rc):
+    """rc 必须与 items 状态自洽：rc0 只允许全真实 PASS；空/全 SKIP/UNVERIFIED/ERROR 不得 rc0。"""
+    from .verdict import exit_code_for, worst_status
+    statuses = [it["status"] for it in items if it["status"] in ("pass", "fail", "unverified", "error", "skip")]
+    worst = worst_status(statuses)
+    ok_rc = {exit_code_for(worst)}
+    # 允许 policy 覆盖 unverified_exit_code=1 的情形（worst==UNVERIFIED 且 rc==1）。
+    if worst == "unverified":
+        ok_rc.add(1)
+    if rc not in ok_rc:
+        return "rc-items-mismatch:rc=%d,expected=%s" % (rc, sorted(ok_rc))
+    return None

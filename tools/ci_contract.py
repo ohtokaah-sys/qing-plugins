@@ -173,6 +173,10 @@ def validate_ci(doc, proc_rc, key_set):
     if s["fail"]:
         bad = [c.get("name") for c in doc["checks"] if c.get("status") == "fail"]
         return False, "存在真实 FAIL：%r" % (bad[:8],)
+    if s.get("skip"):
+        # 迭代14-B4（7-N01）：SKIP 不是 required 通过——报告里出现 SKIP 就不得判 OK。
+        bad = [c.get("name") for c in doc["checks"] if c.get("status") == "skip"]
+        return False, "存在 SKIP：%r（SKIP 不得算 required 通过）" % (bad[:8],)
     names = _unverified_names(doc["checks"])
     if key_set:
         if proc_rc != 0 or s["unverified"]:
@@ -229,9 +233,25 @@ def validate_evidence(doc, proc_rc, key_set):
         return False, "summary 计数与 items 不一致"
     if summary.get("unverified") != counts["unverified"]:
         return False, "summary.unverified=%r != items 计数 %d" % (summary.get("unverified"), counts["unverified"])
+    # 迭代14-B4（2-F-11）：summary 闭合口径——total/items/skip/min_items/ok 必须与 items 自洽。
+    if summary.get("total") != len(items) or summary.get("items") != len(items):
+        return False, ("summary total/items 与 items 长度不一致：total=%r items=%r len=%d"
+                       % (summary.get("total"), summary.get("items"), len(items)))
+    if summary.get("skip") != counts["skip"]:
+        return False, "summary.skip=%r != items 计数 %d" % (summary.get("skip"), counts["skip"])
+    if summary.get("min_items") != len(expected) or len(items) < len(expected):
+        return False, ("summary.min_items=%r 与期望项数 %d 不一致（items=%d）"
+                       % (summary.get("min_items"), len(expected), len(items)))
+    expected_ok = (counts["fail"] == 0 and counts["unverified"] == 0 and counts["skip"] == 0)
+    if summary.get("ok") is not expected_ok:
+        return False, "summary.ok=%r 与实际状态不一致（应为 %r）" % (summary.get("ok"), expected_ok)
     if counts["fail"]:
         bad = [n for n, st in statuses if st == "fail"]
         return False, "存在真实 FAIL：%r" % (bad[:8],)
+    if counts["skip"]:
+        # 迭代14-B4（7-N01）：SKIP 不得算 required 通过。
+        bad = [n for n, st in statuses if st == "skip"]
+        return False, "存在 SKIP：%r（SKIP 不得算 required 通过）" % (bad[:8],)
     unv = [n for n, st in statuses if st == "unverified"]
     if key_set:
         if proc_rc != 0 or unv:

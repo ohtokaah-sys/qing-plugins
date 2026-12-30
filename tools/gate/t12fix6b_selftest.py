@@ -59,6 +59,24 @@ def _check_kernel(rec, tmp):
     r_ex = KSN.run(root)
     rec("kernel_scope_excludes_tests_selftest", r_ex["status"] == "pass" and r_ex["rc"] == 0, r_ex["detail"])
 
+    # 迭代14-B4（7-N03）：空集（0 文件被扫描）不得 pass rc0 假绿——必须 unverified rc2。
+    empty = os.path.join(tmp, "kernel_empty")
+    os.makedirs(os.path.join(empty, "tools", "gate"), exist_ok=True)
+    os.makedirs(os.path.join(empty, "packages"), exist_ok=True)
+    shutil.copy2(os.path.join(REPO, "gate-policy.json"), os.path.join(empty, "gate-policy.json"))
+    shutil.copytree(os.path.join(REPO, "profile"), os.path.join(empty, "profile"))
+    e0 = KSN.run(empty)
+    rec("kernel_empty_set_unverified_not_green",
+        e0["status"] == "unverified" and e0["rc"] == 2, e0["detail"])
+    # 只有豁免文件（*_selftest.py / tests/）→ 有效扫描集为空 → 同样不得 pass。
+    os.makedirs(os.path.join(empty, "tools", "gate"), exist_ok=True)
+    os.makedirs(os.path.join(empty, "packages", "demo", "tests"), exist_ok=True)
+    open(os.path.join(empty, "tools", "gate", "x_selftest.py"), "w", encoding="utf-8").write("X = 1\n")
+    open(os.path.join(empty, "packages", "demo", "tests", "test_fixture.py"), "w", encoding="utf-8").write("Y = 2\n")
+    e1 = KSN.run(empty)
+    rec("kernel_only_skipped_files_unverified_not_green",
+        e1["status"] == "unverified" and e1["rc"] == 2, e1["detail"])
+
     _check_kernel_t13b5(rec, root, prof, jobs, assets, core)
 
 

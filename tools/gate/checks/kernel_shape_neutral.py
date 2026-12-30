@@ -242,6 +242,11 @@ def run(repo_root="."):
         return {"id": cid, "status": "unverified", "rc": 2, "detail": err, "fields": []}
     file_stats = {}
     files = _scan_files(root, file_stats)
+    if not files:
+        # 迭代14-B4（7-N03）：0 个文件被扫描 = 没验证，不得 pass rc=0 假绿。
+        return {"id": cid, "status": "unverified", "rc": 2,
+                "detail": "kernel shape scan empty: 0 files scanned (no evidence, not pass)",
+                "fields": []}
     allow_stats = {"hits": 0, "pairs": set()}
     hits = []
     for rel in files:

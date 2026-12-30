@@ -936,6 +936,8 @@ def main():
     if args.json:
         unv_items = [r["name"] for r in RESULTS if r.get("status") == "unverified"]
         print(json.dumps({"summary": {"pass": npass, "fail": nfail, "unverified": nunver,
+                                      "skip": sum(1 for r in RESULTS if r.get("status") == "skip"),
+                                      "total": len(RESULTS),
                                       "items": len(RESULTS), "min_items": MIN_ITEMS,
                                       "ok": nfail == 0 and not short and nunver == 0,
                                       "unverified_items": unv_items},

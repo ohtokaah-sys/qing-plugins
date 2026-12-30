@@ -171,9 +171,16 @@ def ci_entry_partial_skip():
     statuses = {c.get("status") for c in data["checks"]}
     assert statuses <= {"pass", "fail", "skip", "unverified"}, f"出现集合外 status：{sorted(statuses - {'pass','fail','skip','unverified'})}"
     n_skip = sum(1 for c in data["checks"] if c["status"] == "skip")
-    assert n_skip == len(data["checks"]) - 1, f"未选步骤没全记 skip：skip={n_skip} total={len(data['checks'])}"
-    assert rc == 0, f"只有 skip 不该非 0；rc={rc}"
-    return f"partial=true skip={n_skip} rc={rc}（{data['summary']}）"
+    n_unv = sum(1 for c in data["checks"] if c["status"] == "unverified")
+    # 迭代14-B4：anchor 未授信/自锚时 --only 也会记 anchor-unverified → 未选步骤全 skip = total-1-1。
+    assert n_skip == len(data["checks"]) - 1 - n_unv, \
+        f"未选步骤没全记 skip：skip={n_skip} unverified={n_unv} total={len(data['checks'])}"
+    if n_unv:
+        assert any(c.get("name") == "anchor" for c in data["checks"]), "unverified 必须来自 anchor 记录"
+        assert rc == 2, f"anchor-unverified 存在时顶层必须 rc=2；rc={rc}"
+    else:
+        assert rc == 0, f"只有 skip 不该非 0；rc={rc}"
+    return f"partial=true skip={n_skip} unverified={n_unv} rc={rc}（{data['summary']}）"
 
 
 # ⑨ quickstart 的「校验未通过」分支必须有锁：副本里把 if bad: 改成 if False:，check.sh 必须非 0

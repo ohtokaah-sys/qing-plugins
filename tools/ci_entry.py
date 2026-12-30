@@ -251,6 +251,25 @@ def _resolve_anchor_once(ci_trusted=False, event_name=None):
         return "", "anchor-resolver-error:%r" % (exc,)
 
 
+def _anchor_sha_ok(anchor_sha):
+    """迭代14-B4/B3残余：anchor sha 有效性（40hex 存在 + 非自锚 + 为 HEAD 祖先）；异常一律 False（fail-closed）。"""
+    if not anchor_sha:
+        return False
+    try:
+        head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+                              capture_output=True, text=True, timeout=30).stdout.strip()
+    except Exception:  # noqa: BLE001
+        return False
+    if not head or anchor_sha == head:
+        return False
+    try:
+        anc = subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", anchor_sha, head],
+                             capture_output=True, text=True, timeout=30)
+    except Exception:  # noqa: BLE001
+        return False
+    return anc.returncode == 0
+
+
 _ANCHOR_STEPS = ("ci_checks", "attack_surface")
 
 
@@ -328,7 +347,10 @@ def main(argv):
     if text:
         print("anchor: %s (%s)" % (anchor_sha or "UNVERIFIED", anchor_info))
     records, rc = [], 0
-    if not anchor_sha and any(n in _ANCHOR_STEPS for n in selected):
+    # 迭代14-B4/B3残余：只要顶层 anchor 解析失败/未授信（无 sha）且选了任意步骤，就必须记
+    # anchor-unverified 进 records（顶层至少 rc2）——不再只看是否选了 _ANCHOR_STEPS：
+    # 否则 `--only manifest_check` 自锚时仍能 rc=0 假绿。
+    if (not _anchor_sha_ok(anchor_sha)) and selected:
         _arec = _anchor_unverified_record(anchor_info)
         records.append(_arec)
         if text:

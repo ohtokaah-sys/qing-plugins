@@ -33,7 +33,7 @@ from . import selfcheck
 from . import timeouts as timeouts_mod
 from . import proc as proc_mod
 from . import run_guards as guards_mod
-from .verdict import FAIL, UNVERIFIED, ERROR, aggregate, rc_for, worst_status, exit_code_for
+from .verdict import FAIL, PASS, UNVERIFIED, ERROR, aggregate, rc_for, worst_status, exit_code_for
 
 ALLOWED = ("pass", "fail", "unverified", "error", "skip")
 CTX_MODES = ("pr", "push-main", "local-audit", "release", "shadow")
@@ -331,6 +331,15 @@ def _run_one_item(result, it, repo_root, by_id, policy_override, unver_rc, tmo, 
     st, rc, detail = _validate(r, unver_rc)
     fields = r.get("fields") if isinstance(r, dict) and isinstance(r.get("fields"), list) else []
     if it.get("blocking") is False:
+        # 迭代14-B4（1-F1）：非阻断 check 只有真实的 pass/fail 才折成 advisory lint（rc=0）。
+        # checker timeout/崩溃（ERROR）或未核实（UNVERIFIED）不得降级成 advisory 绿——保留原 status/rc，
+        # 顶层按既有 rc 契约折 UNVERIFIED rc=2；否则一次超时会被 report 成「0 告警全绿」。
+        if st not in (PASS, FAIL):
+            result["items"].append({"id": iid, "kind": "check", "status": st, "rc": rc,
+                                    "detail": "advisory check non-green (not downgraded rc=0, 迭代14-B4): "
+                                              + str(detail)[:240],
+                                    "advisory_status": st, "fields": fields[:20]})
+            return True
         result["items"].append({"id": iid, "kind": "check", "status": "advisory", "rc": 0,
                                 "detail": "advisory lint (non-blocking, T4d-fix4b): " + str(detail)[:240],
                                 "advisory_status": st, "fields": fields[:20]})

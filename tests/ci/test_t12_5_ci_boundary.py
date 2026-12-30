@@ -298,8 +298,10 @@ def _ev_doc(statuses, rc):
     counts = {k: sum(1 for _n, s in statuses if s == k)
               for k in ("pass", "fail", "skip", "unverified")}
     return {"summary": {"pass": counts["pass"], "fail": counts["fail"],
-                        "unverified": counts["unverified"], "items": len(items),
-                        "min_items": len(items), "ok": counts["fail"] == 0 and not counts["unverified"]},
+                        "unverified": counts["unverified"], "skip": counts["skip"],
+                        "total": len(items), "items": len(items),
+                        "min_items": len(items),
+                        "ok": counts["fail"] == 0 and not counts["unverified"] and not counts["skip"]},
             "items": items, "rc": rc}
 
 
@@ -349,6 +351,12 @@ def _ci_contract_cases(rec):
     with_anchor = full + [("anchor", "pass")]
     ok_a, det_a = ce.validate_ci(_ci_doc(with_anchor, 0), 0, key_set=False)
     rec("ci_contract_optional_anchor_tolerated", ok_a, det_a)
+    # 迭代14-B4（7-N01）：SKIP 不得算 required 通过——全 pass + 1 SKIP 且 rc0 仍必须拒。
+    sk = _full_ci_statuses({full[0][0]: "skip"})
+    ok_sk, det_sk = ce.validate_ci(_ci_doc(sk, 0), 0, key_set=False)
+    rec("ci_contract_skip_not_ok_red", (not ok_sk) and "SKIP" in det_sk, det_sk)
+    ok_sk2, det_sk2 = ce.validate_ci(_ci_doc([], 0), 0, key_set=False)
+    rec("ci_contract_empty_checks_red", (not ok_sk2) and "空" in det_sk2, det_sk2)
     # 元测试：期望集合由 ci_entry.STEPS / ci_checks.CHECKS 单一权威生成，防止硬编码漂移
     entry = _load_tool("ci_entry")
     expect = []
@@ -396,6 +404,26 @@ def _evidence_contract_cases(rec):
         (not ok_m) and "闭合" in det_m, det_m)
     ok_d, det_d = ce.validate_evidence(_ev_doc(full + [(full[0][0], "pass")], 0), 0, key_set=False)
     rec("evidence_contract_duplicate_extra_red", (not ok_d) and "闭合" in det_d, det_d)
+    # 迭代14-B4（7-N01 / 2-F-11）：SKIP 不得 OK；total/skip/min_items/ok 口径必须与 items 自洽。
+    ev_sk = _full_evidence_statuses({full[0][0]: "skip"})
+    ok_sk, det_sk = ce.validate_evidence(_ev_doc(ev_sk, 0), 0, key_set=False)
+    rec("evidence_contract_skip_not_ok_red", (not ok_sk) and "SKIP" in det_sk, det_sk)
+    doc_bad_total = _ev_doc(full, 0)
+    doc_bad_total["summary"]["total"] = len(full) + 1
+    ok_bt, det_bt = ce.validate_evidence(doc_bad_total, 0, key_set=False)
+    rec("evidence_contract_summary_total_mismatch_red", (not ok_bt) and "total" in det_bt, det_bt)
+    doc_bad_skip = _ev_doc(full, 0)
+    doc_bad_skip["summary"]["skip"] = 1
+    ok_bs, det_bs = ce.validate_evidence(doc_bad_skip, 0, key_set=False)
+    rec("evidence_contract_summary_skip_mismatch_red", (not ok_bs) and "skip" in det_bs, det_bs)
+    doc_bad_ok = _ev_doc(full, 0)
+    doc_bad_ok["summary"]["ok"] = False
+    ok_bo, det_bo = ce.validate_evidence(doc_bad_ok, 0, key_set=False)
+    rec("evidence_contract_summary_ok_lie_red", (not ok_bo) and "summary.ok" in det_bo, det_bo)
+    doc_bad_min = _ev_doc(full, 0)
+    doc_bad_min["summary"]["min_items"] = len(full) - 1
+    ok_bm, det_bm = ce.validate_evidence(doc_bad_min, 0, key_set=False)
+    rec("evidence_contract_summary_min_items_mismatch_red", (not ok_bm) and "min_items" in det_bm, det_bm)
     ev = _load_tool("evidence")
     rec("evidence_contract_expected_set_meta_matches_item_table",
         list(ce.expected_evidence_names()) == list(ev.ITEM_TABLE),
