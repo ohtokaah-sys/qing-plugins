@@ -30,7 +30,8 @@ from collections import Counter
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = sys.executable or "python3"
 SNAPSHOT_REL = "tools/gate/expected_ci_snapshot.json"
-SNAPSHOT_SCHEMA = "expected-ci-snapshot-1"
+SNAPSHOT_SCHEMA = "expected-ci-snapshot-2"
+SNAPSHOT_SCHEMA_V1 = "expected-ci-snapshot-1"
 DECLARED_CI_UNVERIFIED = ("name_hygiene", "declarations", "gate_selftests")
 DECLARED_EVIDENCE_UNVERIFIED = ("make-ci",)
 LEGAL = ("pass", "fail", "skip", "unverified")
@@ -55,7 +56,91 @@ def _canon(obj):
 def _snapshot_payload_digest(doc):
     base = {"schema": doc.get("schema"), "ci_names": doc.get("ci_names"),
             "evidence_names": doc.get("evidence_names")}
+    if doc.get("schema") == SNAPSHOT_SCHEMA:
+        # 迭代15-B3/B6：执行语义绑定——每个 step 的规范化 argv + 执行文件摘要
+        base["ci_plan"] = doc.get("ci_plan")
     return hashlib.sha256(_canon(base).encode("utf-8")).hexdigest()
+
+
+def _sha256_file(root, rel):
+    path = os.path.join(root, rel)
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except Exception:  # noqa: BLE001  # reason: 缺失/不可读 → None（调用方 fail-closed）
+        return None
+
+
+def _normalize_cmd_table(cmd):
+    """ci_entry.STEPS 命令表两种写法 → 规范化 [{argv, expect_rc}]。"""
+    if isinstance(cmd, (list, tuple)) and cmd and all(
+            isinstance(x, (list, tuple)) and len(x) == 2 and isinstance(x[1], int) for x in cmd):
+        rows = [(list(a), int(rc)) for a, rc in cmd]
+    else:
+        rows = [(list(cmd), 0)]
+    return [{"argv": [str(x) for x in a], "expect_rc": rc} for a, rc in rows]
+
+
+def _step_plan_files(name, jsonable, commands):
+    """执行语义相关文件：命令首个可执行路径（或 -m 模块文件）+ jsonable 的检查器。"""
+    files = set()
+    for c in commands:
+        argv = c["argv"]
+        if len(argv) >= 2 and argv[0] == "-m":
+            mod = argv[1].replace(".", "/")
+            files.add(mod + ".py")
+            files.add(mod + "/__init__.py")
+        elif argv and not argv[0].startswith("-"):
+            files.add(argv[0])
+    if jsonable:
+        files.add("tools/%s.py" % name)
+    return sorted(files)
+
+
+def _build_step_plan(steps, root):
+    """从 STEPS 构建规范化执行计划（含每个执行文件在 root 下的 sha256）。"""
+    plan = []
+    for step in steps:
+        name = str(step[0])
+        cmd = step[1]
+        jsonable = bool(step[2]) if len(step) > 2 else False
+        commands = _normalize_cmd_table(cmd)
+        files = {}
+        for rel in _step_plan_files(name, jsonable, commands):
+            files[rel] = _sha256_file(root, rel)
+        plan.append({"name": name, "jsonable": jsonable, "commands": commands,
+                     "files": files})
+    return plan
+
+
+def candidate_plan_problem(entry, snap, root=None):
+    """校验候选 ci_entry.STEPS 的名字→argv/执行文件摘要与快照 ci_plan 一致。"""
+    root = root or ROOT
+    steps = getattr(entry, "STEPS", None)
+    if not isinstance(steps, (list, tuple)) or not steps:
+        return "候选 ci_entry.STEPS 缺失/为空（fail-closed）"
+    want = snap.get("ci_plan")
+    if not isinstance(want, list) or not want:
+        return "快照缺 ci_plan 执行计划（fail-closed）"
+    try:
+        got = _build_step_plan(steps, root)
+    except Exception as exc:  # noqa: BLE001  # reason: 候选 STEPS 结构畸形 → fail-closed
+        return "候选 ci_entry.STEPS 不可解析（fail-closed）：%r" % (exc,)
+    problems = []
+    for w in want:
+        g = next((x for x in got if x.get("name") == w.get("name")), None)
+        if g is None:
+            problems.append("缺步骤 %s" % w.get("name"))
+        elif _canon(g) != _canon(w):
+            if _canon(g.get("commands")) != _canon(w.get("commands")) or g.get("jsonable") != w.get("jsonable"):
+                problems.append("步骤 %s 的命令/argv 与快照执行计划不符" % w.get("name"))
+            else:
+                bad = [k for k, v in (w.get("files") or {}).items()
+                       if (g.get("files") or {}).get(k) != v]
+                problems.append("步骤 %s 的执行文件摘要不符：%r" % (w.get("name"), bad[:4]))
+    if _canon(got) != _canon(want) and not problems:
+        problems.append("执行计划多出/顺序不符：got=%d want=%d" % (len(got), len(want)))
+    return "；".join(problems[:6])
 
 
 def load_snapshot(root=None):
@@ -81,6 +166,12 @@ def load_snapshot(root=None):
             raise RuntimeError("期望快照 %s 为空/缺失（fail-closed）" % key)
         if any(not isinstance(n, str) or not n.strip() for n in names):
             raise RuntimeError("期望快照 %s 含非法项（fail-closed）" % key)
+    plan = doc.get("ci_plan")
+    if not isinstance(plan, list) or not plan:
+        raise RuntimeError("期望快照缺 ci_plan 执行计划（fail-closed）")
+    if any(not isinstance(s, dict) or not isinstance(s.get("commands"), list)
+           or not isinstance(s.get("files"), dict) for s in plan):
+        raise RuntimeError("期望快照 ci_plan 结构非法（fail-closed）")
     digest = _snapshot_payload_digest(doc)
     if doc.get("sha256") != digest:
         raise RuntimeError("期望快照自摘要不符（候选自改快照被拒）：disk=%r calc=%s"
@@ -133,11 +224,22 @@ def base_snapshot_problem(root=None, cand_digest=None):
         return "", "base-snapshot-absent"
     try:
         bdoc = json.loads(text)
-        if not isinstance(bdoc, dict) or bdoc.get("schema") != SNAPSHOT_SCHEMA:
+        if not isinstance(bdoc, dict) or bdoc.get("schema") not in (SNAPSHOT_SCHEMA, SNAPSHOT_SCHEMA_V1):
             return "base 快照 schema 非法（%s）" % bsha[:12], ""
         bdig = _snapshot_payload_digest(bdoc)
         if bdoc.get("sha256") != bdig:
             return "base 快照自摘要不符（%s）" % bsha[:12], ""
+        if bdoc.get("schema") == SNAPSHOT_SCHEMA_V1:
+            # 迭代15-B3/B6 最小兼容：base 仍是 v1（仅名字）→ 允许候选升级到 v2，
+            # 但 names 必须与 base 完全一致；v2 的 ci_plan 只由候选侧校验（一次性过渡窗）。
+            try:
+                cdoc, _ = load_snapshot(root)
+            except Exception as exc:  # noqa: BLE001  # reason: 候选快照坏 → fail-closed
+                return "候选快照不可读（升级校验）：%r" % (exc,), ""
+            if (cdoc.get("ci_names") != bdoc.get("ci_names")
+                    or cdoc.get("evidence_names") != bdoc.get("evidence_names")):
+                return "候选快照升级 v1→v2 时 names 与 base 不一致（%s）" % bsha[:12], ""
+            return "", "base=%s(v1-upgrade-compat)" % bsha[:12]
     except Exception as exc:  # noqa: BLE001  # reason: base 快照坏 → fail-closed
         return "base 快照不可解析（%s）：%r" % (bsha[:12], exc), ""
     if cand_digest and bdig != cand_digest:
@@ -179,6 +281,7 @@ def derive_snapshot():
         "schema": SNAPSHOT_SCHEMA,
         "ci_names": _derive_ci_names_from_entry(entry),
         "evidence_names": [str(n) for n in ev.ITEM_TABLE],
+        "ci_plan": _build_step_plan(entry.STEPS, ROOT),
         "source": "base control-plane snapshot of ci_entry.STEPS(x jsonable CHECKS) + evidence.ITEM_TABLE",
         "regenerate": "python3 tools/ci_contract.py --print-snapshot > %s (base side only; candidate edits -> control_plane rc=2)" % SNAPSHOT_REL,
     }
@@ -295,6 +398,18 @@ def validate_ci(doc, proc_rc, key_set):
     closure = _closure_problem([str(c.get("name")) for c in doc["checks"]], expected, OPTIONAL_CI_NAMES)
     if closure:
         return False, closure
+    # 迭代15-B3/B6：保留名字不够——候选实际 STEPS 的 name→argv/执行文件摘要必须与快照一致
+    try:
+        import contextlib
+        import io
+        # 候选 ci_entry 顶层若 print/sys.exit(0) 不得短路校验器（fail-closed 到红）
+        with contextlib.redirect_stdout(io.StringIO()):
+            entry = _load_repo_tool("ci_entry")
+        plan_bad = candidate_plan_problem(entry, snap)
+    except BaseException as exc:  # noqa: BLE001  # reason: 候选 ci_entry 不可加载/顶层 exit → fail-closed
+        return False, "候选 ci_entry 执行计划不可校验（fail-closed）：%r" % (exc,)
+    if plan_bad:
+        return False, "执行语义不闭合（STEPS argv/执行文件摘要与快照不符）：%s" % plan_bad
     s = doc["summary"]
     if s["fail"]:
         bad = [c.get("name") for c in doc["checks"] if c.get("status") == "fail"]
