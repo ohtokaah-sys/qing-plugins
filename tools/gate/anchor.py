@@ -277,8 +277,6 @@ MODE_INVARIANTS = {
     "release": frozenset(("SELF", "REACHABLE", "HEAD_BINDING", "STRICT_ANCESTOR", "EVENT_TRUSTED",
                           "EVENT_NAME_MATCH")),
     "local-audit": frozenset(("SELF", "REACHABLE")),
-    # 迭代14 B3 4-F-01：api/ledger provider 候选锚（服务端 protected ref tip / 账本末条）
-    # 复用同一套不变量；ref 经 event={"ref": <protected ref>} 传入 PROTECTED_REF 判定。
     "provider": frozenset(("SELF", "REACHABLE", "PROTECTED_REF", "STRICT_ANCESTOR")),
 }
 
@@ -391,15 +389,14 @@ def event_anchor_sha(event):
     base = pr.get("base") if isinstance(pr, dict) else None
     sha = base.get("sha") if isinstance(base, dict) else ""
     if isinstance(sha, str) and sha and sha != ZERO_SHA:
-        if _HEX40.match(sha):
-            return sha, "event:pull_request.base.sha"
-        # B3 4-F-01：缩写/非法 SHA 明确拒绝，不再只报 no-anchor
-        return "", "event:bad-sha(pull_request.base.sha 需完整 40-hex，缩写/非法拒绝)"
+        if not _HEX40.match(sha):
+            return "", "event:bad-sha(pull_request.base.sha 需完整 40-hex，缩写/非法拒绝)"
+        return sha, "event:pull_request.base.sha"
     before = event.get("before")
     if isinstance(before, str) and before and before != ZERO_SHA:
-        if _HEX40.match(before):
-            return before, "event:before"
-        return "", "event:bad-sha(before 需完整 40-hex，缩写/非法拒绝)"
+        if not _HEX40.match(before):
+            return "", "event:bad-sha(before 需完整 40-hex，缩写/非法拒绝)"
+        return before, "event:before"
     return "", "event:no-anchor(before=0/absent)"
 
 
@@ -552,14 +549,13 @@ def _anchor_release(repo, h, event, policy_raw=None):
 
 
 def _anchor_provider(repo, h, base, event, protected_refs=None):
-    """B3 4-F-01：api/ledger provider 候选锚 handler（SELF/REACHABLE/PROTECTED_REF/STRICT_ANCESTOR 由 MODE_INVARIANTS 统一跑）。"""
+    """B3 4-F-01：api/ledger 候选锚 handler（不变量统一由 MODE_INVARIANTS 跑）。"""
     if not isinstance(base, str) or not base:
         return _bad("ANCHOR_MISSING", "provider anchor sha missing")
     if base == ZERO_SHA:
         return _bad("ANCHOR_ZERO", "zero sha is not an anchor")
     if not _HEX40.match(base):
-        return _bad("ANCHOR_MISSING",
-                    "provider anchor sha must be full 40-hex (abbreviated rejected): %r" % (base[:24],))
+        return _bad("ANCHOR_MISSING", "provider sha 需完整 40-hex（缩写拒绝）: %r" % (base[:24],))
     return _ok(base, "provider")
 
 
