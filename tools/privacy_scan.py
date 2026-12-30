@@ -2,34 +2,20 @@
 # -*- coding: utf-8 -*-
 """隐私扫描器（仓内正式入口，仅标准库）。
 
-规则一律写成「通用形态」，源码里不留任何真实姓名 / 主机名 / 家目录：
+通用规则只认「形态」（VENDOR/SECRET/PATH/HOST/IP），源码不写真实姓名/主机名/家目录；
+具体人名走 `--terms`（私有清单，不进仓）或 env PRIVACY_PERSON_RX。
 
-  VENDOR  供应商与模型名
-  SECRET  密钥形态
-  PATH    家目录路径：/home/<u>、~/<u>/、/Users/<u>、C:\\Users\\<u>（含 /mnt/**/home/<u>）
-  HOST    主机名：gem<N>、内网后缀域名（.internal/.corp/.lan/…）
-  IP      RFC1918 私网地址
+生产者契约（迭代15-B1）：
+  - `--root` 不存在/非目录/不可读 ⇒ rc=2 UNVERIFIED（reason_code=ROOT_NOT_FOUND/ROOT_NOT_DIR/ROOT_UNREADABLE）
+  - SCANNED=0（空树/空文件集合）⇒ rc=2 UNVERIFIED（reason_code=EMPTY_COVERAGE）；
+    仅 `--allow-empty-coverage` 显式放宽
+  - 人名维度 off ⇒ `PRIVACY-HUMAN-NAMES: unverified` + JSON `dimensions.human_names{status:unverified,reason_code}`；
+    不打印「人名 0 命中」——没查不等于干净；`--require-terms` 没清单 rc=4
 
-通用规则只管「形态」不漏，不管「某个具体字符串」一定被认出来——具体主机名/用户名交给
-`--terms`（私有清单，不进仓）。这样公开源码里也就不需要写死任何一个真实值。
-
-人名维度默认 off，而且必须出声：
-  - 没给 `--terms` / `PRIVACY_PERSON_RX` ⇒ `SCANNED` 行带 `person_rule=off`，另有一行
-    `PRIVACY-HUMAN-NAMES: unverified`。**不打印「人名 0 命中」**——没查不等于干净。
-  - `--require-terms`：没给清单直接 rc=4（发布/私有部署用这个，让「没查」硬失败）。
-
-用法：
-  python3 tools/privacy_scan.py                          # 扫仓库根
-  python3 tools/privacy_scan.py --root <dir>             # 扫指定的树（临时副本 / 测试）
-  python3 tools/privacy_scan.py --terms names.txt        # 外置人名清单（一行一名，# 注释）
-  PRIVACY_PERSON_RX='<姓名1>|<姓名2>' python3 tools/privacy_scan.py   # 旧入口：姓名正则
-  python3 tools/privacy_scan.py --selftest               # 每类 1 正 1 负 + 干净树/字节码维度
-  PRIVACY_SELFTEST_HOME_USER='<u1>,<u2>' python3 tools/privacy_scan.py --selftest
-                                                         # 注入真实家目录名（env，不落仓）验证必报 PATH
-  python3 tools/privacy_scan.py --json                   # 机读：stdout 只有一行 JSON
-                                                         # （checks/summary/rc），人读行全体让位
-
-退出码：0 干净｜1 有命中｜2 参数或正则非法（fail closed）｜4 要 terms 却没给
+用法：`python3 tools/privacy_scan.py [--root DIR] [--terms FILE] [--require-terms]
+[--allow-empty-coverage] [--json] [--selftest]`；`--json` stdout 只有一行 JSON
+（checks/summary/rc + 结构化 coverage/dimensions）。
+退出码：0 干净｜1 有命中｜2 参数/正则非法或 UNVERIFIED｜4 要 terms 却没给
 """
 
 import argparse
@@ -334,19 +320,62 @@ def resolve_person(terms_path=None):
     return None, 0, None, "off"
 
 
-def _emit(args, rc, detail):
-    """--json：stdout 只留一行 JSON。
+def root_problem(root):
+    """--root 契约：不存在/非目录/不可读 ⇒ (reason_code, msg)。"""
+    if not os.path.exists(root):
+        return "ROOT_NOT_FOUND", "--root 不存在: %s" % root
+    if not os.path.isdir(root):
+        return "ROOT_NOT_DIR", "--root 不是目录: %s" % root
+    try:
+        os.listdir(root)
+    except OSError as exc:
+        return "ROOT_UNREADABLE", "--root 不可读: %s (%s)" % (root, exc)
+    return None, None
 
-    文本模式的 SCANNED/TOTAL 行在这里全让位 —— 混着打会让 json.load 直接吃不下，
-    而消费方（tools/ci_entry.py）要的正是「一条命令一个可解析对象」。
-    """
+
+def coverage_meta(root, scanned, tracked, allow_empty):
+    """覆盖率元数据：SCANNED=0 默认 unverified；仅 --allow-empty-coverage 显式放宽。"""
+    empty = scanned == 0
+    bad = empty and not allow_empty
+    return {"root": root, "scanned_files": scanned,
+            "tracked_files": None if tracked is None else len(tracked),
+            "empty_set": empty, "allow_empty_coverage": bool(allow_empty),
+            "status": "unverified" if bad else "checked",
+            "reason_code": "EMPTY_COVERAGE" if bad else None}
+
+
+def dimensions_meta(person, n_terms, source):
+    """维度状态（结构化）：人名维度关闭 ⇒ unverified + reason_code，不装 checked。"""
+    dims = {k: {"status": "checked"} for k in
+            ("vendor", "secret", "path", "host", "ip", "bytecode")}
+    if person is None:
+        dims["human_names"] = {
+            "status": "unverified", "reason_code": "HUMAN_NAMES_OFF",
+            "reason": "未提供 --terms/PRIVACY_PERSON_RX：公开版不内置任何姓名，此维度未验证"}
+    else:
+        dims["human_names"] = {"status": "checked",
+                               "reason_code": "TERMS" if source == "terms" else "ENV_REGEX",
+                               "terms": str(n_terms) if source == "terms" else "n.a."}
+    return dims
+
+
+def _emit(args, rc, detail, coverage=None, dimensions=None):
+    """--json：stdout 只留一行 JSON（checks/summary/rc + 结构化 coverage/dimensions）。"""
     if not args.json:
         return rc
-    status = "pass" if rc == 0 else "fail"
-    print(json.dumps({"checks": [{"name": "privacy_scan", "status": status, "detail": detail}],
-                      "summary": {"pass": 1 if rc == 0 else 0, "fail": 0 if rc == 0 else 1,
-                                  "skip": 0, "total": 1},
-                      "rc": rc}, ensure_ascii=False))
+    status = "pass" if rc == 0 else ("unverified" if rc == 2 else "fail")
+    obj = {"checks": [{"name": "privacy_scan", "status": status, "detail": detail}],
+           "summary": {"pass": int(rc == 0), "fail": int(rc not in (0, 2)),
+                       "skip": 0, "unverified": int(rc == 2), "total": 1},
+           "rc": rc}
+    if coverage is not None:
+        obj["coverage"] = coverage
+    if dimensions is not None:
+        obj["dimensions"] = dimensions
+        unv = [k for k, v in dimensions.items() if v.get("status") == "unverified"]
+        if unv:
+            obj["unverified_dimensions"] = unv
+    print(json.dumps(obj, ensure_ascii=False))
     return rc
 
 
@@ -358,11 +387,21 @@ def main(argv):
                     help="没有外置人名清单就 rc=4 硬失败（发布/私有部署用）")
     ap.add_argument("--selftest", action="store_true", help="跑规则正负矩阵")
     ap.add_argument("--json", action="store_true", help="机读输出：stdout 只有一行 JSON")
+    ap.add_argument("--allow-empty-coverage", action="store_true",
+                    help="显式放宽 SCANNED=0 的空集合契约（仅用于确实空树的场景）")
     args = ap.parse_args(argv)
     if args.selftest:
         return selftest()
 
     root = os.path.abspath(args.root)
+    code, msg = root_problem(root)
+    if code:
+        cov = {"root": root, "scanned_files": 0, "tracked_files": None,
+               "empty_set": None, "allow_empty_coverage": bool(args.allow_empty_coverage),
+               "status": "unverified", "reason_code": code, "reason": msg}
+        if not args.json:
+            print("UNVERIFIED\t%s\t%s" % (code, msg))
+        return _emit(args, 2, "UNVERIFIED reason_code=%s %s" % (code, msg), cov)
     person, n_terms, err, source = resolve_person(args.terms)
     if err:
         if not args.json:
@@ -391,12 +430,12 @@ def main(argv):
               % (scanned, "on" if person is not None else "off",
                  "n.a." if tracked is None else len(tracked), human))
         if person is None:
-            print("PRIVACY-HUMAN-NAMES: unverified"
+            print("PRIVACY-HUMAN-NAMES: unverified\treason_code=HUMAN_NAMES_OFF"
                   "\t未提供 --terms/PRIVACY_PERSON_RX：公开版不内置任何姓名，此维度未验证")
         elif source == "terms":
-            print("PRIVACY-HUMAN-NAMES: checked\t外部清单 %d 条" % n_terms)
+            print("PRIVACY-HUMAN-NAMES: checked\treason_code=TERMS\t外部清单 %d 条" % n_terms)
         else:
-            print("PRIVACY-HUMAN-NAMES: checked\t环境变量正则（无外置清单）")
+            print("PRIVACY-HUMAN-NAMES: checked\treason_code=ENV_REGEX\t环境变量正则（无外置清单）")
         print("TOTAL %d" % (len(hits) + len(bc)))
 
     # --json 的 detail 复用同一批数字：两种模式不可能一处说 0 一处说 3。
@@ -405,13 +444,21 @@ def main(argv):
                  "n.a." if tracked is None else len(tracked), human))
     if hits:
         detail += " | 命中 " + ", ".join("%s:%s:%d" % (c, r, l) for c, r, l, _ in hits[:3])
+    cov = coverage_meta(root, scanned, tracked, args.allow_empty_coverage)
+    dims = dimensions_meta(person, n_terms, source)
 
+    if scanned == 0 and not args.allow_empty_coverage:
+        reason = "SCANNED=0：一个文件都没扫，空集合不算干净（--allow-empty-coverage 仅显式放宽）"
+        if not args.json:
+            print("UNVERIFIED\tEMPTY_COVERAGE\t%s" % reason)
+        return _emit(args, 2, detail + " | UNVERIFIED reason_code=EMPTY_COVERAGE " + reason,
+                     cov, dims)
     if args.require_terms and person is None:
         msg = "--require-terms 但没有人名清单：人名维度未验证，按失败处理"
         if not args.json:
             print("ERROR\t%s" % msg, file=sys.stderr)
-        return _emit(args, 4, detail + " | " + msg)
-    return _emit(args, 1 if (hits or bc) else 0, detail)
+        return _emit(args, 4, detail + " | " + msg, cov, dims)
+    return _emit(args, 1 if (hits or bc) else 0, detail, cov, dims)
 
 
 # ---------------------------------------------------------------- 自检
@@ -505,6 +552,53 @@ def _selftest_bytecode(chk):
         chk("bytecode-worktree", bool(bc3), "无 git 兜底 bytecode=%d" % len(bc3))
 
 
+def _selftest_coverage(chk):
+    """B1 契约：不存在/空树 rc2 + 结构化原因；--allow-empty-coverage 显式放宽；正常树 JSON 带维度。"""
+    miss = os.path.join(tempfile.mkdtemp(prefix="privacy_miss_"), "nope")
+    rc, out = _stdout(["--root", miss])
+    rcj, outj = _stdout(["--root", miss, "--json"])
+    try:
+        j = json.loads(outj)
+    except (ValueError, TypeError):  # reason: 输出异常按未通过处理，不炸 selftest
+        j = {}
+    chk("root-missing-rc2", rc == 2 and "ROOT_NOT_FOUND" in out
+        and j.get("checks", [{}])[0].get("status") == "unverified"
+        and (j.get("coverage") or {}).get("reason_code") == "ROOT_NOT_FOUND",
+        "rc=%d json_rc=%d" % (rc, rcj))
+
+    empty = tempfile.mkdtemp(prefix="privacy_empty_")
+    rc2, out2 = _stdout(["--root", empty])
+    rc3, out3 = _stdout(["--root", empty, "--json"])
+    try:
+        j3 = json.loads(out3)
+    except (ValueError, TypeError):  # reason: 输出异常按未通过处理
+        j3 = {}
+    chk("empty-tree-rc2", rc2 == 2 and "SCANNED 0" in out2 and "EMPTY_COVERAGE" in out2
+        and (j3.get("coverage") or {}).get("reason_code") == "EMPTY_COVERAGE"
+        and (j3.get("dimensions") or {}).get("human_names", {}).get("status") == "unverified",
+        "rc=%d json_rc=%d" % (rc2, rc3))
+    rc4, out4 = _stdout(["--root", empty, "--allow-empty-coverage"])
+    chk("empty-coverage-allowed", rc4 == 0 and "TOTAL 0" in out4, "rc=%d" % rc4)
+
+    normal = tempfile.mkdtemp(prefix="privacy_norm_")
+    _write(os.path.join(normal, "ok.md"), "普通说明\n")
+    rc5, out5 = _stdout(["--root", normal, "--json"])
+    j5 = json.loads(out5)
+    chk("normal-json-dimensions",
+        rc5 == 0 and (j5.get("coverage") or {}).get("status") == "checked"
+        and (j5.get("dimensions") or {}).get("human_names", {}).get("reason_code") == "HUMAN_NAMES_OFF"
+        and j5.get("unverified_dimensions") == ["human_names"], "rc=%d" % rc5)
+
+    if os.geteuid() != 0:  # root 用户 chmod 000 仍可读，跳过（CI runner 为普通用户）
+        unread = tempfile.mkdtemp(prefix="privacy_unread_")
+        os.chmod(unread, 0)
+        try:
+            rc6, out6 = _stdout(["--root", unread])
+        finally:
+            os.chmod(unread, 0o755)
+        chk("root-unreadable-rc2", rc6 == 2 and "ROOT_UNREADABLE" in out6, "rc=%d" % rc6)
+
+
 def selftest():
     ok = True
 
@@ -580,7 +674,7 @@ def selftest():
 
     # 5) 字节码维度（抽成函数：selftest 已接近 80 行/CCN 15 的阈值）
     _selftest_bytecode(chk)
-    _selftest_self_and_cli(chk)   # 迭代14-B2：自扫描含自身/负例 CLI/env 注入
+    _selftest_coverage(chk); _selftest_self_and_cli(chk)   # 迭代15-B1：coverage 契约夹具
 
     print("SELFTEST %s" % ("PASS" if ok else "FAIL"))
     return 0 if ok else 1
