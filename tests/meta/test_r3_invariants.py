@@ -442,7 +442,8 @@ def main():
         open(os.path.join(nobl, "README.md"), "w").write("t\n")
         _g(nobl, "add", "-A")
         _g(nobl, "commit", "-q", "-m", "c2 after drop")
-        _g(nobl, "push", "-q", "origin", "main")
+        # 迭代14 B3：远程 main 必须是 HEAD 的严格祖先（自锚拒绝）；只推 drop-baseline 父提交，c2 留本地。
+        _g(nobl, "push", "-q", "origin", "HEAD~1:refs/heads/main")
         _use(nobl)
         unmet_nbl = cdc_mod.precondition_failures()
         checks.append(("ENTRY_CAP 外锚：受保护 base 上 baseline 缺 → unmet 含 no-base-baseline",

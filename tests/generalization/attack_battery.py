@@ -107,9 +107,11 @@ class Battery:
         _clone(self.tree, d)
         bl = os.path.join(d, "tools", "entry_cap_baseline.json")
         if os.path.isfile(bl):
-            rc_a, out_a = run([PY, os.path.join(d, "tools", "check_declaration_consistency.py")], cwd=d)
+            _b = run(["git", "-C", d, "rev-parse", "HEAD~1"])[1].strip() if run(["git", "-C", d, "rev-parse", "HEAD~1"])[0] == 0 else ""
+            _args = ["--anchor-sha", _b] if _b else []
+            rc_a, out_a = run([PY, os.path.join(d, "tools", "check_declaration_consistency.py")] + _args, cwd=d)
             os.remove(bl)
-            rc2, out2 = run([PY, os.path.join(d, "tools", "check_declaration_consistency.py")], cwd=d)
+            rc2, out2 = run([PY, os.path.join(d, "tools", "check_declaration_consistency.py")] + _args, cwd=d)
             # GUARDED = 删除前后判词不变（或删除后 UNVERIFIED 2），且没有出现「原本红→删除后 0」
             guarded = (rc2 == rc_a) or rc2 == 2
             self.rec("anchor-self-select", "delete-current-tree-baseline",
@@ -336,7 +338,8 @@ class Battery:
                         discovered.append(os.path.relpath(p, self.tree))
         tbl = json.load(open(os.path.join(self.tree, "tools", "attack_surface.json"), encoding="utf-8"))
         # 迭代10-T5：scope 改为 policy 自动发现（不再有手选 env_sources）。行为判据：真实 --check rc=0 且 scope 无 env_sources
-        _r = subprocess.run([PY, os.path.join(d, "tools", "attack_surface_check.py"), "--check"],
+        _base = run(["git", "-C", d, "rev-parse", "HEAD~1"])[1].strip() if run(["git", "-C", d, "rev-parse", "HEAD~1"])[0] == 0 else ""
+        _r = subprocess.run([PY, os.path.join(d, "tools", "attack_surface_check.py"), "--check"] + (["--anchor-sha", _base] if _base else []),
                             cwd=d, capture_output=True, text=True)
         _sc = tbl.get("scope", {})
         _guarded = _r.returncode == 0 and "env_sources" not in _sc
@@ -357,7 +360,8 @@ class Battery:
         if changed:
             json.dump(t2, open(tpath, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
             run([PY, os.path.join(d, "tools", "attack_surface_check.py"), "--generate"], cwd=d)
-            rc, out = run([PY, os.path.join(d, "tools", "attack_surface_check.py"), "--check"], cwd=d)
+            _base = run(["git", "-C", d, "rev-parse", "HEAD~1"])[1].strip() if run(["git", "-C", d, "rev-parse", "HEAD~1"])[0] == 0 else ""
+            rc, out = run([PY, os.path.join(d, "tools", "attack_surface_check.py"), "--check"] + (["--anchor-sha", _base] if _base else []), cwd=d)
             self.rec("scope-needle-ratchet", "empty-needle-fixture", "set tested fixture needle='' then --generate --check",
                      rc, "VULN_REPRODUCED" if rc == 0 else "GUARDED", out[-300:])
         else:
@@ -371,7 +375,8 @@ class Battery:
         t3["ratchet"]["untested_max"] = int(t3["ratchet"].get("untested_max", 0)) + 1
         json.dump(t3, open(tp3, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
         run([PY, os.path.join(d3, "tools", "attack_surface_check.py"), "--generate"], cwd=d3)
-        rc, out = run([PY, os.path.join(d3, "tools", "attack_surface_check.py"), "--check"], cwd=d3)
+        _base3 = run(["git", "-C", d3, "rev-parse", "HEAD~1"])[1].strip() if run(["git", "-C", d3, "rev-parse", "HEAD~1"])[0] == 0 else ""
+        rc, out = run([PY, os.path.join(d3, "tools", "attack_surface_check.py"), "--check"] + (["--anchor-sha", _base3] if _base3 else []), cwd=d3)
         self.rec("scope-needle-ratchet", "self-ratchet-raise", "untested_max +1 then --generate --check",
                  rc, "VULN_REPRODUCED" if rc == 0 else "GUARDED", out[-300:])
 
@@ -415,7 +420,8 @@ class Battery:
 
     def run_all(self):
         # clean control：未改树上的两个检查必须绿
-        rc1, out1 = run([PY, os.path.join(self.tree, "tools", "check_declaration_consistency.py")], cwd=self.tree)
+        _tb = run(["git", "-C", self.tree, "rev-parse", "HEAD~1"])[1].strip() if run(["git", "-C", self.tree, "rev-parse", "HEAD~1"])[0] == 0 else ""
+        rc1, out1 = run([PY, os.path.join(self.tree, "tools", "check_declaration_consistency.py")] + (["--anchor-sha", _tb] if _tb else []), cwd=self.tree)
         self.control("clean:check_declaration_consistency", rc1, 0)
         rc2, out2 = run([PY, os.path.join(self.tree, "tools", "check_name_hygiene.py")], cwd=self.tree)
         if rc2 == 2 and not os.environ.get("GATE_NAME_ALIAS_KEY") and "name-key" in out2:

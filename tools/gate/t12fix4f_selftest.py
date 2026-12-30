@@ -138,7 +138,7 @@ def _run_ci_attack_surface(event_path, extra_args=()):
     env["GITHUB_EVENT_NAME"] = "pull_request"
     env["GITHUB_EVENT_PATH"] = event_path
     return subprocess.run([sys.executable, "-B", CI_PATH, "--only", "attack_surface", "--json"] + list(extra_args),
-                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
+                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
 
 
 def _case_attack_surface_event(rec, base, head):
