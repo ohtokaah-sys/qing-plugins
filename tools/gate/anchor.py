@@ -36,7 +36,6 @@ class AnchorDecision(object):
 
 _GIT_CANDIDATES = ("/usr/bin/git", "/bin/git", "/usr/local/bin/git")
 
-
 def _find_git():
     """绝对 git 路径：优先系统固定位置（候选树 PATH 劫持无效），最后才回退 which。"""
     for p in _GIT_CANDIDATES:
@@ -51,7 +50,6 @@ _POISON_ENV = ("GIT_DIR", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_OBJECT_DIRECT
                "GIT_COMMON_DIR", "GIT_REPLACE_REF_BASE", "GIT_INDEX_FILE", "PYTHONPATH",
                "GIT_NAMESPACE", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES")
 
-
 def _clean_env():
     """净化的子进程环境：去 GIT_*/PYTHONPATH 污染、禁 replace/grafts、禁 SSH/非白名单协议、禁交互。"""
     e = {k: v for k, v in os.environ.items() if k not in _POISON_ENV}
@@ -63,7 +61,6 @@ def _clean_env():
     e["GIT_TERMINAL_PROMPT"] = "0"
     e["GIT_CONFIG_NOSYSTEM"] = "1"
     return e
-
 
 def _git_dir_of(repo):
     """用净化环境求真实 gitdir（绝对路径）。"""
@@ -78,7 +75,6 @@ def _git_dir_of(repo):
     if gd and not os.path.isabs(gd):
         gd = os.path.join(os.path.abspath(repo), gd)
     return gd
-
 
 def _git_env(repo=None):
     """对象库读取的硬隔离：固定 GIT_DIR、禁 replace/grafts、清 GIT_*/PYTHONPATH 污染。"""
@@ -278,7 +274,6 @@ MODE_INVARIANTS = {
                           "EVENT_NAME_MATCH")),
     "local-audit": frozenset(("SELF", "REACHABLE")),
     "provider": frozenset(("SELF", "REACHABLE", "PROTECTED_REF", "STRICT_ANCESTOR")),
-    # R14 integration: materialized judge view（subject.materialize 合成单提交树，无祖先链）
     "provider-view": frozenset(("SELF", "REACHABLE", "PROTECTED_REF")),
 }
 
@@ -580,8 +575,6 @@ def resolve_anchor(repo, *, mode, event=None, base=None, head=None, ci_trusted=N
         return _bad("ANCHOR_INVARIANTS_UNDECLARED", "mode %s declares unknown invariants %r" % (mode, unknown))
     anomalies = find_git_anomalies(repo)
     if mode == "provider-view":
-        # materialized judge view 故意用 alternates 指向 control 对象库（subject.materialize）；
-        # 仅此合成视图模式允许 alternates，其它异常仍拒绝。真实仓仍走 provider 模式（alternates 必拒）。
         anomalies = [a for a in anomalies if a[0] != "ANCHOR_ALTERNATES_DETECTED"]
     if anomalies:
         return _bad(anomalies[0][0], anomalies[0][1])
