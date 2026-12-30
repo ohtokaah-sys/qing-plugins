@@ -51,7 +51,7 @@ def _check_kernel(rec, tmp):
         orig = open(path, encoding="utf-8").read()
         open(path, "w", encoding="utf-8").write(orig + payload)
         r = KSN.run(root)
-        rec(name, r["status"] == "fail" and r["rc"] == 1, r["detail"])
+        rec(name, _red(r), r["detail"])
         open(path, "w", encoding="utf-8").write(orig)
     # 测试/夹具目录与 *_selftest.py 明确排除
     open(os.path.join(root, "tools", "gate", "x_selftest.py"), "w", encoding="utf-8").write("# %s\n" % prof)
@@ -59,6 +59,87 @@ def _check_kernel(rec, tmp):
     r_ex = KSN.run(root)
     rec("kernel_scope_excludes_tests_selftest", r_ex["status"] == "pass" and r_ex["rc"] == 0, r_ex["detail"])
 
+    _check_kernel_t13b5(rec, root, prof, jobs, assets, core)
+
+
+
+def _red(r):
+    return r["status"] == "fail" and r["rc"] == 1
+
+
+def _green(r):
+    return r["status"] == "pass" and r["rc"] == 0
+
+
+def _adv_ok(r):
+    a = r.get("advisory")
+    return isinstance(a, dict) and "files_scanned" in a and a.get("allowlist_token_hits") == 2
+
+
+def _check_kernel_t13b5(rec, root, prof, jobs, assets, core):
+    """T13-B5（5-N1）：原 SKIP_ORCH_FILES 整文件豁免关闭，改为 token 级窄 allowlist；
+    夹具覆盖四类逃逸：编排文件注入 slug / 编排文件注入生产资产 / dict key job 名 / docstring job 名。"""
+    # T13-B5（5-N1）：原 SKIP_ORCH_FILES 整文件豁免关闭，改为 token 级窄 allowlist。
+    # 夹具覆盖四类逃逸：编排文件注入 slug / 编排文件注入生产资产 / dict key job 名 / docstring job 名。
+    other_job = [j for j in jobs if j != "evidence"][0] if [j for j in jobs if j != "evidence"] else jobs[0]
+    orch = os.path.join(root, "tools", "ci_contract.py")
+    orch_ev = os.path.join(root, "tools", "evidence.py")
+    # 允许：3 个编排文件里的领域词 evidence（token 级，不是整文件放过）
+    open(orch, "w", encoding="utf-8").write('JOB = "evidence"\n')
+    open(orch_ev, "w", encoding="utf-8").write('MAKEFILE_TARGETS = ("evidence",)\n')
+    r_al = KSN.run(root)
+    rec("kernel_orch_allow_tokens_pass", _green(r_al), r_al["detail"])
+    rec("kernel_advisory_coverage_present", _adv_ok(r_al), r_al.get("advisory"))
+    # N1：编排文件里注入 slug/profile → 必红
+    open(orch, "w", encoding="utf-8").write('JOB = "evidence"\n# %s\n' % prof)
+    r = KSN.run(root)
+    rec("kernel_orch_slug_hit", _red(r), r["detail"])
+    # N2：编排文件里注入生产资产 → 必红
+    open(orch, "w", encoding="utf-8").write('JOB = "evidence"\nASSET = "%s"\n' % assets[0])
+    r = KSN.run(root)
+    rec("kernel_orch_asset_hit", _red(r), r["detail"])
+    # 编排文件里注入其它 CI job 名 → 必红（allowlist 只管 evidence）
+    open(orch, "w", encoding="utf-8").write('JOB = "evidence"\n')
+    open(orch_ev, "w", encoding="utf-8").write('JOB = "%s"\n' % other_job)
+    r = KSN.run(root)
+    rec("kernel_orch_other_job_hit", _red(r), r["detail"])
+    for p in (orch, orch_ev):
+        os.remove(p)
+    # N5：普通字符串注入 job 名（core.py 非 allowlist 文件）→ 必红
+    orig_core = open(core, encoding="utf-8").read()
+    open(core, "w", encoding="utf-8").write(orig_core + 'J = "%s"\n' % other_job)
+    r = KSN.run(root)
+    rec("kernel_string_job_hit", _red(r), r["detail"])
+    # N3a：dict key 位置 job 名 → 必红（关闭 dict key 跳过）
+    open(core, "w", encoding="utf-8").write(orig_core + 'D = {"%s": 1}\n' % other_job)
+    r = KSN.run(root)
+    rec("kernel_dict_key_job_hit", _red(r), r["detail"])
+    # N3b：dict key 为 evidence 但在非 allowlist 文件 → 必红（allowlist 仅限指定文件）
+    open(core, "w", encoding="utf-8").write(orig_core + 'D = {"evidence": 1}\n')
+    r = KSN.run(root)
+    rec("kernel_dict_key_evidence_other_file_hit", _red(r), r["detail"])
+    # N3c：JSON key 位置 job 名 → 必红
+    open(core, "w", encoding="utf-8").write(orig_core)
+    cfgj = os.path.join(root, "tools", "gate", "cfg.json")
+    open(cfgj, "w", encoding="utf-8").write(json.dumps({other_job: 1}))
+    r = KSN.run(root)
+    rec("kernel_json_key_job_hit", _red(r), r["detail"])
+    os.remove(cfgj)
+    # N4：docstring 位置 job 名 → 必红（关闭 docstring 跳过）
+    open(core, "w", encoding="utf-8").write('"""%s"""\nX = 1\n' % other_job)
+    r = KSN.run(root)
+    rec("kernel_docstring_job_hit", _red(r), r["detail"])
+    open(core, "w", encoding="utf-8").write(orig_core)
+    # N6/N7：test_ 前缀 / *_selftest / 夹具目录注入 job 名与 slug → 按约定绿（文件豁免保留）
+    open(os.path.join(root, "tools", "gate", "test_ok.py"), "w", encoding="utf-8").write(
+        'J = "%s"\n# %s\n' % (other_job, prof))
+    open(os.path.join(root, "tools", "gate", "y_selftest.py"), "w", encoding="utf-8").write(
+        'J = "%s"\n' % other_job)
+    os.makedirs(os.path.join(root, "packages", "demo", "fixtures"), exist_ok=True)
+    open(os.path.join(root, "packages", "demo", "fixtures", "f.py"), "w", encoding="utf-8").write(
+        '# %s\n' % prof)
+    r = KSN.run(root)
+    rec("kernel_scope_excludes_testprefix_selftest_fixture", _green(r), r["detail"])
 
 def _check_pattern_assets(rec, tmp):
     raw = open(os.path.join(REPO, "packages", "destructive-gate", "patterns.json"), encoding="utf-8").read()

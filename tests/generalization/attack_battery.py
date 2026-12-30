@@ -11,7 +11,9 @@
 
 用法:
   python3 tests/generalization/attack_battery.py --tree <repo_root> [--out <json>]
-rc: 0 = clean control 通过且无 ERROR（VULN_REPRODUCED 属预期发现）/ 1 = control 或执行失败
+rc: 0 = clean control 通过、ERROR=0 且 VULN_REPRODUCED=0（全部 GUARDED）/
+    1 = control 失败、ERROR>0 或 VULN_REPRODUCED>0（T12-3 D：默认即阻断，--gate 不再改变语义；
+        exit_code() 为准）
 """
 from __future__ import annotations
 

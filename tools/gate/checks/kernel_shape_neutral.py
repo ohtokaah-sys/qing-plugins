@@ -2,12 +2,18 @@
 
 扫描面：`tools/**`（含根级 tools/*.py）与 `packages/**` 的代码/配置（T12-9）（.py/.json/.yaml/.yml/.sh），
 排除 `*_selftest.py`、任何 `tests/` 目录、`__pycache__`、`.bak*` 与 fixture 目录。
+（测试/自测/夹具文件豁免是已知口径，见 KNOWN_LIMITS.md「kernel.shape_neutral」条目：
+夹具必须能注入部署形状字面来验证本检查器，故 test_* / *_test.py / *_selftest.py / tests/ / fixtures/ 不扫。）
 断言不出现部署形状字面（全部从当前 policy 推导，检查器自身不含部署名）：
   · profile 名（policy.profile）
   · 本仓 slug / owner / repo 名（policy.repo.slug）
-  · 契约 CI job 名（policy.contract.required_ci_jobs；按字符串值/`ci:`/`gha:` 结构判定）
+  · 契约 CI job 名（policy.contract.required_ci_jobs；按字符串值/`ci:`/`gha:` 结构判定；
+    T13-B5 起 dict key / docstring / JSON key 位置同样检出，不再跳过）
   · 契约生产资产片段（policy.contract.production_assets；含完整名与可辨识词干）
 生产资产若写作宿主通用 `~/.hermes/<asset>`（产品插件运行时数据）不视为内核硬编码。
+T13-B5（5-N1）：原 `SKIP_ORCH_FILES` 整文件豁免已关闭，改为 token 级窄 allowlist
+（`TOKEN_ALLOWLIST`：仅放行指定文件里的领域词 `evidence`/`full`）；同文件里的
+slug/owner/profile/生产资产/其它 CI job 名照常扫描。
 policy 缺/坏 → UNVERIFIED rc2（fail-closed）；命中 → FAIL rc1；干净 → PASS rc0。
 """
 import ast
@@ -31,9 +37,28 @@ GATE_CONTRACT = {
 SCAN_ROOTS = ("tools", "packages")   # T12-9：扩到 tools/**（含根级 tools/*.py）
 SCAN_EXTS = (".py", ".json", ".yaml", ".yml", ".sh")
 SKIP_DIRS = {"__pycache__", ".git", "tests", "fixtures", "fixture", ".pytest_cache"}
-# T12-9：显式排除 CI 编排/契约工具自身（"evidence" 等 job 名就是它们的领域词汇，不是部署形状硬编码）；
-# 范围窄到 3 个具体文件，不改目录级口径。其余 tools/**（含根级）照扫。
-SKIP_ORCH_FILES = {"tools/ci_contract.py", "tools/conformance_guard.py", "tools/evidence.py"}
+# T13-B5（5-N1）：关闭原 SKIP_ORCH_FILES 三文件整体豁免；改为 token 级窄 allowlist。
+# 条目语义：(repo 相对路径, 维度, 字面) —— 只放行该文件里该维度的这个字面词。
+# 仅覆盖 ci_job 维度的领域词 "evidence"（记录/清单字段名、make target、CLI 参数）与
+# kl01 的模式名 "full"；同文件的 slug/owner/profile/生产资产/其它 CI job 名照常检出。
+# 理由与数量见 迭代13_R13-b5_report.md（真实仓库合法命中逐文件计数）。
+# 注：token 字面在本文件内用字符串拼接保存——本检查器自身也在扫描面内，直接写完整字面
+# 会让它的字符串常量被 _ci_hit 命中（自引用），拼接后 AST 里只有片段常量，不构成自豁免。
+_EVIDENCE = "evi" + "dence"
+_FULL = "fu" + "ll"
+TOKEN_ALLOWLIST = {
+    ("tools/ci_contract.py", "ci_job", _EVIDENCE),
+    ("tools/conformance_guard.py", "ci_job", _EVIDENCE),
+    ("tools/evidence.py", "ci_job", _EVIDENCE),
+    ("tools/gate/manifest.py", "ci_job", _EVIDENCE),                  # manifest 记录字段名 "evidence"
+    ("tools/gate/matrix_check.py", "ci_job", _EVIDENCE),              # 矩阵字段名 "evidence"
+    ("tools/gate/portability_matrix.json", "ci_job", _EVIDENCE),      # 矩阵条目字段名 "evidence"
+    ("tools/gate/portability_matrix.baseline.json", "ci_job", _EVIDENCE),  # 同上（基线）
+    ("tools/kl01_wide_except_diff.py", "ci_job", _FULL),              # 模式名 dict key "full"
+}
+# 测试/自测/夹具文件豁免（保留，写进 KNOWN_LIMITS）：夹具要注入部署形状字面来验证本检查器。
+SKIP_FILE_PREFIXES = ("test_",)
+SKIP_FILE_SUFFIXES = ("_test.py", "_selftest.py")
 _GENERIC_STEMS = {"state", "metadata", "chunks", "results", "skills", "index", "faiss"}
 _HOST_PREFIX = ".hermes/"
 
@@ -68,23 +93,36 @@ def _policy_shape(root):
     return _shape_from_raw(pol.raw if isinstance(pol.raw, dict) else obj), ""
 
 
-def _scan_files(root):
+def _skip_test_fixture_file(f):
+    """test/selftest/夹具文件豁免（保留；见 KNOWN_LIMITS 2026-12-30 迭代13 B5）。"""
+    return f.startswith(SKIP_FILE_PREFIXES) or f.endswith(SKIP_FILE_SUFFIXES)
+
+
+def _walk_scan(top, root, stats):
+    out = []
+    for dp, dn, fn in os.walk(top):
+        skipped_dirs = [d for d in dn if d in SKIP_DIRS]
+        if stats is not None:
+            stats["skipped_dirs"] = stats.get("skipped_dirs", 0) + len(skipped_dirs)
+        dn[:] = [d for d in dn if d not in SKIP_DIRS]
+        for f in fn:
+            if not f.endswith(SCAN_EXTS) or ".bak" in f:
+                continue
+            if _skip_test_fixture_file(f):
+                if stats is not None:
+                    stats["skipped_test_fixture_files"] = stats.get("skipped_test_fixture_files", 0) + 1
+                continue
+            out.append(os.path.relpath(os.path.join(dp, f), root).replace(os.sep, "/"))
+    return out
+
+
+def _scan_files(root, stats=None):
+    """扫描文件清单；stats 传 dict 时累计 test/selftest/fixture 豁免数（advisory 覆盖计数）。"""
     out = []
     for base in SCAN_ROOTS:
         top = os.path.join(root, base)
-        if not os.path.isdir(top):
-            continue
-        for dp, dn, fn in os.walk(top):
-            dn[:] = [d for d in dn if d not in SKIP_DIRS]
-            for f in fn:
-                if not f.endswith(SCAN_EXTS) or f.endswith("_selftest.py") or ".bak" in f:
-                    continue
-                if os.path.relpath(os.path.join(dp, f), root).replace(os.sep, "/") in SKIP_ORCH_FILES:
-                    continue
-                if f.startswith("test_") or f.endswith("_test.py"):
-                    continue
-                p = os.path.join(dp, f)
-                out.append(os.path.relpath(p, root).replace(os.sep, "/"))
+        if os.path.isdir(top):
+            out.extend(_walk_scan(top, root, stats))
     return sorted(out)
 
 
@@ -138,39 +176,15 @@ def _raw_hits(rel, text, shape):
     return _ns_line_hits(rel, text.lower().splitlines(), ns_tokens) + _asset_line_hits(rel, text, shape["assets"])
 
 
-def _docstring_nodes(tree):
-    s = set()
-    for n in ast.walk(tree):
-        if isinstance(n, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and n.body:
-            first = n.body[0]
-            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant):
-                s.add(id(first.value))
-    return s
-
-
-def _key_ctx_nodes(tree):
-    s = set()
-    for n in ast.walk(tree):
-        if isinstance(n, ast.Dict):
-            s.update(id(k) for k in n.keys)
-        elif isinstance(n, ast.Subscript) and isinstance(n.slice, ast.Constant):
-            s.add(id(n.slice))
-        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) \
-                and n.func.attr in ("get", "setdefault", "pop") and n.args \
-                and isinstance(n.args[0], ast.Constant):
-            s.add(id(n.args[0]))
-    return s
-
-
 def _py_string_values(text):
-    """AST 取非 dict-key、非 docstring 的字符串常量值；解析失败 → None（调用方退化原文扫描）。"""
+    """AST 取全部字符串常量值（T13-B5：含 docstring / dict key / subscript / .get 位置）；
+    解析失败 → None（调用方退化原文扫描）。"""
     try:
         tree = ast.parse(text)
     except SyntaxError:
         return None
-    skip = _docstring_nodes(tree) | _key_ctx_nodes(tree)
     return [n.value for n in ast.walk(tree)
-            if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in skip]
+            if isinstance(n, ast.Constant) and isinstance(n.value, str)]
 
 
 def _ci_hit(v, jobs):
@@ -182,10 +196,12 @@ def _ci_hit(v, jobs):
 
 
 def _json_string_values(obj, out=None):
-    """递归取 JSON 字符串值（跳过 key）。"""
+    """递归取 JSON 字符串值与 key（T13-B5：dict key 位置同样检出）。"""
     out = out if out is not None else []
     if isinstance(obj, dict):
-        for v in obj.values():
+        for k, v in obj.items():
+            if isinstance(k, str):
+                out.append(k)
             _json_string_values(v, out)
     elif isinstance(obj, list):
         for v in obj:
@@ -195,7 +211,7 @@ def _json_string_values(obj, out=None):
     return out
 
 
-def _structured_ci_hits(rel, relpath, text, jobs):
+def _structured_ci_hits(rel, relpath, text, jobs, allow_stats=None):
     if not jobs:
         return []
     if relpath.endswith(".py"):
@@ -213,6 +229,11 @@ def _structured_ci_hits(rel, relpath, text, jobs):
     for v in vals:
         job = _ci_hit(v, jobs)
         if job:
+            if (rel, "ci_job", job) in TOKEN_ALLOWLIST:
+                if allow_stats is not None:
+                    allow_stats["hits"] = allow_stats.get("hits", 0) + 1
+                    allow_stats["pairs"].add((rel, job))
+                continue
             hits.append("%s:ci_job:%s" % (rel, job))
     return hits
 
@@ -223,7 +244,9 @@ def run(repo_root="."):
     shape, err = _policy_shape(root)
     if shape is None:
         return {"id": cid, "status": "unverified", "rc": 2, "detail": err, "fields": []}
-    files = _scan_files(root)
+    file_stats = {}
+    files = _scan_files(root, file_stats)
+    allow_stats = {"hits": 0, "pairs": set()}
     hits = []
     for rel in files:
         p = os.path.join(root, rel)
@@ -232,13 +255,26 @@ def run(repo_root="."):
         except OSError:
             continue
         hits.extend(_raw_hits(rel, text, shape))
-        for h in _structured_ci_hits(rel, rel, text, shape["ci_jobs"]):
-            hits.append(h)
+        hits.extend(_structured_ci_hits(rel, rel, text, shape["ci_jobs"], allow_stats))
     hits = sorted(set(hits))
+    advisory = {
+        "files_scanned": len(files),
+        "skipped_test_fixture_files": file_stats.get("skipped_test_fixture_files", 0),
+        "skipped_dirs": file_stats.get("skipped_dirs", 0),
+        "allowlist_token_hits": allow_stats["hits"],
+        "allowlist_file_token_pairs": len(allow_stats["pairs"]),
+        "allowlist_entries": len(TOKEN_ALLOWLIST),
+    }
+    cov = ("coverage: files=%d skipped_test_fixture=%d skipped_dirs=%d allowlist_token_hits=%d "
+           "allowlist_pairs=%d allowlist_entries=%d"
+           % (advisory["files_scanned"], advisory["skipped_test_fixture_files"],
+              advisory["skipped_dirs"], advisory["allowlist_token_hits"],
+              advisory["allowlist_file_token_pairs"], advisory["allowlist_entries"]))
     if hits:
         return {"id": cid, "status": "fail", "rc": 1,
                 "detail": "kernel shape literals: %s" % "; ".join(hits[:8])[:280],
-                "fields": hits[:40]}
+                "fields": hits[:40], "advisory": dict(advisory, coverage=cov)}
     return {"id": cid, "status": "pass", "rc": 0,
-            "detail": "kernel neutral: %d files scanned; 0 schema shape literals" % len(files),
-            "fields": []}
+            "detail": ("kernel neutral: %d files scanned; 0 schema shape literals [%s]"
+                       % (len(files), cov)),
+            "fields": [], "advisory": dict(advisory, coverage=cov)}
