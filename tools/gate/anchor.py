@@ -579,6 +579,10 @@ def resolve_anchor(repo, *, mode, event=None, base=None, head=None, ci_trusted=N
     if unknown:
         return _bad("ANCHOR_INVARIANTS_UNDECLARED", "mode %s declares unknown invariants %r" % (mode, unknown))
     anomalies = find_git_anomalies(repo)
+    if mode == "provider-view":
+        # materialized judge view 故意用 alternates 指向 control 对象库（subject.materialize）；
+        # 仅此合成视图模式允许 alternates，其它异常仍拒绝。真实仓仍走 provider 模式（alternates 必拒）。
+        anomalies = [a for a in anomalies if a[0] != "ANCHOR_ALTERNATES_DETECTED"]
     if anomalies:
         return _bad(anomalies[0][0], anomalies[0][1])
     h = head or rev_parse(repo, "HEAD")
