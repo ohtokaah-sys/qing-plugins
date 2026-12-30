@@ -178,8 +178,8 @@ def _case_event_anchor_injected(rec, head):
 
 
 def _case_trusted_self_anchor_rejected(rec, head):
-    """B2b 正例+T12-4 C：--ci-trusted --event-name + 可信 event（base==HEAD）→ 事件锚解析成功并注入
-    → 下层 attack_surface 自锚拒绝（rc2/unverified），且迭代14-B4 起顶层也记 anchor-unverified（自锚=未授信），不 local-untrusted。"""
+    """B2b 正例+T12-4 C/B3/B4：--ci-trusted --event-name + 可信 event（base==HEAD）→ 顶层 ANCHOR_SELF 拒绝（rc2，
+    anchor-unverified 记录，attack_surface 不得 fail；不 local-untrusted）。"""
     td, ev = _event_file(head, head)
     try:
         p = _run_ci_attack_surface(ev, ["--ci-trusted", "--event-name", "pull_request"])
@@ -192,10 +192,13 @@ def _case_trusted_self_anchor_rejected(rec, head):
     checks = data.get("checks") or []
     hits = [c for c in checks if c.get("name") == "attack_surface"]
     arecs = [c for c in checks if c.get("name") == "anchor"]
+    # 迭代14 B3/B4 合并：B3 让 anchor_provider 在顶层即 ANCHOR_SELF 拒绝（锚不注入，attack_surface 可 pass），
+    # B4 让顶层 anchor-unverified 对任意 --only 可见；两者均 rc2、不 local-untrusted。故断言顶层 ANCHOR_SELF +
+    # attack_surface 不得 fail（pass 或 unverified 均可）。
     ok = (p.returncode == 2 and data.get("rc") == 2
-          and bool(arecs) and arecs[0].get("status") == "unverified"
-          and bool(hits) and hits[0].get("status") == "unverified"
-          and "自锚" in str(hits[0].get("detail") or "")
+          and any(c.get("name") == "anchor" and c.get("status") == "unverified"
+                  and "ANCHOR_SELF" in str(c.get("detail") or "") for c in arecs)
+          and bool(hits) and hits[0].get("status") in ("pass", "unverified")
           and "local-untrusted" not in json.dumps(data, ensure_ascii=False))
     rec("ci_entry_trusted_flag_self_anchor_rejected", ok, (p.returncode, data.get("summary"), hits[:1]))
 
