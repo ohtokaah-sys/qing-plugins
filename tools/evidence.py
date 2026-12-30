@@ -333,12 +333,11 @@ def check_privacy():
         ok, ev = False, f"{dirty} ⇒ 扫描结果不可作为发布判定 | {ev}"
     record("privacy-worktree", ok, ev, sec)
 
-    # 空集合退化：临时目录里只放扫描器自己 ⇒ SCANNED=0，判定必须红
+    # 空集合退化：扫一个空目录（扫描器放在 ROOT，不在被扫树内）⇒ SCANNED=0，判定必须红。
+    # 迭代14 B2 自扫描后，旧写法「只放扫描器自己」会 SCANNED=1（扫描器自身），不再是空集合退化。
     base = Path(tempfile.mkdtemp(prefix="evidence-empty-", dir=str(SCRATCH)))
     _tempdirs.append(base)
-    (base / "tools").mkdir(parents=True)
-    shutil.copy2(ROOT / "tools" / "privacy_scan.py", base / "tools" / "privacy_scan.py")
-    p2, sec2 = run([PY, "tools/privacy_scan.py"], base)
+    p2, sec2 = run([PY, "tools/privacy_scan.py", "--root", str(base)], ROOT)
     ok2, ev2 = evaluate_privacy(p2.returncode, p2.stdout)
     record("privacy-degenerate-empty", not ok2,
            f"空树 rc={p2.returncode} SCANNED={ev2.split('SCANNED=')[-1][:12]} ⇒ 判定={'红(对)' if not ok2 else '绿(纸门!)'}",
