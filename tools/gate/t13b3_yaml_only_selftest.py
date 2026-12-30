@@ -1,7 +1,10 @@
-"""t13b3_yaml_only_e2e.py — R13-b3 端到端夹具：YAML-only 合成仓 + --profile DIR 正/负例。
+"""t13b3_yaml_only_selftest.py — R13-b3 自检夹具：YAML-only 合成仓 + --profile DIR 正/负例。
+
+（迭代13 B3fix：由 t13b3_yaml_only_e2e.py 重命名——runner 只 glob *_selftest.py，
+ 同时满足 kernel_shape_neutral 的 test/fixture 豁免；并补 GITHUB_EVENT_NAME 显式设置。）
 
 用法（repo 根目录）：
-    python3 -B -m tools.gate.t13b3_yaml_only_e2e
+    python3 -B -m tools.gate.t13b3_yaml_only_selftest
 """
 import copy
 import json
@@ -117,8 +120,10 @@ def _case_policy(td, cases):
     _rec(cases, "kernel_policy_shape_yaml_ok", _sh is not None and not err and _sh.get("profile") == "acme",
          (err, _sh and _sh.get("profile")))
     kr = K.run(td)
-    bad = "policy-unreadable" in str(kr.get("detail")) or "policy-invalid" in str(kr.get("detail"))
-    _rec(cases, "kernel_run_yaml_only_policy_ok", not bad, (kr.get("status"), str(kr.get("detail"))[:120]))
+    # B3fix：不再只断言 detail 无 policy-unreadable——真失败（literals/异常）必须红
+    _rec(cases, "kernel_run_yaml_only_policy_ok",
+         kr.get("status") == "pass" and kr.get("rc") == 0,
+         (kr.get("status"), kr.get("rc"), str(kr.get("detail"))[:120]))
 
 
 def _case_manifest(td, cases):
@@ -128,23 +133,55 @@ def _case_manifest(td, cases):
     _rec(cases, "manifest_check_rc0", rc == 0 and "MANIFEST-CHECK OK" in out, (rc, out[-160:]))
 
 
+class _event_name_env:
+    """B2a 后 resolve_anchor 的事件名来源=GITHUB_EVENT_NAME（build_context 未透传 event_name）。
+    按 mode 显式设值，退出时恢复原值；name=None → 临时移除。"""
+
+    def __init__(self, name):
+        self.name = name
+        self.old = None
+
+    def __enter__(self):
+        self.old = os.environ.get("GITHUB_EVENT_NAME")
+        if self.name is None:
+            os.environ.pop("GITHUB_EVENT_NAME", None)
+        else:
+            os.environ["GITHUB_EVENT_NAME"] = self.name
+        return self
+
+    def __exit__(self, *exc):
+        if self.old is None:
+            os.environ.pop("GITHUB_EVENT_NAME", None)
+        else:
+            os.environ["GITHUB_EVENT_NAME"] = self.old
+        return False
+
+
 def _case_context(td, a0, cases):
     _gok(td, "checkout", "-q", "-b", "cand")
     _write(os.path.join(td, "src", "app.py"), "VALUE = 2\n")
     b = _commit(td, "B harmless change")
     ev_pr = {"pull_request": {"base": {"sha": a0, "ref": "refs/heads/main"}, "head": {"sha": b}}}
-    c_pr = context_mod.build_context(td, mode="pr", event=ev_pr, ci_trusted=True)
+    with _event_name_env("pull_request"):
+        c_pr = context_mod.build_context(td, mode="pr", event=ev_pr, ci_trusted=True)
     _rec(cases, "context_pr_yaml_only_built",
          c_pr.anchor_sha == a0 and c_pr.policy_path.endswith("release-gate.policy.yaml")
          and not c_pr.control_diff and c_pr.base_policy is not None,
-         (c_pr.anchor_sha[:8], c_pr.policy_path, c_pr.control_diff, c_pr.errors))
+         (c_pr.anchor_sha or "none", c_pr.policy_path, c_pr.control_diff, c_pr.errors))
+    # 回归：缺 GITHUB_EVENT_NAME → pr 锚必须拒（error_rc=2，不得静默给锚）
+    with _event_name_env(None):
+        c_none = context_mod.build_context(td, mode="pr", event=ev_pr, ci_trusted=True)
+    _rec(cases, "context_pr_missing_event_name_refused",
+         c_none.anchor_sha is None and c_none.error_rc == 2 and bool(c_none.errors),
+         (c_none.anchor_sha, c_none.error_rc, c_none.errors[:2]))
     _gok(td, "checkout", "-q", "main")
     _gok(td, "merge", "-q", "--ff-only", "cand")
     ev_push = {"before": a0, "after": _gok(td, "rev-parse", "HEAD"), "ref": "refs/heads/main"}
-    c_push = context_mod.build_context(td, mode="push-main", event=ev_push, ci_trusted=True)
+    with _event_name_env("push"):
+        c_push = context_mod.build_context(td, mode="push-main", event=ev_push, ci_trusted=True)
     _rec(cases, "context_push_yaml_only_built",
          c_push.anchor_sha == a0 and not c_push.control_diff and c_push.base_policy is not None,
-         (c_push.anchor_sha[:8], c_push.control_diff, c_push.errors))
+         (c_push.anchor_sha or "none", c_push.control_diff, c_push.errors))
 
 
 def _case_waiver(td, a0, cases):

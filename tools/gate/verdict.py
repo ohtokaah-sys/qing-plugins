@@ -1,13 +1,15 @@
 """verdict.py — 唯一 rc 语义权威（shadow 期）。
 
-rc 语义：
+rc 语义（item 级）：
   PASS        -> 0
   FAIL        -> 1
   UNVERIFIED  -> 2   （没验证，不等于通过；不得当 PASS）
-  ERROR       -> 3   （工具/证据/schema 损坏，不是被审对象的错）
+  ERROR       -> 3   （工具/证据/schema 损坏；item rc=3 仅内部诊断）
   SKIP        -> 0   （仅聚合计数用；不得折算为 PASS 记入结果）
 
-聚合优先级（最坏者胜）：ERROR(3) > FAIL(1) > UNVERIFIED(2) > PASS(0)。
+聚合优先级（最坏者胜，worst_status/aggregate）：ERROR > FAIL > UNVERIFIED > PASS。
+对外顶层 rc 由 exit_code_for() 给出，仅 0/1/2（TOP_RC 单一来源=timeouts.py）；
+ERROR 折叠为 rc=2（UNVERIFIED）；空集/全 SKIP → UNVERIFIED rc=2。
 """
 from dataclasses import dataclass, field
 from typing import Iterable, Optional
@@ -18,7 +20,7 @@ UNVERIFIED = "unverified"
 ERROR = "error"
 SKIP = "skip"
 
-TOP_RC = (0, 1, 2)   # T13 B1：对外顶层 rc 唯一允许集合
+from .timeouts import TOP_RC   # T13 B1：对外顶层 rc 唯一允许集合（单一来源=timeouts.py）
 
 RC = {"pass": 0, "fail": 1, "unverified": 2, "error": 3, "skip": 0}
 
