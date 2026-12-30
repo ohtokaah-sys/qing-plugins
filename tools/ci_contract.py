@@ -19,6 +19,7 @@
   python3 tools/ci_contract.py ci
   python3 tools/ci_contract.py evidence
 """
+import hashlib
 import importlib.util
 import json
 import os
@@ -28,6 +29,8 @@ from collections import Counter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = sys.executable or "python3"
+SNAPSHOT_REL = "tools/gate/expected_ci_snapshot.json"
+SNAPSHOT_SCHEMA = "expected-ci-snapshot-1"
 DECLARED_CI_UNVERIFIED = ("name_hygiene", "declarations", "gate_selftests")
 DECLARED_EVIDENCE_UNVERIFIED = ("make-ci",)
 LEGAL = ("pass", "fail", "skip", "unverified")
@@ -45,13 +48,114 @@ def _load_repo_tool(relname):
     return mod
 
 
-def expected_ci_names():
-    """权威期望名多重集：由 ci_entry.STEPS 生成（jsonable 步骤展开其 CHECKS 子检查名）。
+def _canon(obj):
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
-    非 jsonable：step 名；jsonable：模块定义 CHECKS → 各子检查名，否则用 step 名。
-    不硬编码步骤/子检查名单，避免上游新增步骤时漂移（元测试见 tests/ci/test_t12_5_ci_boundary.py）。
+
+def _snapshot_payload_digest(doc):
+    base = {"schema": doc.get("schema"), "ci_names": doc.get("ci_names"),
+            "evidence_names": doc.get("evidence_names")}
+    return hashlib.sha256(_canon(base).encode("utf-8")).hexdigest()
+
+
+def load_snapshot(root=None):
+    """迭代14-B6（2-F-01）：读控制面快照 → (doc, digest)。fail-closed。
+
+    期望名只能来自 base 控制面快照 tools/gate/expected_ci_snapshot.json，
+    不得从候选自己的 ci_entry.STEPS 现读（候选掏空 STEPS 即自证闭合）。
+    缺失 / 坏 JSON / schema 不符 / 空 / 含非法项 / 自摘要不符 → 抛 RuntimeError。
     """
-    entry = _load_repo_tool("ci_entry")
+    root = root or ROOT
+    path = os.path.join(root, SNAPSHOT_REL)
+    try:
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+    except Exception as exc:  # noqa: BLE001  # reason: 快照缺失/不可读 → fail-closed
+        raise RuntimeError("期望快照不可读（fail-closed）：%s: %r" % (SNAPSHOT_REL, exc))
+    if not isinstance(doc, dict) or doc.get("schema") != SNAPSHOT_SCHEMA:
+        raise RuntimeError("期望快照 schema 非法（fail-closed）：%r" % (
+            doc.get("schema") if isinstance(doc, dict) else type(doc).__name__,))
+    for key in ("ci_names", "evidence_names"):
+        names = doc.get(key)
+        if not isinstance(names, list) or not names:
+            raise RuntimeError("期望快照 %s 为空/缺失（fail-closed）" % key)
+        if any(not isinstance(n, str) or not n.strip() for n in names):
+            raise RuntimeError("期望快照 %s 含非法项（fail-closed）" % key)
+    digest = _snapshot_payload_digest(doc)
+    if doc.get("sha256") != digest:
+        raise RuntimeError("期望快照自摘要不符（候选自改快照被拒）：disk=%r calc=%s"
+                           % (doc.get("sha256"), digest[:16]))
+    return doc, digest
+
+
+def _base_anchor():
+    """base 锚来源：GATE_ANCHOR_SHA（event 锚）或 GITHUB_EVENT_PATH.pull_request.base.sha。"""
+    sha = (os.environ.get("GATE_ANCHOR_SHA") or "").strip()
+    if sha:
+        return sha, "GATE_ANCHOR_SHA"
+    ev = (os.environ.get("GITHUB_EVENT_PATH") or "").strip()
+    if ev and os.path.isfile(ev):
+        try:
+            with open(ev, encoding="utf-8") as f:
+                doc = json.load(f)
+            sha = (((doc or {}).get("pull_request") or {}).get("base") or {}).get("sha")
+            if isinstance(sha, str) and sha.strip():
+                return sha.strip(), "GITHUB_EVENT_PATH.pull_request.base.sha"
+        except Exception:  # noqa: BLE001  # reason: event 文件损坏 → 视为无 base 锚（本地运行路径）
+            return "", ""
+    return "", ""
+
+
+def _git_out(root, *args):
+    try:
+        p = subprocess.run(["git", "-C", root] + list(args), capture_output=True, text=True, timeout=30)
+    except Exception:  # noqa: BLE001  # reason: 无 git / 超时 → 不可解析
+        return None
+    return p.stdout if p.returncode == 0 else None
+
+
+def base_snapshot_problem(root=None, cand_digest=None):
+    """base 侧校验：有 base 锚且 base 已有快照时，候选快照 digest 必须与 base 完全一致。
+
+    无 base 锚（本地/非 PR）→ ("", "base-anchor-absent") 跳过；
+    base 尚无快照（快照首次引入）→ ("", "base-snapshot-absent") 跳过；
+    有锚但不可解析 / base 快照坏 / digest 不一致 → 返回 problem（fail-closed）。
+    """
+    root = root or ROOT
+    sha, src = _base_anchor()
+    if not sha:
+        return "", "base-anchor-absent"
+    bsha = (_git_out(root, "rev-parse", "--verify", "--quiet", sha + "^{commit}") or "").strip()
+    if not bsha:
+        return "base 锚不可解析（%s=%s）→ 快照来源不可校验（fail-closed）" % (src, sha[:12]), ""
+    text = _git_out(root, "show", "%s:%s" % (bsha, SNAPSHOT_REL))
+    if text is None:
+        return "", "base-snapshot-absent"
+    try:
+        bdoc = json.loads(text)
+        if not isinstance(bdoc, dict) or bdoc.get("schema") != SNAPSHOT_SCHEMA:
+            return "base 快照 schema 非法（%s）" % bsha[:12], ""
+        bdig = _snapshot_payload_digest(bdoc)
+        if bdoc.get("sha256") != bdig:
+            return "base 快照自摘要不符（%s）" % bsha[:12], ""
+    except Exception as exc:  # noqa: BLE001  # reason: base 快照坏 → fail-closed
+        return "base 快照不可解析（%s）：%r" % (bsha[:12], exc), ""
+    if cand_digest and bdig != cand_digest:
+        return ("候选快照与 base 不一致（候选自改控制面快照被拒）：base=%s cand=%s"
+                % (bdig[:12], cand_digest[:12])), ""
+    return "", "base=%s" % bsha[:12]
+
+
+def _verified_snapshot():
+    """load_snapshot + base 侧 digest 校验 → (doc, digest, note)；任何问题抛 RuntimeError。"""
+    doc, digest = load_snapshot()
+    problem, note = base_snapshot_problem(cand_digest=digest)
+    if problem:
+        raise RuntimeError(problem)
+    return doc, digest, note
+
+
+def _derive_ci_names_from_entry(entry):
     names = []
     for step in entry.STEPS:
         name = step[0]
@@ -64,13 +168,34 @@ def expected_ci_names():
                     names.append(c[0] if isinstance(c, (tuple, list)) else getattr(c, "name", str(c)))
                 continue
         names.append(name)
-    return tuple(names)
+    return names
+
+
+def derive_snapshot():
+    """base 侧维护入口：从当前控制面 ci_entry.STEPS / evidence.ITEM_TABLE 派生快照 payload。"""
+    entry = _load_repo_tool("ci_entry")
+    ev = _load_repo_tool("evidence")
+    doc = {
+        "schema": SNAPSHOT_SCHEMA,
+        "ci_names": _derive_ci_names_from_entry(entry),
+        "evidence_names": [str(n) for n in ev.ITEM_TABLE],
+        "source": "base control-plane snapshot of ci_entry.STEPS(x jsonable CHECKS) + evidence.ITEM_TABLE",
+        "regenerate": "python3 tools/ci_contract.py --print-snapshot > %s (base side only; candidate edits -> control_plane rc=2)" % SNAPSHOT_REL,
+    }
+    doc["sha256"] = _snapshot_payload_digest(doc)
+    return doc
+
+
+def expected_ci_names():
+    """权威期望名多重集：只来自控制面快照（不再读候选 ci_entry.STEPS）。"""
+    doc, _digest = load_snapshot()
+    return tuple(doc["ci_names"])
 
 
 def expected_evidence_names():
-    """权威期望名：evidence.ITEM_TABLE。"""
-    ev = _load_repo_tool("evidence")
-    return tuple(str(n) for n in ev.ITEM_TABLE)
+    """权威期望名：只来自控制面快照（不再读候选 evidence.ITEM_TABLE）。"""
+    doc, _digest = load_snapshot()
+    return tuple(doc["evidence_names"])
 
 
 def _closure_problem(got_names, expected, optional=()):
@@ -161,9 +286,10 @@ def validate_ci(doc, proc_rc, key_set):
     if not ok:
         return False, why
     try:
-        expected = expected_ci_names()
+        snap, _sd, _sn = _verified_snapshot()
+        expected = tuple(snap["ci_names"])
     except Exception as exc:
-        return False, "期望集合推导失败（fail-closed）：%r" % (exc,)
+        return False, "期望集合快照失效（fail-closed）：%r" % (exc,)
     if not expected:
         return False, "期望集合为空（fail-closed）"
     closure = _closure_problem([str(c.get("name")) for c in doc["checks"]], expected, OPTIONAL_CI_NAMES)
@@ -221,9 +347,10 @@ def validate_evidence(doc, proc_rc, key_set):
     if counts is None:
         return False, statuses
     try:
-        expected = expected_evidence_names()
+        snap, _sd, _sn = _verified_snapshot()
+        expected = tuple(snap["evidence_names"])
     except Exception as exc:
-        return False, "期望集合推导失败（fail-closed）：%r" % (exc,)
+        return False, "期望集合快照失效（fail-closed）：%r" % (exc,)
     if not expected:
         return False, "期望集合为空（fail-closed）"
     closure = _closure_problem([n for n, _st in statuses], expected)
@@ -277,8 +404,11 @@ def _run_cmd(kind):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv == ["--print-snapshot"]:
+        print(json.dumps(derive_snapshot(), indent=1, sort_keys=True))
+        return 0
     if len(argv) != 1 or argv[0] not in ("ci", "evidence"):
-        print("usage: ci_contract.py {ci|evidence}", file=sys.stderr)
+        print("usage: ci_contract.py {ci|evidence|--print-snapshot}", file=sys.stderr)
         return 2
     kind = argv[0]
     p = subprocess.run(_run_cmd(kind), cwd=ROOT, capture_output=True, text=True)
@@ -300,7 +430,12 @@ def main(argv=None):
     if not ok:
         print("CI-CONTRACT FAIL %s: %s (proc_rc=%d)" % (kind, detail, p.returncode))
         return 1
-    print("CI-CONTRACT OK %s: %s (proc_rc=%d key=%s)" % (kind, detail, p.returncode, "set" if key_set else "unset"))
+    try:
+        snap_dig = load_snapshot()[1][:12]
+    except Exception:  # noqa: BLE001  # reason: 仅 OK 行附加展示，快照问题已在 validate_* fail-closed
+        snap_dig = "unavailable"
+    print("CI-CONTRACT OK %s: %s (proc_rc=%d key=%s snap=%s)" % (
+        kind, detail, p.returncode, "set" if key_set else "unset", snap_dig))
     return 0
 
 
