@@ -539,22 +539,25 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
 - **B6 CI 闭合 + FAIL 分类**：`ci_contract` 期望集合由 `ci_entry.STEPS`/`evidence.ITEM_TABLE` 单一推导并做多重集闭合（缺项/重复拒绝）；runner 分类：真实 FAIL 行或 rc=1 → fail，仅整行 `UNVERIFIED(name-key)` 且无 key → unverified；`ci.yml` full/evidence step 加 `timeout-minutes: 35`。
 - **残余（如实披露）**：legacy `tools/release_gate_policy.py` 自有解析路径与 `gen_declarations`/`check_name_hygiene`/`pr_gate_checks` 文本直读 `release-gate.policy.yaml` 保留；`kernel_shape_neutral` 保留 test/selftest/fixture 文件豁免；平台残余 F01/F04/F06/F10 不变；无 key 环境 5 个 selftest 仍为 `UNVERIFIED(name-key)` rc=2（fail-closed）。
 
-## 2026-12-30 迭代14（B1–B6 合并；B5/B5fix 文档对齐）· 当前事实账本（基线 `246a2e6`）
+## 2026-12-30 迭代14（B1–B6 合并 + CI 修复提交；B5/B5fix 为中途口径，docsfinal 定稿）· 当前事实账本（**最终代码/CI 基线 `e9e93e5`**）
 
-- **口径区分（重要）**：本节之前的 `965b6a4`/`deb357b`/`3e056e5`/CI run `52694833897`/`52694833791`/105 条/50-45-0-5/388.9s/123/504/496 等均为迭代11–13 或 B5 中途口径的历史记录，**不是当前发布事实**。**文档基线：截至 `246a2e6`（B1–B6 合并审计基线；本文件后续 docs-only 修正不复述自身 commit SHA）**；HEAD 以 `git rev-parse HEAD` 现读为准。
-- **当前计数（2026-12-30 B5fix 复测，基线 `246a2e6`）**：`git rev-list --count 6774267..HEAD` = 139；`git ls-files | wc -l` = 505；门禁自测模块 `ls tools/gate/*_selftest.py | wc -l` = 50（runner 另显式纳入聚合入口 `tools/gate/selftest.py` → **total=51**；runner 自带 selftest 19/19）；B6 已并入（expected_ci_snapshot / base 快照）。
-- **runner 口径（clean-env 全量，基线 `246a2e6`）**：`SUMMARY selftests total=51 pass=46 fail=0 unverified=5 timeout=0`（5 个 UNVERIFIED 为无 `GATE_NAME_ALIAS_KEY` 预期）。**耗时写区间 / 以 SUMMARY 现读为准**：clean-env 392.8s；B1 报告口径 430.1s（@`1ddebc9`）；并发审计负载 510.7s → 区间约 6.5–8.5min（并发负载下 `t12fix4f` 子步 120s 偶发触顶，P2-2）。**make ci 全链本轮未跑**；审计轮 make ci 的 2003.4s 为旧树/未跑完且含 1 timeout，与上述口径不同不可比较。
-- **B5fix 复测命令回显（2026-12-30，基线 `246a2e6`）**：`python3 -m tools.gate.manifest --check` → `MANIFEST-CHECK OK`（rc0，items=33 / checks 模块 10）；`python3 tools/quality_checks.py --root . --baseline tools/quality_baseline.json --thresholds tools/quality_thresholds.json --assert-debt` → `files=205 grandfathered=0 hard_fail=0`（rc0）；`python3 tools/ci_checks.py` → `SUMMARY pass=15 fail=0 skip=0 of 15 checks`（rc0）；`python3 -B tools/privacy_scan.py` → `TOTAL 0 / SCANNED 498`（预审 @`246a2e6` 实测；B5fix 同树复测现读 SCANNED 497、tracked 505，差 1 文件未定位，TOTAL 均 0；human_names=off 维度未验证）。
-- **批次 selftest（B1–B6 合并后，预审实测）**：t12_5 66/66、t5c6 7/7、t12fix6b 28/28、t4dfix4c 13/13、t4b3e 6/6、t7c2 15/15；runner 自带 selftest 19/19。
+- **口径区分（重要）**：本节之前的 `965b6a4`/`deb357b`/`3e056e5`/`246a2e6`/CI run `52694833897`/`52694833791`/105/123/139 条/50-45-0-5/388.9s/504/496 等均为迭代11–13 或迭代14 中途（B5/B5fix）的历史记录，**不是当前发布事实**。**代码/CI 基线 `e9e93e5`（短 SHA）**；本文件为后续 docs-only 更新，不复述自身 commit SHA；HEAD 以 `git rev-parse` 现读。
+- **当前计数（最终基线 `e9e93e5`）**：`git rev-list --count 6774267..e9e93e5` = 148；`git ls-files | wc -l` = 505；门禁自测模块 `ls tools/gate/*_selftest.py | wc -l` = 50（runner 另显式纳入聚合入口 `tools/gate/selftest.py` → **total=51**；runner 自带 selftest 19/19）；B6 已并入（expected_ci_snapshot / base 快照）。
+- **CI（最终基线 `e9e93e5`）**：CI run `52782097212` **6/6 completed success**（portable 3.10/3.11/3.12、secrets、full、evidence）；gate-shadow run `52782097279` **completed success**。
+- **合并后 CI 修复提交**：ci.yml portable anchor、meta_r3 父提交保护 base、attack_battery HEAD~1 anchor、t12fix4f 超时 300s（原 120s 并发偶超时，P2-2 已关闭）、ci_entry 仅 anchor 步骤记 anchor-unverified、privacy 空集合改扫空目录、evidence 适配、lock regen。
+- **runner 口径（clean-env 全量）**：`SUMMARY selftests total=51 pass=46 fail=0 unverified=5 timeout=0`（5 个 UNVERIFIED 为无 `GATE_NAME_ALIAS_KEY` 预期）；**耗时以 SUMMARY 现读为准，典型区间约 6.5–8.5min，不写单值**。**make ci 全链未在本地跑**（以 CI run `52782097212` 为准）；审计轮 make ci 的 2003.4s 为旧树/未跑完且含 1 timeout，与上述口径不同不可比较。
+- **命令回显（最终基线 `e9e93e5`）**：`python3 -m tools.gate.manifest --check` → `MANIFEST-CHECK OK`（rc0，items=33 / checks 模块 10）；`python3 tools/quality_checks.py --root . --baseline tools/quality_baseline.json --thresholds tools/quality_thresholds.json --assert-debt` → `files=205 grandfathered=0 hard_fail=0`（rc0）；`python3 tools/ci_checks.py` → `SUMMARY pass=15 fail=0 skip=0 of 15 checks`（rc0）；`privacy_scan` → `TOTAL 0 / SCANNED 498`（B5fix 同树复测现读 497，差 1 未定位；human_names=off 维度未验证）。
+- **批次 selftest**：t12_5 66/66、t5c6 7/7、t12fix6b 28/28、t4dfix4c 13/13、t4b3e 6/6、t7c2 15/15、t12fix4f 16/16；runner 自带 selftest 19/19。
+- **预审 v1.21 结果**：P0=0；19 P1 中 15 关闭 / 2 部分或 backlog（YAML-only 的 env_policy/attack_surface_check 仍 rc2；`ci_entry --profile` 仅 blackbox 分支）。
 - **密钥注入矩阵（2-F-09/6-P2-01 更正，保持）**：`.github/workflows/ci.yml` 全文不引用 `GATE_NAME_ALIAS_KEY`（full/evidence job 设 `GATE_CI_TRUSTED` 环境变量为 1 显式授信）；`GATE_NAME_ALIAS_KEY` 仅在 `gate.yml` 的 `Run shadow gate (BASE control code, isolated python, head as data)` 与 `Run base-controlled keyed checks (name-hygiene + declarations; candidate is read-only data)` 两个 step 注入。
-- **trustroot_env_policy.yaml（8-F-02，HEAD 已修）**：`GITHUB_ACTIONS` 仅作 GitHub 托管 runner 环境提示（决定 event 锚路径），**不授信**；信任只认显式 `ci_trusted`/`--ci-trusted` 或 `GATE_CI_TRUSTED` 精确字面（`tools/gate/anchor.py::_ci_is_trusted`）；`GATE_CHECK_TIMEOUT` 非法值 fail-closed（顶层 rc=2 UNVERIFIED），**不回落 30**（HEAD 已修，非残余）；`tools/gate/run.py:10` docstring 现为 1260s（7×120×1.5；HEAD 已修，**B5 报告中的「840s」为已关闭的旧残余，不再成立**）。
-- **披露 / 已知残余（P1-B，如实披露）**：
-  - YAML-only **不能端到端**：`env_policy` / `attack_surface_check` 仍直读 `gate-policy.json` → 纯 YAML-only 仓 rc=2 UNVERIFIED；B3 只覆盖 policy/context/waiver/manifest/kernel shape。
-  - `ci_entry --profile DIR` 仅 blackbox 分支使用；主链静默忽略该参数（全链未实现，列 backlog）。
+- **trustroot_env_policy.yaml（8-F-02，已修）**：`GITHUB_ACTIONS` 仅作 GitHub 托管 runner 环境提示（决定 event 锚路径），**不授信**；信任只认显式 `ci_trusted`/`--ci-trusted` 或 `GATE_CI_TRUSTED` 精确字面（`tools/gate/anchor.py::_ci_is_trusted`）；`GATE_CHECK_TIMEOUT` 非法值 fail-closed（顶层 rc=2 UNVERIFIED），**不回落 30**；`tools/gate/run.py:10` docstring 现为 1260s（7×120×1.5）。（「840s」「回落 30」均为已关闭旧残余，不再成立。）
+- **披露 / 已知残余（如实披露）**：
+  - YAML-only **不能端到端**：`env_policy` / `attack_surface_check` 仍直读 `gate-policy.json` → 纯 YAML-only 仓 rc=2 UNVERIFIED；B3 只覆盖 policy/context/waiver/manifest/kernel shape（backlog）。
+  - `ci_entry --profile DIR` 仅 blackbox 分支使用；主链静默忽略该参数（全链未实现，backlog）。
   - 第三方 selftest 39/50 仅框架（只披露）。
   - B6 base 快照（expected_ci_snapshot/base）在无 base 锚（本地/push）时不强制，候选可重算自摘要（P2-1）。
   - 全量 runner 的 51 套**不含** `tests/ci/test_t12_5_ci_boundary.py`（t12_5 的 66 例由 `ci_entry` 的 ci_boundary 步跑，P2-3）。
-  - `t12fix4f` 子步 120s 超时在并发负载下偶发触顶（P2-2）；全量耗时区间约 6.5–8.5min（P2-4）。
+  - enforce 未启用（shadow-only）：平台残余 F01/F04/F06/F10 不变。
 - **隐私**：文档中的旧家目录字面改用 `~/<home>`；历史提交曾含该字面，工作树已移除，不 rewrite 历史。代码/脚本中的同名字面不在文档写域。
-- **其余残余**：8-F-05（profile README/AUDIT 的 SHA pin）由 PR body 主控更新；平台残余 F01/F04/F06/F10 不变（shadow-only，enforce 未启用）；TEST_BASELINE 未复跑；CI/shadow artifact 字节未回读（未核对）。
-- **B5fix 改动范围（docs-only）**：`README.md`、`README.en.md`、`KNOWN_LIMITS.md`、`KNOWN_LIMITS.en.md`；不动 code/tests/policy/manifest。
+- **其余残余**：8-F-05（profile README/AUDIT 的 SHA pin）由 PR body 主控更新；TEST_BASELINE 未复跑；CI/shadow artifact 字节未回读（未核对）。
+- **docsfinal 改动范围（docs-only）**：`README.md`、`README.en.md`、`KNOWN_LIMITS.md`、`KNOWN_LIMITS.en.md`；不动 code/tests/policy/manifest。
