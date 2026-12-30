@@ -11,9 +11,9 @@
   其余候选（name_hygiene/privacy_scan/declaration/ledger 依赖 git 或自扫排除）留 T5c2/T5c3（不硬接）。
 """
 import os
-import subprocess
 import sys
 
+from .. import proc as _proc_mod
 from ..timeouts import PROBE_TIMEOUT_S   # T13 B1：探针预算单源（timeouts.py）
 
 GATE_CONTRACT = {
@@ -48,15 +48,14 @@ def _child_env():
 def _probe(control_root, modname, argv, timeout_s=PROBE_TIMEOUT_S, cwd=None):
     flags = ["-I", "-P"] if sys.version_info >= (3, 11) else ["-I"]   # T7c1：3.10 无 -P（-I 已隔离 cwd）
     cmd = [sys.executable] + flags + ["-B", "-c", _WRAP, control_root, modname] + list(argv)
-    try:
-        p = subprocess.run(cmd, cwd=cwd or control_root, capture_output=True, text=True,
-                           timeout=timeout_s, env=_child_env())
-    except subprocess.TimeoutExpired:
+    # R14-B1 8-F-04：探针走进程组回收（超时 rc=2 / spawn error rc=3 语义不变）
+    res = _proc_mod.run_with_group_kill(cmd, cwd or control_root, _child_env(), timeout_s)
+    if res["timed_out"]:
         return 2, "timeout after %ss" % timeout_s
-    except OSError as e:  # noqa: BLE001
-        return 3, "spawn error: %r" % (e,)
-    tail = ((p.stdout or "") + (p.stderr or "")).strip().splitlines()
-    return p.returncode, (tail[-1][:180] if tail else "")
+    if res["spawn_error"]:
+        return 3, "spawn error: %s" % res["spawn_error"]
+    tail = ((res["out"] or "") + (res["err"] or "")).strip().splitlines()
+    return res["rc"], (tail[-1][:180] if tail else "")
 
 
 def _probes(judge, repo_root, control_head):
