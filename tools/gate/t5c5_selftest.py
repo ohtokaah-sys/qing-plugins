@@ -1,9 +1,9 @@
-"""t5c5_selftest — T5c5：privacy_scan 只读 judge 接入（不自扫自身）+ SEED_NAMES 命名 + shadow head 回退语义。
+"""t5c5_selftest — T5c5：privacy_scan 只读 judge 接入（自扫含 tools/privacy_scan.py 自身）+ SEED_NAMES 命名 + shadow head 回退语义。
 
 用例：
-1. privacy_scan on 干净 judge view → rc0（6 探针之一；控制自身 tools/privacy_scan.py 不再误报）
-2. judge 内注入含 `/home/<人名>` 路径字面量 → privacy_scan rc1 fail（安全判定未放宽）
-3. 控制仓直跑 privacy_scan --json → rc0（自身仍排除）
+1. privacy_scan on 干净 judge view → rc0（6 探针之一；控制自身 tools/privacy_scan.py 被自扫仍 0 命中，不再整文件自排除）
+2. judge 内注入含 `/home/<合成用户名>` 路径字面量 → privacy_scan rc1 fail（安全判定未放宽）
+3. 控制仓直跑 privacy_scan --json → rc0（含自扫自身，SCANNED=全量）
 4. tools/gate 的关键新文件无 `raw =` 局部绑定（避免 SEED_NAMES 误判；meta.py 用 ctx_raw）
 5. shadow 无 --head 时 external head 回退 repo HEAD（合法）；错 head 仍 UNVERIFIED（t5c2 已覆盖，此处只验 shadow fallback）
 """
@@ -22,6 +22,7 @@ if REPO not in sys.path:
 
 from tools.gate import subject as SB  # noqa: E402
 from tools.gate.checks import data_subject as DS  # noqa: E402
+from tools import privacy_scan as PS  # noqa: E402
 
 
 def _probe(mod, argv):
@@ -47,7 +48,7 @@ def main():
     rec("privacy_clean_judge_pass", rc == 0, tail)
 
     bad = os.path.join(judge, "docs", "_t5c5_leak_example.txt")
-    # 夹具需在 judge 内造一个家目录敏感路径；用 chr 码点拼，避免源文件含可被"拆串还原"识别的 PATH 字符串
+    # 夹具需在 judge 内造一个合成用户名的家目录路径；用 chr 码点拼，避免源文件含可被拆串还原识别的 PATH 字符串
     fake_home = "".join(chr(c) for c in [47, 104, 111, 109, 101, 47, 122, 104, 97, 110, 103, 115, 97, 110])
     open(bad, "w").write("owner home: " + fake_home + "/work\n")
     rc2, tail2 = _probe("tools.privacy_scan", ["--root", judge, "--json"])
@@ -55,7 +56,12 @@ def main():
     os.unlink(bad)
 
     rc3, tail3 = _probe("tools.privacy_scan", ["--json"])
-    rec("privacy_control_self_not_flagged", rc3 == 0, tail3)
+    exp3 = 0
+    for _dp, dn, fns in os.walk(REPO):
+        dn[:] = [d for d in dn if d not in PS.SKIP_DIRS]
+        exp3 += sum(1 for fn in fns if fn.endswith(PS.EXTS))
+    rec("privacy_control_self_not_flagged",
+        rc3 == 0 and ("SCANNED %d" % exp3) in tail3, tail3)
 
     bad_srcs = []
     for fn in ("meta.py", os.path.join("checks", "data_subject.py"), os.path.join("checks", "env_policy.py")):
