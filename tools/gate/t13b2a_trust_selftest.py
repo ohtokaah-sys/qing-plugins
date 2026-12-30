@@ -141,6 +141,21 @@ def _tag_legit_cases(tmp, legit, policy_legit, repo, c1, c2):
         ok("provider-tag-signed-ok-rc0",
            tp["rc"] == 0 and tp["sha"] in (c1, c2) and tp["source"].startswith("tag:")
            and "+key:" + legit.fingerprint.upper() in tp["source"], repr(tp))
+        # B2b 7-N04：provider tag 委托 tools/gate/anchor.py 唯一实现（spy 证明调用 + 无第二套验签残留）
+        calls = []
+        orig_impl = A.signed_tag_anchor
+        def _spy(*_a, **_k):
+            calls.append(1)
+            return orig_impl(*_a, **_k)
+        A.signed_tag_anchor = _spy
+        try:
+            tp2 = AP.resolve(policy_legit["anchor"], {"slug": "acme/widget"}, policy_legit["identity"], repo=repo)
+        finally:
+            A.signed_tag_anchor = orig_impl
+        ok("provider-tag-shared-gate-anchor-impl",
+           AP._gate_anchor() is A and tp2["rc"] == 0 and len(calls) == 1
+           and not hasattr(AP, "_validsig_fps") and not hasattr(AP, "_FP_FULL"),
+           str((tp2.get("source"), len(calls))))
 
 
 def _tag_attacker_cases(tmp, legit, attacker, policy_legit):

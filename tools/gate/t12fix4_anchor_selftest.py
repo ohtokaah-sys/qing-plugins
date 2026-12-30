@@ -39,6 +39,17 @@ def _pr_ev(base, ref, head):
     return {"pull_request": {"base": {"sha": base, "ref": ref}, "head": {"sha": head}}}
 
 
+def _shared_impl_cases(rec, ap):
+    """B2b 7-N04：旧 anchor_provider 的信任/事件名/tag 解析/事件锚提取委托 tools/gate/anchor.py（无第二套实现）。"""
+    A = ap._gate_anchor()
+    rec("provider_delegates_to_gate_anchor",
+        A is not None and A.EVENT_NAMES_OK == ("pull_request", "pull_request_target", "push", "release")
+        and not hasattr(ap, "_validsig_fps") and not hasattr(ap, "_FP_FULL")
+        and hasattr(A, "signed_tag_anchor") and hasattr(A, "event_anchor_sha")
+        and hasattr(A, "_verify_tag_sig"), repr(getattr(A, "EVENT_NAMES_OK", None)))
+    ap._shared_impl_checked = True
+
+
 def _pr_cases(rec, d, a1, a2, side):
     ok_ev = _pr_ev(a1, "refs/heads/main", a2)
     r = A.resolve_anchor(d, mode="pr", event=ok_ev, head=a2, ci_trusted=True, event_name="pull_request")
@@ -127,6 +138,7 @@ def _provider_cases(rec, d, a1, a2):
     _g(d2, "update-ref", "refs/heads/main", head2)
     sha, src = ap._resolve_ledger({"ref": "refs/heads/main", "ledger_path": "approvals/ledger.jsonl", "_repo_cfg": {}}, d2)
     rec("provider_ledger_no_local_fallback", sha == "" and ("remote" in src), src)
+    _shared_impl_cases(rec, ap)
 
 
 def _lower_tool_cases(rec):

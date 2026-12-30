@@ -20,7 +20,7 @@ import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CI_PATH = os.path.join(ROOT, "tools", "ci_entry.py")
-ENV_KEYS = ("GITHUB_ACTIONS", "GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH")
+ENV_KEYS = ("GITHUB_ACTIONS", "GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH", "GATE_CI_TRUSTED")
 
 
 def _load_ci():
@@ -33,30 +33,34 @@ def _load_ci():
 def _save_env():
     return {"GITHUB_ACTIONS": os.environ.get("GITHUB_ACTIONS"),
             "GITHUB_EVENT_NAME": os.environ.get("GITHUB_EVENT_NAME"),
-            "GITHUB_EVENT_PATH": os.environ.get("GITHUB_EVENT_PATH")}
+            "GITHUB_EVENT_PATH": os.environ.get("GITHUB_EVENT_PATH"),
+            "GATE_CI_TRUSTED": os.environ.get("GATE_CI_TRUSTED")}
 
 
 def _restore_env(old):
-    for key in ENV_KEYS:
-        if old[key] is None:
-            if key == "GITHUB_ACTIONS":
-                os.environ.pop("GITHUB_ACTIONS", None)
-            elif key == "GITHUB_EVENT_NAME":
-                os.environ.pop("GITHUB_EVENT_NAME", None)
-            else:
-                os.environ.pop("GITHUB_EVENT_PATH", None)
-        elif key == "GITHUB_ACTIONS":
-            os.environ["GITHUB_ACTIONS"] = old[key]
-        elif key == "GITHUB_EVENT_NAME":
-            os.environ["GITHUB_EVENT_NAME"] = old[key]
-        else:
-            os.environ["GITHUB_EVENT_PATH"] = old[key]
+    if old.get("GITHUB_ACTIONS") is None:
+        os.environ.pop("GITHUB_ACTIONS", None)
+    else:
+        os.environ["GITHUB_ACTIONS"] = old["GITHUB_ACTIONS"]
+    if old.get("GITHUB_EVENT_NAME") is None:
+        os.environ.pop("GITHUB_EVENT_NAME", None)
+    else:
+        os.environ["GITHUB_EVENT_NAME"] = old["GITHUB_EVENT_NAME"]
+    if old.get("GITHUB_EVENT_PATH") is None:
+        os.environ.pop("GITHUB_EVENT_PATH", None)
+    else:
+        os.environ["GITHUB_EVENT_PATH"] = old["GITHUB_EVENT_PATH"]
+    if old.get("GATE_CI_TRUSTED") is None:
+        os.environ.pop("GATE_CI_TRUSTED", None)
+    else:
+        os.environ["GATE_CI_TRUSTED"] = old["GATE_CI_TRUSTED"]
 
 
 def _clear_ci_env():
     os.environ.pop("GITHUB_ACTIONS", None)
     os.environ.pop("GITHUB_EVENT_NAME", None)
     os.environ.pop("GITHUB_EVENT_PATH", None)
+    os.environ.pop("GATE_CI_TRUSTED", None)
 
 
 def _set_ci_env(event_path):
@@ -98,44 +102,42 @@ def _case_local_resolver(rec, ce):
 
 
 def _case_ci_resolver(rec, ce, base, head):
-    """B2a：CI env 伪造（GITHUB_ACTIONS+GITHUB_EVENT_NAME）不授信 → 负例 rc2/UNVERIFIED；
-    显式 ci_trusted=True + event_name 才解析出 event 锚（正例）。"""
-    old_env, old_mod = _save_env(), sys.modules.get("anchor_provider")
-    sys.modules.pop("anchor_provider", None)
+    """B2a/B2b：CI env 伪造（GITHUB_ACTIONS/GITHUB_EVENT_NAME）不授信 → 负例 rc2/UNVERIFIED；
+    ci_entry 显式入口 _resolve_anchor_once(ci_trusted=True, event_name=...) 才解析出 event 锚（正例）；
+    GATE_CI_TRUSTED 仅精确 '1' 授信，其它值不授信。"""
+    old_env = _save_env()
     td, ev = _event_file(base, head)
     try:
         _set_ci_env(ev)
+        os.environ.pop("GATE_CI_TRUSTED", None)    # 仅 env 伪造、无显式信任
         sha, info = ce._resolve_anchor_once()
-        # 正例：显式参数调用 anchor_provider（B2b 将把 ci_entry 接到这条路径）
-        spec_ap = importlib.util.spec_from_file_location("t124f_anchor_provider",
-                                                         os.path.join(ROOT, "tools", "anchor_provider.py"))
-        ap = importlib.util.module_from_spec(spec_ap)
-        spec_ap.loader.exec_module(ap)
-        pol = ap.load_policy(os.path.join(ROOT, "release-gate.policy.yaml")) or {}
-        cfg = dict(pol.get("anchor") or {})
-        cfg["provider"] = "event"
-        pos = ap.resolve(cfg, pol.get("repo") or {}, pol.get("identity") or {}, repo=ROOT,
-                         event_file=ev, ci_trusted=True, event_name="pull_request")
+        # 正例：显式 ci_trusted=True + event_name（B2b 已把 ci_entry 接到这条路径）
+        psha, pinfo = ce._resolve_anchor_once(ci_trusted=True, event_name="pull_request")
+        # env 开关：GATE_CI_TRUSTED=1 等价 --ci-trusted；其它值不授信
+        os.environ["GATE_CI_TRUSTED"] = "yes"
+        esha, einfo = ce._resolve_anchor_once()
+        os.environ["GATE_CI_TRUSTED"] = "1"
+        gsha, ginfo = ce._resolve_anchor_once()
     finally:
-        if old_mod is None:
-            sys.modules.pop("anchor_provider", None)
-        else:
-            sys.modules["anchor_provider"] = old_mod
         _restore_env(old_env)
         shutil.rmtree(td, ignore_errors=True)
     rec("resolver_ci_env_forged_untrusted",
         sha == "" and "local-untrusted" in info and "anchor-resolver-error" not in info, (sha[:8], info))
     rec("resolver_explicit_ci_trusted_reads_file",
-        pos.get("rc") == 0 and pos.get("sha") == base and "event" in (pos.get("source") or ""),
-        (str(pos.get("sha"))[:8], pos.get("source")))
+        psha == base and "event" in pinfo and "local-untrusted" not in pinfo, (psha[:8], pinfo))
+    rec("resolver_trust_env_non1_rejected",
+        esha == "" and "local-untrusted" in einfo, (esha[:8], einfo))
+    rec("resolver_trust_env_1_equals_flag",
+        gsha == base and "event" in ginfo, (gsha[:8], ginfo))
 
 
-def _run_ci_attack_surface(event_path):
+def _run_ci_attack_surface(event_path, extra_args=()):
     env = dict(os.environ)
+    env.pop("GATE_CI_TRUSTED", None)   # 本地默认不授信；可信路径只用显式 --ci-trusted / GATE_CI_TRUSTED=1 注入
     env["GITHUB_ACTIONS"] = "true"
     env["GITHUB_EVENT_NAME"] = "pull_request"
     env["GITHUB_EVENT_PATH"] = event_path
-    return subprocess.run([sys.executable, "-B", CI_PATH, "--only", "attack_surface", "--json"],
+    return subprocess.run([sys.executable, "-B", CI_PATH, "--only", "attack_surface", "--json"] + list(extra_args),
                           cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
 
 
@@ -167,7 +169,7 @@ def _case_event_anchor_injected(rec, head):
     except ValueError:
         data = {}
     hits = [c for c in (data.get("checks") or []) if c.get("name") == "attack_surface"]
-    # B2a：env 伪造 event 不再授信 → ci_entry 顶层锚 UNVERIFIED，事件锚不再注入（B2b 接显式 ci_trusted 后恢复「自锚被拒」断言）
+    # B2a/B2b 负例：env 伪造 event（无显式 flag/env 开关）→ 不授信，顶层锚 UNVERIFIED（local-untrusted）
     ok = (p.returncode == 2 and data.get("rc") == 2 and bool(hits)
           and hits[0].get("status") == "pass"
           and any(c.get("name") == "anchor" and c.get("status") == "unverified"
@@ -175,11 +177,54 @@ def _case_event_anchor_injected(rec, head):
     rec("ci_entry_env_forged_event_anchor_unverified", ok, (p.returncode, hits[:1]))
 
 
+def _case_trusted_self_anchor_rejected(rec, head):
+    """B2b 正例+T12-4 C：--ci-trusted --event-name + 可信 event（base==HEAD）→ 事件锚解析成功并注入
+    → 下层 attack_surface 自锚拒绝（rc2/unverified，无 anchor-unverified 记录，不 local-untrusted）。"""
+    td, ev = _event_file(head, head)
+    try:
+        p = _run_ci_attack_surface(ev, ["--ci-trusted", "--event-name", "pull_request"])
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+    try:
+        data = json.loads(p.stdout)
+    except ValueError:
+        data = {}
+    checks = data.get("checks") or []
+    hits = [c for c in checks if c.get("name") == "attack_surface"]
+    ok = (p.returncode == 2 and data.get("rc") == 2
+          and any(c.get("name") == "anchor" for c in checks) is False
+          and bool(hits) and hits[0].get("status") == "unverified"
+          and "自锚" in str(hits[0].get("detail") or "")
+          and "local-untrusted" not in json.dumps(data, ensure_ascii=False))
+    rec("ci_entry_trusted_flag_self_anchor_rejected", ok, (p.returncode, data.get("summary"), hits[:1]))
+
+
+def _case_trusted_event_anchor_injected(rec, base, head):
+    """B2b 正例：--ci-trusted --event-name + base!=HEAD → event 锚注入 attack_surface（无 anchor 未核实记录）。"""
+    td, ev = _event_file(base, head)
+    try:
+        p = _run_ci_attack_surface(ev, ["--ci-trusted", "--event-name", "pull_request"])
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+    try:
+        data = json.loads(p.stdout)
+    except ValueError:
+        data = {}
+    checks = data.get("checks") or []
+    hits = [c for c in checks if c.get("name") == "attack_surface"]
+    detail = str(hits[0].get("detail") or "") if hits else ""
+    ok = (bool(hits)
+          and not any(c.get("name") == "anchor" for c in checks)
+          and "local-untrusted" not in json.dumps(data, ensure_ascii=False)
+          and (base[:8] in detail or hits[0].get("status") == "pass"))
+    rec("ci_entry_trusted_event_anchor_injected", ok, (p.returncode, hits[:1]))
+
+
 def _case_anchor_unverified_counted(rec):
     ce = _load_ci()
     old = (ce._resolve_anchor_once, ce.STEPS, ce.EXTRA_STEPS, ce.ALL_STEPS, ce._ANCHOR_STEPS)
     try:
-        ce._resolve_anchor_once = lambda: ("", "event:no-anchor(fixture)")
+        ce._resolve_anchor_once = lambda *a, **k: ("", "event:no-anchor(fixture)")
         ce.STEPS = (("anchor_probe", ["-c", "print('ok')"], False),)
         ce.EXTRA_STEPS = ()
         ce.ALL_STEPS = ce.STEPS
@@ -208,6 +253,7 @@ def _case_policy_registration(rec):
     rec("policy_env_registers_gnupghome", "GNUPGHOME" in names, sorted(names)[:8])
     rec("policy_env_registers_ci_github_envs",
         {"GITHUB_ACTIONS", "GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH"} <= set(names), "")
+    rec("policy_env_registers_gate_ci_trusted", "GATE_CI_TRUSTED" in names, "")
 
 
 def main():
@@ -223,6 +269,8 @@ def main():
     _case_ci_resolver(rec, ce, base, head)
     _case_attack_surface_event(rec, base, head)
     _case_event_anchor_injected(rec, head)
+    _case_trusted_self_anchor_rejected(rec, head)
+    _case_trusted_event_anchor_injected(rec, base, head)
     _case_anchor_unverified_counted(rec)
     _case_policy_registration(rec)
     failed = [c for c in cases if not c[1]]

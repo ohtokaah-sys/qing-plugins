@@ -26,7 +26,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -107,18 +106,48 @@ def _remote_url(anchor_cfg, repo_cfg):
     return ""
 
 
-_EVENT_NAMES_OK = ("pull_request", "pull_request_target", "push", "release")
+_GATE_ANCHOR = None
+
+
+def _gate_anchor():
+    """B2b 7-N04：信任/事件名/tag 验签/事件锚提取只认 tools/gate/anchor.py 唯一实现（本文件不再自带第二套）。
+    优先复用已加载的 tools.gate.anchor 模块对象（与 CI/门禁同一实例）；顶层包不可见时按 __file__ 直载同一文件。"""
+    global _GATE_ANCHOR
+    if _GATE_ANCHOR is not None:
+        return _GATE_ANCHOR
+    here = os.path.dirname(os.path.abspath(__file__))
+    root = os.path.dirname(here)
+    if root not in sys.path:
+        sys.path.append(root)
+    try:
+        from tools.gate import anchor as _A
+        _GATE_ANCHOR = _A
+        return _A
+    except Exception:  # noqa: BLE001  # reason: 顶层包不可见时按 tools/gate/anchor.py 直载同一实现
+        pass
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("anchor_provider__gate_anchor",
+                                                  os.path.join(here, "gate", "anchor.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    _GATE_ANCHOR = mod
+    return mod
+
+
+_EVENT_NAMES_OK = _gate_anchor().EVENT_NAMES_OK
 
 
 def _resolve_event(anchor_cfg, event_file=None, ci_trusted=False, event_name=None):
     """T12-4 B / B2a 2-P1-01：event 只有显式 ci_trusted=True（不认 GITHUB_ACTIONS/GITHUB_EVENT_NAME env 推断）
     且事件名合法（EVENT_NAME_MATCH 独立校验，trust 不能绕过）才算权威锚；
-    本地伪造 event → UNVERIFIED（不进发布结论，不 local-only 放行）。"""
-    if ci_trusted is not True:
+    本地伪造 event → UNVERIFIED（不进发布结论，不 local-only 放行）。
+    B2b 7-N04：信任判定 / 事件名解析 / 事件负载取锚全部委托 tools/gate/anchor.py（唯一实现）。"""
+    A = _gate_anchor()
+    if not A._ci_is_trusted(ci_trusted):
         return "", "event:local-untrusted(需显式 ci_trusted=True; 本地/env 伪造 event 不得作权威锚)"
-    ev_name = event_name if event_name is not None else (os.environ.get("GITHUB_EVENT_NAME") or "")
-    if not isinstance(ev_name, str) or ev_name not in _EVENT_NAMES_OK:
-        return "", "event:event-name-untrusted(event_name=%r 不在 %r)" % (ev_name, _EVENT_NAMES_OK)
+    ev_name = A._event_name_of(event_name)
+    if not isinstance(ev_name, str) or ev_name not in A.EVENT_NAMES_OK:
+        return "", "event:event-name-untrusted(event_name=%r 不在 %r)" % (ev_name, A.EVENT_NAMES_OK)
     path = event_file or os.environ.get("GITHUB_EVENT_PATH") or ""
     if not path or not os.path.isfile(path):
         return "", "no-event-file"
@@ -130,15 +159,7 @@ def _resolve_event(anchor_cfg, event_file=None, ci_trusted=False, event_name=Non
         data = None
     if not isinstance(data, dict):
         return "", "bad-event-json"
-    pr = data.get("pull_request") or {}
-    base = pr.get("base") if isinstance(pr, dict) else None
-    sha = (base or {}).get("sha") if isinstance(base, dict) else ""
-    if isinstance(sha, str) and sha and set(sha) != {"0"}:
-        return sha, "event:pull_request.base.sha"
-    before = data.get("before") if isinstance(data.get("before"), str) else ""
-    if before and set(before) != {"0"}:
-        return before, "event:before"
-    return "", "event:no-anchor(before=0/absent)"
+    return A.event_anchor_sha(data)
 
 
 def _resolve_api(anchor_cfg, repo_cfg, repo):
@@ -209,49 +230,12 @@ def _api_http(repo_cfg, ref):
     return None, "api:http-unavailable"
 
 
-_FP_FULL = re.compile(r"^(?:[0-9A-F]{40}|[0-9A-F]{64})$")
-
-
-def _validsig_fps(raw_out):
-    """从 `git verify-tag --raw` 输出提取 VALIDSIG 完整 fingerprint（40/64 hex）。"""
-    fps = []
-    for line in (raw_out or "").splitlines():
-        parts = line.split()
-        if "VALIDSIG" in parts:
-            i = parts.index("VALIDSIG")
-            if i + 1 < len(parts):
-                cand_fp = parts[i + 1].strip().upper()
-                if _FP_FULL.match(cand_fp):
-                    fps.append(cand_fp)
-    return fps
-
-
 def _resolve_tag(anchor_cfg, identity_cfg, repo):
-    prefix = anchor_cfg.get("tag_prefix") or ""
-    if not isinstance(prefix, str) or not prefix:
-        return "", "tag:no-tag_prefix"
-    rc, out = _git(repo, "tag", "--list", prefix + "*", "--sort=-creatordate")
-    tags = [t.strip() for t in out.splitlines() if t.strip()]
-    if rc != 0 or not tags:
-        return "", "tag:none-with-prefix"
-    allowed = set()
-    for k in (identity_cfg or {}).get("allowed_signing_keys") or []:
-        if isinstance(k, str):
-            fp = k.strip().upper()
-            if _FP_FULL.match(fp):
-                allowed.add(fp)
-    if not allowed:
-        return "", "tag:no-allowed_signing_keys"
-    for t in tags:
-        rc_v, out_v = _git(repo, "verify-tag", "--raw", t)
-        if rc_v != 0:
-            continue
-        hit = [fp for fp in _validsig_fps(out_v) if fp in allowed]
-        if hit:
-            sha = _commit(repo, t)
-            if sha:
-                return sha, "tag:" + t + "+key:" + hit[0]
-    return "", "tag:no-signed-tag-with-allowed-key"
+    """B2b 7-N04：tag 解析/验签委托 tools/gate/anchor.py signed_tag_anchor（唯一实现，success→rc0）。"""
+    A = _gate_anchor()
+    allowed = A._allowed_fps({"identity": identity_cfg or {}})
+    sha, src, why = A.signed_tag_anchor(repo, anchor_cfg.get("tag_prefix") or "", allowed)
+    return (sha, src) if sha else ("", why)
 
 
 def _resolve_ledger(anchor_cfg, repo):

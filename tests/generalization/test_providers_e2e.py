@@ -46,7 +46,8 @@ def commit(repo, msg):
     return g(repo, "rev-parse", "HEAD")[1]
 
 
-def write_policy(repo, anchor, provider="local-git", slug="acme-a/widget", remote_url=None):
+def write_policy(repo, anchor, provider="local-git", slug="acme-a/widget", remote_url=None,
+                 allowed_keys=None):
     pol = {
         "version": 1,
         "repo": {"provider": provider, "slug": slug, "protected_refs": ["refs/heads/main"],
@@ -54,7 +55,7 @@ def write_policy(repo, anchor, provider="local-git", slug="acme-a/widget", remot
         "anchor": anchor,
         "identity": {"default": "deny", "allowed_emails": [], "allowed_email_domains": [],
                      "allowed_bot_idents": [], "allowed_sha_exceptions": [],
-                     "signed_commits": "off", "allowed_signing_keys": []},
+                     "signed_commits": "off", "allowed_signing_keys": list(allowed_keys or [])},
         "scope": {"auto_discover": True, "include": ["**/*.py"], "exclude": [], "name_aliases": []},
         "ratchet": {"source": "anchor"},
         "verdicts": {"unverified_exit_code": 2},
@@ -142,6 +143,35 @@ def main():
                            "ledger_path": None, "bootstrap_tag": None})
     r = resolve(p3, r3)
     rec("tag-unsigned-rc2", r.get("rc") == 2, repr(r)[:160])
+
+    # 3b) tag provider（B2b 7-N04）：签名 tag 走 tools/gate/anchor.py 唯一实现 → rc=0
+    root_dir = os.path.normpath(os.path.join(HERE, "..", ".."))
+    if root_dir not in sys.path:
+        sys.path.append(root_dir)
+    from tools.gate._tagtest import TestSigner
+    signer = TestSigner()
+    old_gh = os.environ.get("GNUPGHOME")
+    os.environ["GNUPGHOME"] = signer.home
+    try:
+        r3b = mk_repo(base, "tgsrc-signed")
+        open(os.path.join(r3b, "a.py"), "w").write("x = 1\n")
+        ct3 = commit(r3b, "tagged-signed")
+        signer.sign_tag(r3b, "rel-1.0", ct3)
+        p3b = write_policy(r3b, {"provider": "tag", "ref": "refs/heads/main", "tag_prefix": "rel-",
+                                 "ledger_path": None, "bootstrap_tag": None},
+                           allowed_keys=[signer.fingerprint])
+        r = resolve(p3b, r3b)
+        rec("tag-signed-rc0", r.get("rc") == 0 and r.get("sha") == ct3
+            and str(r.get("source") or "").startswith("tag:rel-1.0+key:"), repr(r)[:200])
+        rec("tag-provider-shared-gate-anchor-impl",
+            not hasattr(ap, "_validsig_fps") and not hasattr(ap, "_FP_FULL")
+            and ap._gate_anchor().signed_tag_anchor is not None, "")
+    finally:
+        if old_gh is None:
+            os.environ.pop("GNUPGHOME", None)
+        else:
+            os.environ["GNUPGHOME"] = old_gh
+        signer.close()
 
     # 4) ledger provider：append-only 链（prev→sha）取末条
     r4 = mk_repo(base, "lg")

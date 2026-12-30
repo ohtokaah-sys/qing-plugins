@@ -210,22 +210,40 @@ def _plain(name, argv, echo):
     return [{"name": name, "status": "pass", "detail": "rc=0 | %s" % detail[:200]}], 0
 
 
-def _resolve_anchor_once():
-    """迭代10-T3-fix：顶层只解析一次 policy anchor（event 负载优先 / api 单次），返回 (sha, src_or_err)。"""
+_TRUST_ENV = "GATE_CI_TRUSTED"     # 显式信任开关：仅可信 CI workflow 步骤设 "1"（等价 CLI --ci-trusted）；读取用字面量（attack_surface env 发现需 literal）
+
+
+def _ci_trusted_explicit(flag=False):
+    """B2b 7-N04 / B2a 2-P1-01：信任只来显式入口——CLI --ci-trusted 或 GATE_CI_TRUSTED=1（仅精确等值 '1'）。
+    env GITHUB_ACTIONS / GITHUB_EVENT_NAME 只是环境提示（路由 event 路径并 fail-closed），绝不授信。"""
+    if flag is True:
+        return True
+    return os.environ.get("GATE_CI_TRUSTED") == "1"
+
+
+def _resolve_anchor_once(ci_trusted=False, event_name=None):
+    """迭代10-T3-fix：顶层只解析一次 policy anchor（event 负载优先 / api 单次），返回 (sha, src_or_err)。
+    B2b 7-N04：信任/事件名/tag 解析统一走 tools/gate/anchor.py（经 anchor_provider 委托）；本地默认不授信。"""
     try:
         _td = str(ROOT / "tools")
         if _td not in sys.path:
             sys.path.append(_td)
         import anchor_provider as ap
-        if os.environ.get("GITHUB_ACTIONS") == "true":
-            # T12-4 B：CI 内一律只认 event 锚（不回落 api/ledger 本地链）
+        _trusted = _ci_trusted_explicit(ci_trusted)
+        if _trusted or os.environ.get("GITHUB_ACTIONS") == "true":
+            # T12-4 B：CI 内一律只认 event 锚（不回落 api/ledger 本地链）。
+            # 伪造 GITHUB_ACTIONS 但无显式信任 → ci_trusted=False → anchor_provider 判 local-untrusted → rc2。
             _pol = ap.load_policy(str(ROOT / "release-gate.policy.yaml")) or {}
             _cfg = dict(_pol.get("anchor") or {})
             _cfg["provider"] = "event"
             res = ap.resolve(_cfg, _pol.get("repo") or {}, _pol.get("identity") or {}, repo=str(ROOT),
-                             event_file=os.environ.get("GITHUB_EVENT_PATH"))
-        else:
+                             event_file=os.environ.get("GITHUB_EVENT_PATH"),
+                             ci_trusted=_trusted, event_name=event_name)
+        elif event_name is None:
             res = ap.anchor_from_policy(str(ROOT / "release-gate.policy.yaml"), repo=str(ROOT))
+        else:
+            res = ap.anchor_from_policy(str(ROOT / "release-gate.policy.yaml"), repo=str(ROOT),
+                                        ci_trusted=False, event_name=event_name)
         if res.get("rc") == 0 and res.get("sha"):
             return res["sha"], (res.get("source") or "policy-anchor")
         return "", str(res.get("error") or "no-anchor")
@@ -273,6 +291,10 @@ def main(argv):
                     help="T7c2 黑盒：profile 目录（含 policy_overlay.json）或名；缺省用 policy.profile")
     ap.add_argument("--list", action="store_true",
                     help="列步骤名后退出：一行一个，无装饰（默认链 + 可点名的 test）；步→命令见本页末尾")
+    ap.add_argument("--ci-trusted", action="store_true",
+                    help="B2b 7-N04：显式声明跑在可信 CI（等价 workflow 步骤 env GATE_CI_TRUSTED=1）才授信 event 锚；本地默认不授信")
+    ap.add_argument("--event-name", default=None, metavar="NAME",
+                    help="可信 CI 事件名（缺省读 GITHUB_EVENT_NAME；只是事件名输入，本身不授信）")
     args = ap.parse_args(argv)
     if getattr(args, "repo", None):
         _root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -302,7 +324,7 @@ def main(argv):
     text = not args.json
 
     chosen = [s[0] for s in ALL_STEPS if s[0] in selected]
-    anchor_sha, anchor_info = _resolve_anchor_once()
+    anchor_sha, anchor_info = _resolve_anchor_once(ci_trusted=args.ci_trusted, event_name=args.event_name)
     if text:
         print("anchor: %s (%s)" % (anchor_sha or "UNVERIFIED", anchor_info))
     records, rc = [], 0

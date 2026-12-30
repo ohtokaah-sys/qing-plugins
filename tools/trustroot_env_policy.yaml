@@ -20,6 +20,7 @@ env_policy:
   - {name: GITHUB_EVENT_PATH, reason: "anchor provider=event 读 CI 服务端写入的事件负载（只读；不是本地可造文件）", validation: "仅 provider=event 时读；负载缺失/无 base.sha（或 before 全 0）→ 无锚 UNVERIFIED rc=2"}
   - {name: GITHUB_ACTIONS, reason: "tools/gate/anchor.py 判 CI 可信事件（仅 'true' 视为 GitHub Actions 托管 runner）", validation: "仅等值 'true' 生效；否则视为非 CI（pr/push 锚拒绝 ANCHOR_EVENT_UNTRUSTED）"}
   - {name: GITHUB_EVENT_NAME, reason: "tools/gate/anchor.py 判 CI 事件类型（pull_request/pull_request_target/push）", validation: "仅白名单三种事件名；其他一律视为非 CI（拒绝）"}
+  - {name: GATE_CI_TRUSTED, reason: "tools/ci_entry.py 显式 CI 信任开关（B2b 7-N04；仅 .github/workflows/ci.yml 可信步骤设 '1'，等价 CLI --ci-trusted；GITHUB_ACTIONS 不再授信）", validation: "仅精确等值 '1' 视为可信；缺省/其它值一律不授信（本地默认不可信）"}
   - {name: GIT_DIR, reason: "tools/gate/anchor.py 净化子进程环境：剥掉外部 GIT_DIR 并固定为 rev-parse --absolute-git-dir（不读外部值；防候选注入对象库路径）；t2_selftest 有注入夹具", validation: "从不采用外部 GIT_DIR 值；子进程 GIT_DIR 恒为真实 gitdir；夹具 path_pythonpath_hijack_blocked 证明"}
   - {name: GATE_ANCHOR_SHA, reason: "manifest waiver 查 base 账本（git show <base>:approvals/ledger.jsonl）；无此变量则拒 waiver（fail-closed）", validation: "只当 git rev-parse 可解析的 sha 用；base==HEAD 拒；不从外部取内容"}
   - {name: GATE_POLICY_OVERRIDE, reason: "runner 注入被评估 policy 文件路径给子进程检查器（T4b4c N4）", validation: "runner 子进程私有 env；仅作 policy 文件路径，读不到即报错；不指向网络"}

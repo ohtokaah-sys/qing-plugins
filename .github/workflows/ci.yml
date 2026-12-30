@@ -69,6 +69,7 @@ jobs:
         timeout-minutes: 35   # 迭代13-R13-b6：ci_entry 全链（含 40+ 套 gate selftests）单步预算 35min；job 40min 留 5min 收尾
         env:
           PYTHONDONTWRITEBYTECODE: "1"
+          GATE_CI_TRUSTED: "1"   # B2b 7-N04：可信 CI 显式信任（等价 --ci-trusted；本地默认不设=不授信）
 
   # make evidence：把「四个目标的 RC + 退化输入三分类 + 隐私扫描 + git 元数据 + 基线一致性」
   # 变成一次可复跑的证据链。它比 make ci 重（自己会再跑一遍 make ci/test/golden），所以单列一个 job，
@@ -100,6 +101,7 @@ jobs:
         timeout-minutes: 35   # 迭代13-R13-b6：evidence 内含 make ci 全链重跑，单步预算 35min；job 40min 留 5min 收尾
         env:
           PYTHONDONTWRITEBYTECODE: "1"
+          GATE_CI_TRUSTED: "1"   # B2b 7-N04：可信 CI 显式信任（等价 --ci-trusted；本地默认不设=不授信）
 
   secrets:
     runs-on: ubuntu-latest

@@ -294,6 +294,8 @@ def _rel_tag(event):
 
 _EVENT_NAMES = {"pr": ("pull_request", "pull_request_target"), "push-main": ("push",),
                 "release": ("release", "push")}
+# B2b 7-N04：event provider / 旧 tools/anchor_provider 共用的合法事件名集合（唯一来源，不再各写一份）。
+EVENT_NAMES_OK = tuple(sorted({n for _names in _EVENT_NAMES.values() for n in _names}))
 
 
 def _inv_self(env):
@@ -377,6 +379,22 @@ def _sha_field(event, *keys):
     return cur if isinstance(cur, str) and _HEX40.match(cur) else None
 
 
+def event_anchor_sha(event):
+    """B2b 7-N04：event provider 候选锚提取唯一实现（旧 tools/anchor_provider 复用，不再自带一套）。
+    pull_request.base.sha 优先，否则 before；缺/非法/全 0 → ("", why)。不做 HEAD 绑定（那是 gate 侧不变量）。"""
+    if not isinstance(event, dict):
+        return "", "bad-event-json"
+    pr = event.get("pull_request") or {}
+    base = pr.get("base") if isinstance(pr, dict) else None
+    sha = base.get("sha") if isinstance(base, dict) else ""
+    if isinstance(sha, str) and _HEX40.match(sha) and sha != ZERO_SHA:
+        return sha, "event:pull_request.base.sha"
+    before = event.get("before")
+    if isinstance(before, str) and _HEX40.match(before) and before != ZERO_SHA:
+        return before, "event:before"
+    return "", "event:no-anchor(before=0/absent)"
+
+
 def _anchor_pr(repo, h, event, ci_trusted, protected_refs=None):
     pr = (event or {}).get("pull_request") or {}
     cand = _sha_field({"e": pr}, "e", "base", "sha")
@@ -446,20 +464,55 @@ def _validsig_fps(raw_out):
     return fps
 
 
-def _tag_signed_allowed(repo, tag, policy_raw):
-    """T12-4 B / B2a 2-P1-02：tag 必须 verify-tag --raw 通过，且 VALIDSIG 完整 fingerprint 精确命中 allowed_signing_keys。"""
-    allowed = _allowed_fps(policy_raw)
+def _verify_tag_sig(repo, tag, allowed_fps):
+    """B2b 7-N04：tag 验签唯一实现。`git verify-tag --raw` 通过且 VALIDSIG 完整 fingerprint 精确命中
+    allowed_fps → (hit_fp, "")；否则 (None, why)。"""
+    allowed = [fp.strip().upper() for fp in (allowed_fps or []) if isinstance(fp, str)]
+    allowed = [fp for fp in allowed if _FP_FULL.match(fp)]
     if not allowed:
-        return False, "no-allowed_signing_keys"
+        return None, "no-allowed_signing_keys"
     r = _git(repo, ["verify-tag", "--raw", tag])
     if r.returncode != 0:
-        return False, "tag-unsigned-or-bad-signature"
+        return None, "tag-unsigned-or-bad-signature"
     fps = _validsig_fps((r.stdout or "") + (r.stderr or ""))
     if not fps:
-        return False, "tag-no-validsig"
-    if any(fp in allowed for fp in fps):
-        return True, ""
-    return False, "tag-key-not-allowed"
+        return None, "tag-no-validsig"
+    for fp in fps:
+        if fp in allowed:
+            return fp, ""
+    return None, "tag-key-not-allowed"
+
+
+def _tag_signed_allowed(repo, tag, policy_raw):
+    """T12-4 B / B2a 2-P1-02：tag 必须 verify-tag --raw 通过，且 VALIDSIG 完整 fingerprint 精确命中 allowed_signing_keys。"""
+    hit, why = _verify_tag_sig(repo, tag, _allowed_fps(policy_raw))
+    return bool(hit), why
+
+
+def signed_tag_anchor(repo, tag_prefix, allowed_fps):
+    """B2b 7-N04：tag provider 解析唯一实现（旧 tools/anchor_provider 委托到这里，不再自带第二套）。
+    按 -creatordate 取 tag_prefix 下最新一个「验签命中 allowed_fps」的 tag →
+    (sha, "tag:<t>+key:<FP>", "")；否则 ("", "", "tag:...")（fail-closed rc2）。"""
+    if not isinstance(tag_prefix, str) or not tag_prefix:
+        return "", "", "tag:no-tag_prefix"
+    allowed = [fp.strip().upper() for fp in (allowed_fps or [])
+               if isinstance(fp, str) and _FP_FULL.match(fp.strip().upper())]
+    if not allowed:
+        return "", "", "tag:no-allowed_signing_keys"
+    try:
+        r = _git(repo, ["tag", "--list", tag_prefix + "*", "--sort=-creatordate"])
+    except Exception:  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
+        return "", "", "tag:none-with-prefix"
+    tags = [t.strip() for t in _out(r).splitlines() if t.strip()] if r.returncode == 0 else []
+    if not tags:
+        return "", "", "tag:none-with-prefix"
+    for t in tags:
+        hit, _why = _verify_tag_sig(repo, t, allowed)
+        if hit:
+            sha = rev_parse(repo, t + "^{commit}")
+            if sha:
+                return sha, "tag:%s+key:%s" % (t, hit), ""
+    return "", "", "tag:no-signed-tag-with-allowed-key"
 
 
 def _anchor_release(repo, h, event, policy_raw=None):
