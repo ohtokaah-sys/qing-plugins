@@ -120,7 +120,14 @@ def _run_runner(repo, mode, head, extra):
             "from tools.gate.run import main; raise SystemExit(main(sys.argv[1:]))")
     argv = [sys.executable, "-I", "-P", "-B", "-c", wrap, "--repo", ".", "--mode", mode,
             "--head", head, "--ci-trusted", "--shadow"] + list(extra)
-    p = subprocess.run(argv, cwd=repo, capture_output=True, text=True, timeout=240)
+    env = dict(os.environ)
+    if mode == "pr":
+        env["GITHUB_EVENT_NAME"] = "pull_request"
+    elif mode == "push-main":
+        env["GITHUB_EVENT_NAME"] = "push"
+    elif mode == "release":
+        env["GITHUB_EVENT_NAME"] = "release"
+    p = subprocess.run(argv, cwd=repo, env=env, capture_output=True, text=True, timeout=240)
     try:
         return p.returncode, json.loads(p.stdout)
     except ValueError as e:  # noqa: BLE001  # reason: 夹具输出坏 JSON 时直接暴露真实 stdout/stderr

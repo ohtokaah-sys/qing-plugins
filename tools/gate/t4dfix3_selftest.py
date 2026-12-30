@@ -69,7 +69,9 @@ def _run_pr(reviews, token):
 
     approval_mod.urllib.request.urlopen = fake_urlopen
     old_tok = os.environ.get("GATE_GH_TOKEN")
+    old_ev = os.environ.get("GITHUB_EVENT_NAME")
     try:
+        os.environ["GITHUB_EVENT_NAME"] = "pull_request"
         if token is None:
             os.environ.pop("GATE_GH_TOKEN", None)
         else:
@@ -82,6 +84,10 @@ def _run_pr(reviews, token):
             os.environ.pop("GATE_GH_TOKEN", None)
         else:
             os.environ["GATE_GH_TOKEN"] = old_tok
+        if old_ev is None:
+            os.environ.pop("GITHUB_EVENT_NAME", None)
+        else:
+            os.environ["GITHUB_EVENT_NAME"] = old_ev
     return res, base, head
 
 

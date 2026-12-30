@@ -242,6 +242,7 @@ def _p21_event_head_required(rec):
 
 def main():
     cases = []
+    os.environ["GITHUB_EVENT_NAME"] = "pull_request"   # B2a：EVENT_NAME_MATCH 独立不变量
 
     def rec(name, ok, detail: object = ""):
         cases.append((name, bool(ok), str(detail)[:200]))

@@ -107,7 +107,10 @@ def _case_ci_resolver(rec, ce, base, head):
         _set_ci_env(ev)
         sha, info = ce._resolve_anchor_once()
         # 正例：显式参数调用 anchor_provider（B2b 将把 ci_entry 接到这条路径）
-        import anchor_provider as ap
+        spec_ap = importlib.util.spec_from_file_location("t124f_anchor_provider",
+                                                         os.path.join(ROOT, "tools", "anchor_provider.py"))
+        ap = importlib.util.module_from_spec(spec_ap)
+        spec_ap.loader.exec_module(ap)
         pol = ap.load_policy(os.path.join(ROOT, "release-gate.policy.yaml")) or {}
         cfg = dict(pol.get("anchor") or {})
         cfg["provider"] = "event"

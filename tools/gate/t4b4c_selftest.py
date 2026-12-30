@@ -164,7 +164,9 @@ def _n4_digest_case(rec, td):
     evp = td + ".event.json"
     json.dump({"pull_request": {"base": {"sha": a0, "ref": "refs/heads/main"}, "head": {"sha": h}}}, open(evp, "w", encoding="utf-8"))
     p2 = subprocess.run([sys.executable, "-m", "tools.gate.run", "--repo", ".", "--mode", "pr",
-                         "--event", evp, "--ci-trusted"], cwd=td, capture_output=True, text=True, timeout=180)
+                         "--event", evp, "--ci-trusted"], cwd=td,
+                        env=dict(os.environ, GITHUB_EVENT_NAME="pull_request"),
+                        capture_output=True, text=True, timeout=180)
     res2 = json.loads(p2.stdout)
     dg = res2.get("digests") or {}
     ctxinfo = res2.get("context") or {}
