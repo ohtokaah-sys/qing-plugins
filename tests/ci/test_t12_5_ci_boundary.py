@@ -470,8 +470,9 @@ def _keyed_positive_case(rec):
         _archive_subject(repo, head, subj)
         _checkout_base_with_candidate_ref(repo, base_sha, head)
         p = _run_keyed(repo, subj, head, SYNTH_KEY)
-        rec("keyed_base_positive_synthetic_key_and_no_candidate_exec",
-            p.returncode == 0 and "pass=2 fail=0 unverified=0 rc=0" in p.stdout
+        rec("keyed_malicious_control_plane_change_rc2_no_candidate_exec",
+            p.returncode == 2 and "control-plane-change" in p.stdout
+            and "pass=2 fail=0 unverified=1 rc=2" in p.stdout
             and not os.path.exists(marker) and "SUMMARY pass=999" not in p.stdout,
             "rc=%d marker=%s out=%s" % (p.returncode, os.path.exists(marker), p.stdout[-180:]))
         # 模拟候选 CI：候选 Makefile 会被执行，但无 key env ⇒ 读不到 key，伪造 SUMMARY 仍只是候选输出
@@ -497,7 +498,8 @@ def _keyed_hit_case(rec):
         _checkout_base_with_candidate_ref(repo, base_sha, head)
         p = _run_keyed(repo, subj, head, SYNTH_KEY)
         rec("keyed_base_alias_hit_red_even_if_candidate_fakes_checker",
-            p.returncode == 1 and "HIT leak.txt" in p.stdout and "fail=1" in p.stdout,
+            p.returncode == 1 and "HIT leak.txt" in p.stdout and "fail=1" in p.stdout
+            and "unverified=1" in p.stdout,
             "rc=%d out=%s" % (p.returncode, p.stdout[-200:]))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -521,7 +523,8 @@ def _keyed_decl_case(rec):
         _checkout_base_with_candidate_ref(repo, base_sha, head)
         p = _run_keyed(repo, subj, head, SYNTH_KEY)
         rec("keyed_base_declaration_mismatch_red",
-            p.returncode == 1 and "[declarations rc=1]" in p.stdout and "fail=1" in p.stdout,
+            p.returncode == 1 and "[declarations rc=1]" in p.stdout and "fail=1" in p.stdout
+            and "unverified=1" in p.stdout,
             "rc=%d out=%s" % (p.returncode, p.stdout[-200:]))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -538,8 +541,60 @@ def _keyed_no_key_case(rec):
         _checkout_base_with_candidate_ref(repo, base_sha, head)
         p = _run_keyed(repo, subj, head, None)
         rec("keyed_base_missing_key_fail_closed_rc2",
-            p.returncode == 2 and "name-key" in p.stdout and "unverified=2" in p.stdout,
+            p.returncode == 2 and "name-key" in p.stdout and "unverified=3" in p.stdout,
             "rc=%d out=%s" % (p.returncode, p.stdout[-200:]))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _keyed_clean_positive_case(rec):
+    """正常候选（无控制面改动）仍绿；错 key 仍 fail-closed rc=2。"""
+    tmp = tempfile.mkdtemp(prefix="t125_clean_")
+    try:
+        repo, _aliases, base_sha = _make_fixture(tmp)
+        marker = os.path.join(tmp, "m")
+        _write(repo, "docs/notes/candidate-benign.md", "benign non-control-plane change\n")
+        head = _commit_all(repo, "candidate benign non-control-plane change")
+        subj = os.path.join(tmp, "subject")
+        _archive_subject(repo, head, subj)
+        _checkout_base_with_candidate_ref(repo, base_sha, head)
+        p = _run_keyed(repo, subj, head, SYNTH_KEY)
+        rec("keyed_clean_candidate_no_control_change_still_green",
+            p.returncode == 0 and "pass=3 fail=0 unverified=0 rc=0" in p.stdout
+            and "OK control-plane unchanged" in p.stdout and not os.path.exists(marker),
+            "rc=%d out=%s" % (p.returncode, p.stdout[-200:]))
+        pw = _run_keyed(repo, subj, head, "wrong-key-synthetic")
+        rec("keyed_wrong_key_fail_closed_rc2",
+            pw.returncode == 2 and "name-key-mismatch" in pw.stdout
+            and "pass=1 fail=0 unverified=2" in pw.stdout,
+            "rc=%d out=%s" % (pw.returncode, pw.stdout[-200:]))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _keyed_policy_overlay_shrink_case(rec):
+    """4-P1-03 复演：候选把 profile/qing/policy_overlay.json 的 scope.include 缩成不存在目录并提交。
+
+    BASE 控制面 checkout 构造 PR context（候选只读 archive + head 对象）→ gate-keyed 必须 rc=2
+    control-plane-change（修前该候选 name/decl 全过 → rc=0 绿）。
+    """
+    tmp = tempfile.mkdtemp(prefix="t125_overlay_")
+    try:
+        repo, _aliases, base_sha = _make_fixture(tmp)
+        ov_path = pathlib.Path(repo) / "profile" / "qing" / "policy_overlay.json"
+        ov = json.loads(ov_path.read_text(encoding="utf-8"))
+        ov.setdefault("scope", {})["include"] = ["nonexistent/no_such_dir_4p103/**"]
+        ov_path.write_text(json.dumps(ov, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+                           encoding="utf-8")
+        head = _commit_all(repo, "candidate shrinks overlay scope include to nonexistent dir")
+        subj = os.path.join(tmp, "subject")
+        _archive_subject(repo, head, subj)
+        _checkout_base_with_candidate_ref(repo, base_sha, head)
+        p = _run_keyed(repo, subj, head, SYNTH_KEY)
+        rec("keyed_overlay_scope_shrink_control_plane_change_rc2",
+            p.returncode == 2 and "control-plane-change" in p.stdout
+            and "pass=2 fail=0 unverified=1 rc=2" in p.stdout,
+            "rc=%d out=%s" % (p.returncode, p.stdout[-220:]))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -590,6 +645,8 @@ def main():
     _keyed_hit_case(rec)
     _keyed_decl_case(rec)
     _keyed_no_key_case(rec)
+    _keyed_clean_positive_case(rec)
+    _keyed_policy_overlay_shrink_case(rec)
     failed = [c for c in cases if not c[1]]
     for name, ok, detail in cases:
         print("CASE %-56s %s  %s" % (name, "PASS" if ok else "FAIL", detail))

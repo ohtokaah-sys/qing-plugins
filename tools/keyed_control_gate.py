@@ -11,7 +11,11 @@
   - 唯一密钥 `GATE_NAME_ALIAS_KEY` 只存在于本进程 env（由 gate.yml 的基控制面 step 注入），
     不写日志、不传给任何候选代码。
 
-退出码：0=keyed 检查全过；1=真实违规（命中/声明不一致）；2=UNVERIFIED（无 key/错 key/subject 不可用）。
+退出码：0=keyed 检查全过；1=真实违规（命中/声明不一致）；2=UNVERIFIED（无 key/错 key/subject 不可用/
+控制面变更）。R13-B4（4-P1-03）：本闸消费 control_diff——候选修改 gate-policy.json / overlay /
+tools/gate/** / 检查器 / workflow / manifest 等控制面（与 tools/gate/context.py 同一控制面清单与 digest
+算法）→ control_plane 探针 rc=2 control-plane-change；真实违规（rc=1）优先于 unverified，不得被
+name-hygiene/declarations 的 pass 覆盖。
 在 gate.yml:gate-keyed 中直接传播非零（不套 shadow 的 exit 0），因此真实 fail 会红。
 """
 import argparse
@@ -28,8 +32,10 @@ def _import_base(repo):
         sys.path.insert(0, repo)
     from tools import check_name_hygiene as nh
     from tools import gen_declarations as gd
+    from tools.gate import anchor as anchor_mod
+    from tools.gate import context as context_mod
     from tools.gate import subject as subject_mod
-    return subject_mod, nh, gd
+    return subject_mod, nh, gd, context_mod, anchor_mod
 
 
 def _materialize(subject_mod, repo, subject, head):
@@ -71,6 +77,33 @@ def _probe_declarations(gd, repo, scan_root):
     return {"name": "declarations", "rc": rc, "lines": [msg]}
 
 
+def _probe_control_plane(context_mod, anchor_mod, repo, base_ref, head):
+    """R13-B4（4-P1-03）：候选控制面 digest 与 base 比对（与 context._plane_digest 同一清单/算法）。
+
+    base=gate.yml 检出的 BASE（PR: base.sha；push: event.after→与 head 相同），候选 head 只读 git 对象。
+    不一致 → rc=2 control-plane-change（fail-closed，不因 name-hygiene/declarations pass 变绿）。
+    """
+    base_sha = anchor_mod.rev_parse(repo, base_ref or "HEAD")
+    if not base_sha:
+        return {"name": "control_plane", "rc": 2,
+                "lines": ["UNVERIFIED(control-plane-base-unresolved)：base %r 不可解析，无法判定控制面变更"
+                          % (base_ref,)]}
+    cand_sha = anchor_mod.rev_parse(repo, head)
+    if not cand_sha:
+        return {"name": "control_plane", "rc": 2,
+                "lines": ["UNVERIFIED(head-unresolved)：候选 head %r 不可解析，无法判定控制面变更" % (head,)]}
+    policy_path = getattr(context_mod, "DEFAULT_POLICY", "gate-policy.json")
+    gate_dir = getattr(context_mod, "DEFAULT_GATE_DIR", "tools/gate")
+    base_d = context_mod._plane_digest(repo, base_sha, gate_dir, policy_path)
+    cand_d = context_mod._plane_digest(repo, cand_sha, gate_dir, policy_path)
+    if cand_d != base_d:
+        return {"name": "control_plane", "rc": 2,
+                "lines": ["UNVERIFIED(control-plane-change)：候选修改控制面（gate-policy.json/overlay/"
+                          "tools/gate/检查器/workflow/manifest 等）base=%s cand=%s"
+                          % (base_d[:12], cand_d[:12])]}
+    return {"name": "control_plane", "rc": 0, "lines": ["OK control-plane unchanged %s" % base_d[:12]]}
+
+
 def _safe_probe(name, fn):
     """探针自身异常 → rc2 unverified（fail-closed，不崩成绿也不伪装 fail）。"""
     try:
@@ -109,13 +142,13 @@ def _unverified(reason):
     return 2, {"pass": 0, "fail": 0, "unverified": 1, "rc": 2}
 
 
-def run(repo, subject, head):
+def run(repo, subject, head, base="HEAD"):
     """执行基控制面 keyed 检查 → (rc, summary dict)。"""
     repo = os.path.abspath(repo)
     if not os.path.isdir(subject):
         return _unverified("subject-missing")
     try:
-        subject_mod, nh, gd = _import_base(repo)
+        subject_mod, nh, gd, context_mod, anchor_mod = _import_base(repo)
     except Exception as exc:  # noqa: BLE001 - base 控制面导入失败必须 fail-closed
         return _unverified("base-import:%r" % (exc,))
     judge, err = _materialize(subject_mod, repo, os.path.abspath(subject), head)
@@ -130,6 +163,8 @@ def run(repo, subject, head):
         probes = [
             _safe_probe("name_hygiene", lambda: _probe_name_hygiene(nh, scan_root)),
             _safe_probe("declarations", lambda: _probe_declarations(gd, repo, scan_root)),
+            _safe_probe("control_plane",
+                        lambda: _probe_control_plane(context_mod, anchor_mod, repo, base, head)),
         ]
     finally:
         shutil.rmtree(scan_tmp, ignore_errors=True)
@@ -147,8 +182,10 @@ def main(argv=None):
     ap.add_argument("--repo", default=".", help="BASE checkout（控制面代码/policy 的唯一来源）")
     ap.add_argument("--subject", required=True, help="候选 head 的只读数据快照目录（不执行其中代码）")
     ap.add_argument("--head", required=True, help="候选 head sha（用于对象/树哈希校验）")
+    ap.add_argument("--base", default="HEAD",
+                    help="BASE 控制面提交（默认 HEAD=gate.yml 检出的 BASE；PR 为 base.sha）")
     args = ap.parse_args(argv)
-    rc, _counts = run(args.repo, args.subject, args.head)
+    rc, _counts = run(args.repo, args.subject, args.head, base=args.base)
     return rc
 
 
