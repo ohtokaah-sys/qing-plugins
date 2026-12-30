@@ -30,6 +30,8 @@ from . import policy as policy_mod
 from . import registry as registry_mod
 from . import selfcheck
 from . import timeouts as timeouts_mod
+from . import proc as proc_mod
+from . import run_guards as guards_mod
 from .verdict import FAIL, UNVERIFIED, ERROR, aggregate, rc_for, worst_status, exit_code_for
 
 ALLOWED = ("pass", "fail", "unverified", "error", "skip")
@@ -91,43 +93,18 @@ def _run_check(repo_root, modname, policy_override, timeout_s, subject=None, hea
             "from tools.gate._check_exec import main; raise SystemExit(main(sys.argv[2:]))")
     cmd = [sys.executable] + _PY_SAFE_FLAGS + ["-B", "-c", wrap, repo_root, modname, repo_root, out_path,
            policy_override or ""]
+    proc = proc_mod.run_with_group_kill(cmd, repo_root, env, timeout_s)
+    if proc["timed_out"]:
+        return {"status": ERROR, "rc": 3, "detail": "checker timeout after %ss" % timeout_s}
+    if proc["spawn_error"]:
+        return {"status": ERROR, "rc": 3, "detail": "checker spawn error: %s" % proc["spawn_error"]}
+    ret = proc["rc"]
     try:
-        proc = None
-        try:
-            # T13 B1：独立会话跑 checker；超时 killpg 回收 checker 及其探针/子进程（不留孤儿）
-            proc = subprocess.Popen(cmd, cwd=repo_root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    text=True, env=env, start_new_session=True)
-            try:
-                proc.communicate(timeout=timeout_s)
-                ret = proc.returncode
-            except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-                except (ProcessLookupError, PermissionError, OSError):
-                    try:
-                        proc.kill()
-                    except OSError:
-                        pass
-                try:
-                    proc.communicate(timeout=10)
-                except Exception:  # noqa: BLE001  # reason: 回收兜底，不掩盖 timeout 结果
-                    pass
-                return {"status": ERROR, "rc": 3, "detail": "checker timeout after %ss" % timeout_s}
-        except OSError as e:  # noqa: BLE001
-            return {"status": ERROR, "rc": 3, "detail": "checker spawn error: %r" % (e,)}
-        try:
-            data = json.load(open(out_path, encoding="utf-8"))
-        except Exception:  # noqa: BLE001  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
-            return {"status": ERROR, "rc": 3,
-                    "detail": "checker exited rc=%d without result (e.g. sys.exit/import error)" % ret}
-        return data if isinstance(data, dict) else {"status": ERROR, "rc": 3, "detail": "checker result non-dict"}
-    finally:
-        try:
-            if os.path.exists(out_path):
-                os.unlink(out_path)
-        except OSError:
-            pass
-
+        data = json.load(open(out_path, encoding="utf-8"))
+    except Exception:  # noqa: BLE001  # reason: 防御性捕获（读/解析/子进程失败转 error/UNVERIFIED，不崩）
+        return {"status": ERROR, "rc": 3,
+                "detail": "checker exited rc=%d without result (e.g. sys.exit/import error)" % ret}
+    return data if isinstance(data, dict) else {"status": ERROR, "rc": 3, "detail": "checker result non-dict"}
 
 def _validate(r, unver_rc):
     """N3：status/rc 严格校验 → (status, rc, detail) 或 error。"""
@@ -515,23 +492,8 @@ def execute(repo_root=".", profile="gate-policy.json", mode="shadow", base=None,
     result = {"schema": "gate-result-1", "mode": mode, "shadow": shadow_val,
               "repo": ".", "digests": {}, "digests_errors": [], "context": None,
               "items": [], "errors": [], "rc": 2}
-    # N8：跨树执行 fail-closed（检查器/manifest 必须来自被评估树本身）
-    if os.path.realpath(PKG_ROOT) != os.path.realpath(repo_root):
-        result["errors"] = ["cross-tree --repo rejected (fail-closed): runner package root %s != repo %s"
-                            % (PKG_ROOT, repo_root)]
-        result["items"].append({"id": "cross-tree", "kind": "meta", "status": ERROR, "rc": 3,
-                                "detail": result["errors"][0]})
-        result["counts"] = {"pass": 0, "fail": 0, "unverified": 0, "error": 1, "skip": 0}
-        result["rc"] = 2   # T13 B1：对外顶层统一 0/1/2（内部 item 仍 error/rc3 调试）
-        return result
-    _ov, _ov_err = timeouts_mod.resolve_override(os.environ.get("GATE_CHECK_TIMEOUT"))
-    if _ov_err:
-        result["errors"] = [_ov_err]
-        result["items"].append({"id": "timeout-config", "kind": "meta", "status": UNVERIFIED,
-                                "rc": 2, "detail": _ov_err})
-        result["counts"] = {"pass": 0, "fail": 0, "unverified": 1, "error": 0, "skip": 0, "advisory": 0}
-        result["not_executed"] = 0
-        result["rc"] = 2
+    _ov, _handled = guards_mod.preflight(result, repo_root, PKG_ROOT)
+    if _handled:
         return result
     if _head_gate(result, mode, head, event, subject=subject):
         return result
@@ -556,11 +518,7 @@ def execute(repo_root=".", profile="gate-policy.json", mode="shadow", base=None,
     except Exception:  # noqa: BLE001  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
         pol_raw = None
     result["not_executed"] = result.get("not_executed", 0)
-    if worst == ERROR:
-        # T13 B1：checker timeout / checker error 折成顶层 UNVERIFIED rc=2，带结构化 reason（保留 timeout 字样）
-        err_txt = "; ".join("%s:%s" % (x.get("id"), x.get("detail", "")) for x in result.get("items", [])
-                            if x.get("status") == ERROR)[:400]
-        result["errors"].append("checker-error folded to UNVERIFIED rc=2: " + err_txt)
+    guards_mod.fold_error_reason(result)   # T13 B1：error/timeout 折顶层 UNVERIFIED rc=2
     result["rc"] = exit_code_for(worst, pol_raw)
     _fix_meta_rc(result, pol_raw)
     return result
