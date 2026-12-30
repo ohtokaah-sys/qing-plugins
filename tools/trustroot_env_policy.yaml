@@ -18,13 +18,13 @@ env_policy:
   - {name: DG_INTERNAL_HOSTS, reason: "内网主机清单覆盖（部署配置）", validation: "逗号/空白分隔主机名，逐项 re.escape"}
   - {name: DG_SCRIPTS_DIR, reason: "宿主脚本目录覆盖（跨机器/跨布局部署）", validation: "非空路径直接用；仅命中含 gate_lib.py 的候选"}
   - {name: GITHUB_EVENT_PATH, reason: "anchor provider=event 读 CI 服务端写入的事件负载（只读；不是本地可造文件）", validation: "仅 provider=event 时读；负载缺失/无 base.sha（或 before 全 0）→ 无锚 UNVERIFIED rc=2"}
-  - {name: GITHUB_ACTIONS, reason: "tools/gate/anchor.py 判 CI 可信事件（仅 'true' 视为 GitHub Actions 托管 runner）", validation: "仅等值 'true' 生效；否则视为非 CI（pr/push 锚拒绝 ANCHOR_EVENT_UNTRUSTED）"}
+  - {name: GITHUB_ACTIONS, reason: "GitHub Actions 托管 runner 环境提示（仅 'true' 路由 GitHub event 锚路径）；不授信——信任只认显式 ci_trusted / --ci-trusted / GATE_CI_TRUSTED 精确字面 1（tools/gate/anchor.py::_ci_is_trusted）", validation: "仅等值 'true' 记 GitHub runner 语境；单独不构成信任，未显式授信时 pr/push 锚拒绝 ANCHOR_EVENT_UNTRUSTED"}
   - {name: GITHUB_EVENT_NAME, reason: "tools/gate/anchor.py 判 CI 事件类型（pull_request/pull_request_target/push）", validation: "仅白名单三种事件名；其他一律视为非 CI（拒绝）"}
   - {name: GATE_CI_TRUSTED, reason: "tools/ci_entry.py 显式 CI 信任开关（B2b 7-N04；仅 .github/workflows/ci.yml 可信步骤设 '1'，等价 CLI --ci-trusted；GITHUB_ACTIONS 不再授信）", validation: "仅精确等值 '1' 视为可信；缺省/其它值一律不授信（本地默认不可信）"}
   - {name: GIT_DIR, reason: "tools/gate/anchor.py 净化子进程环境：剥掉外部 GIT_DIR 并固定为 rev-parse --absolute-git-dir（不读外部值；防候选注入对象库路径）；t2_selftest 有注入夹具", validation: "从不采用外部 GIT_DIR 值；子进程 GIT_DIR 恒为真实 gitdir；夹具 path_pythonpath_hijack_blocked 证明"}
   - {name: GATE_ANCHOR_SHA, reason: "manifest waiver 查 base 账本（git show <base>:approvals/ledger.jsonl）；无此变量则拒 waiver（fail-closed）", validation: "只当 git rev-parse 可解析的 sha 用；base==HEAD 拒；不从外部取内容"}
   - {name: GATE_POLICY_OVERRIDE, reason: "runner 注入被评估 policy 文件路径给子进程检查器（T4b4c N4）", validation: "runner 子进程私有 env；仅作 policy 文件路径，读不到即报错；不指向网络"}
-  - {name: GATE_CHECK_TIMEOUT, reason: "runner 子进程检查器超时秒数（T4b4c N2）", validation: "int 且 >=1；非法回落 30"}
+  - {name: GATE_CHECK_TIMEOUT, reason: "runner 子进程检查器超时秒数（T4b4c N2）", validation: "int 且 >=1；缺省用 tools/gate/timeouts.py 每检查器预算（data_subject 外层 1260s=7×120×1.5，其余 120s）；非法值不回落，fail-closed 报 UNVERIFIED（顶层 rc=2）"}
   - {name: GATE_GH_TOKEN, reason: "A11 审批 API 只读 token（仅 PR control_diff 时读 PR reviews；无 token → UNVERIFIED fail-closed）", validation: "仅作为 Authorization 头值发给固定 api.github.com；不写盘、不进输出"}
   - {name: GATE_MF2_ALLOW_DIRTY, reason: "mf2_e2e 允许脏 worktree 运行（仅开发/夹具，默认拒绝）", validation: "仅 '1' 生效；结果 dirty_worktree 如实记录"}
   - {name: GOLDEN_FORCE_SKIP, reason: "golden 夹具跳过开关（仅测试）", validation: "仅 '1' 生效"}
