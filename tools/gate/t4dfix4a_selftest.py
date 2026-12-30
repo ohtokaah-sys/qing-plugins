@@ -148,21 +148,22 @@ def _cases_p0_3(rec):
 
 
 def _spy_check_exec(td):
-    orig = run_mod.subprocess.run
+    # T13 B1：_run_check 改走 proc.run_with_group_kill（独立会话+killpg 回收），spy 点同步到该入口
+    orig = run_mod.proc_mod.run_with_group_kill
     cap = {}
 
-    def spy(cmd, **kw):
+    def spy(cmd, cwd, env, timeout_s):
         cap["cmd"] = list(cmd)
-        cap["env"] = dict(kw.get("env") or {})
-        return orig(cmd, **kw)
+        cap["env"] = dict(env or {})
+        return orig(cmd, cwd, env, timeout_s)
 
     old = os.environ.get("GATE_GH_TOKEN")
-    run_mod.subprocess.run = spy
+    run_mod.proc_mod.run_with_group_kill = spy
     try:
         os.environ["GATE_GH_TOKEN"] = "t0kv"
         run_mod._run_check(td, "tools.gate.checks.registry_wiring", "", 60)
     finally:
-        run_mod.subprocess.run = orig
+        run_mod.proc_mod.run_with_group_kill = orig
         if old is None:
             os.environ.pop("GATE_GH_TOKEN", None)
         else:
