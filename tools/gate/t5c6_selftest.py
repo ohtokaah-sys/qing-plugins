@@ -93,12 +93,12 @@ def _declaration_policy_cases(judge):
     open(pol, "w").write("not: [valid\n")
     rc3, tail3 = _probe_decl(judge)
     judge_case("declaration_broken_policy_unverified",
-               rc3 == 2 and tail3.startswith("UNVERIFIED"), tail3)
+               rc3 == 2 and tail3.startswith("UNVERIFIED"), tail3, unverified=True)
     open(pol, "w").write(orig)
     os.unlink(pol)
     rc4, tail4 = _probe_decl(judge)
     judge_case("declaration_missing_policy_unverified",
-               rc4 == 2 and tail4.startswith("UNVERIFIED"), tail4)
+               rc4 == 2 and tail4.startswith("UNVERIFIED"), tail4, unverified=True)
     open(pol, "w").write(orig)
 
 
@@ -107,7 +107,7 @@ def _anchor_precondition_cases(judge):
     rc5, tail5 = DS._probe(REPO, "tools.check_declaration_consistency",
                            ["--root", judge, "--anchor-sha", "0" * 40])
     judge_case("declaration_unusable_anchor_unverified",
-               rc5 == 2 and tail5.startswith("UNVERIFIED"), tail5)
+               rc5 == 2 and tail5.startswith("UNVERIFIED"), tail5, unverified=True)
 
     rc6, tail6 = DS._probe(REPO, "tools.check_declaration_consistency",
                            ["--root", judge, "--anchor-sha", _head(judge)])
