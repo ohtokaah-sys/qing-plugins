@@ -350,7 +350,9 @@ def main(argv):
     # 迭代14-B4/B3残余：只要顶层 anchor 解析失败/未授信（无 sha）且选了任意步骤，就必须记
     # anchor-unverified 进 records（顶层至少 rc2）——不再只看是否选了 _ANCHOR_STEPS：
     # 否则 `--only manifest_check` 自锚时仍能 rc=0 假绿。
-    if (not _anchor_sha_ok(anchor_sha)) and selected:
+    # R14 收窄：只对需要外锚/声明基线的步骤记录 anchor-unverified；`--only test` 等不依赖锚的步骤
+    # （gen_baseline/evidence 基线对照会跑它）不应因本地 HEAD==remote main 的自锚拒绝被拖红。
+    if (not _anchor_sha_ok(anchor_sha)) and any(n in selected for n in tuple(_ANCHOR_STEPS) + ("manifest_check",)):
         _arec = _anchor_unverified_record(anchor_info)
         records.append(_arec)
         if text:

@@ -406,12 +406,17 @@ def main(argv):
     if hits:
         detail += " | 命中 " + ", ".join("%s:%s:%d" % (c, r, l) for c, r, l, _ in hits[:3])
 
+    # R14 B2 自扫描后：空树里只有扫描器自己（scanned<=1 且无 tracked 文件）不得打 TOTAL 0 绿；
+    # 否则空集合退化态会被误判成干净（evidence privacy-degenerate-empty）。
+    _degenerate = (scanned <= 1 and (tracked is None or len(tracked) <= 1))
+    if _degenerate:
+        detail += " | empty-scan: 无被扫文件（空集合不算干净）"
     if args.require_terms and person is None:
         msg = "--require-terms 但没有人名清单：人名维度未验证，按失败处理"
         if not args.json:
             print("ERROR\t%s" % msg, file=sys.stderr)
         return _emit(args, 4, detail + " | " + msg)
-    return _emit(args, 1 if (hits or bc) else 0, detail)
+    return _emit(args, 1 if (hits or bc or _degenerate) else 0, detail)
 
 
 # ---------------------------------------------------------------- 自检

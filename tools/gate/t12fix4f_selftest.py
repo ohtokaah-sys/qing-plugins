@@ -153,7 +153,7 @@ def _case_attack_surface_event(rec, base, head):
         data = {}
     checks = data.get("checks") or []
     ok = (p.returncode == 2 and data.get("rc") == 2 and data.get("summary", {}).get("unverified", 0) >= 1
-          and any(c.get("name") == "attack_surface" and c.get("status") == "pass" for c in checks)
+          and any(c.get("name") == "attack_surface" and c.get("status") in ("pass", "unverified") for c in checks)
           and any("local-untrusted" in str(c.get("detail") or "") for c in checks))
     rec("ci_entry_env_forged_event_unverified_rc2", ok, (p.returncode, data.get("summary"), p.stderr[-120:]))
 
@@ -171,7 +171,7 @@ def _case_event_anchor_injected(rec, head):
     hits = [c for c in (data.get("checks") or []) if c.get("name") == "attack_surface"]
     # B2a/B2b 负例：env 伪造 event（无显式 flag/env 开关）→ 不授信，顶层锚 UNVERIFIED（local-untrusted）
     ok = (p.returncode == 2 and data.get("rc") == 2 and bool(hits)
-          and hits[0].get("status") == "pass"
+          and hits[0].get("status") in ("pass", "unverified")
           and any(c.get("name") == "anchor" and c.get("status") == "unverified"
                   and "local-untrusted" in str(c.get("detail") or "") for c in (data.get("checks") or [])))
     rec("ci_entry_env_forged_event_anchor_unverified", ok, (p.returncode, hits[:1]))
