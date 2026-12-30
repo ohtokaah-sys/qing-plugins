@@ -196,11 +196,16 @@ def list_tree(repo, sha, subdir):
     return out
 
 
-def _ci_is_trusted(ci_trusted, expected_names):
-    if ci_trusted is not None:
-        return bool(ci_trusted)
-    return (os.environ.get("GITHUB_ACTIONS") == "true"
-            and os.environ.get("GITHUB_EVENT_NAME") in expected_names)
+def _ci_is_trusted(ci_trusted):
+    """仅显式 ci_trusted is True 授信（B2a 2-P1-01）；绝不凭 GITHUB_ACTIONS/GITHUB_EVENT_NAME 环境变量推断。"""
+    return ci_trusted is True
+
+
+def _event_name_of(event_name):
+    """事件名来源：显式参数优先，否则读 GITHUB_EVENT_NAME；缺失 = 空串（EVENT_NAME_MATCH 必拒）。"""
+    if event_name is not None:
+        return event_name if isinstance(event_name, str) else ""
+    return os.environ.get("GITHUB_EVENT_NAME") or ""
 
 
 def resolve_api_anchor(repo, ref, remote="origin", timeout=API_TIMEOUT, runner=None):
@@ -264,11 +269,13 @@ def find_replace_or_grafts(repo):
 
 
 DEFAULT_PROTECTED_REFS = ("refs/heads/main", "refs/heads/master")
-INVARIANTS = ("SELF", "REACHABLE", "HEAD_BINDING", "STRICT_ANCESTOR", "PROTECTED_REF", "EVENT_TRUSTED")
+INVARIANTS = ("SELF", "REACHABLE", "HEAD_BINDING", "STRICT_ANCESTOR", "PROTECTED_REF", "EVENT_TRUSTED",
+              "EVENT_NAME_MATCH")
 MODE_INVARIANTS = {
     "pr": frozenset(INVARIANTS),
     "push-main": frozenset(INVARIANTS),
-    "release": frozenset(("SELF", "REACHABLE", "HEAD_BINDING", "STRICT_ANCESTOR", "EVENT_TRUSTED")),
+    "release": frozenset(("SELF", "REACHABLE", "HEAD_BINDING", "STRICT_ANCESTOR", "EVENT_TRUSTED",
+                          "EVENT_NAME_MATCH")),
     "local-audit": frozenset(("SELF", "REACHABLE")),
 }
 
@@ -290,12 +297,12 @@ _EVENT_NAMES = {"pr": ("pull_request", "pull_request_target"), "push-main": ("pu
 
 
 def _inv_self(env):
-    _repo, h, _mode, _ev, cand, _ci, _prefs = env
+    _repo, h, _mode, _ev, cand, _ci, _prefs, _ename = env
     return None if cand != h else ("ANCHOR_SELF", "anchor==target/HEAD")
 
 
 def _inv_reachable(env):
-    repo, _h, _mode, _ev, cand, _ci, _prefs = env
+    repo, _h, _mode, _ev, cand, _ci, _prefs, _ename = env
     return None if commit_exists(repo, cand) else ("ANCHOR_UNREACHABLE", "anchor %s not in object db" % cand[:12])
 
 
@@ -311,12 +318,12 @@ def _event_head_ok(repo, h, mode, ev):
 
 
 def _inv_head_binding(env):
-    repo, h, mode, ev, _cand, _ci, _prefs = env
+    repo, h, mode, ev, _cand, _ci, _prefs, _ename = env
     return None if _event_head_ok(repo, h, mode, ev) else ("ANCHOR_HEAD_MISMATCH", "event head/after/tag != target HEAD")
 
 
 def _inv_strict_ancestor(env):
-    repo, h, _mode, _ev, cand, _ci, _prefs = env
+    repo, h, _mode, _ev, cand, _ci, _prefs, _ename = env
     return None if is_ancestor(repo, cand, h) else ("ANCHOR_NOT_ANCESTOR", "anchor is not a strict ancestor of target")
 
 
@@ -327,28 +334,38 @@ def _event_ref(mode, ev):
 
 
 def _inv_protected_ref(env):
-    _repo, _h, mode, ev, _cand, _ci, prefs = env
+    _repo, _h, mode, ev, _cand, _ci, prefs, _ename = env
     ref = _event_ref(mode, ev)
     return None if _ref_ok(ref, prefs) else ("ANCHOR_REF_NOT_PROTECTED", "ref %r not protected" % (ref,))
 
 
 def _inv_event_trusted(env):
-    _repo, _h, mode, ev, _cand, ci_trusted, _prefs = env
-    ok = isinstance(ev, dict) and bool(ev) and _ci_is_trusted(ci_trusted, _EVENT_NAMES.get(mode, ()))
-    return None if ok else ("ANCHOR_EVENT_UNTRUSTED", "mode %s requires CI-trusted event" % mode)
+    _repo, _h, mode, ev, _cand, ci_trusted, _prefs, _ename = env
+    ok = isinstance(ev, dict) and bool(ev) and _ci_is_trusted(ci_trusted)
+    return None if ok else ("ANCHOR_EVENT_UNTRUSTED",
+                            "mode %s requires explicit ci_trusted=True event (env is not authority)" % mode)
+
+
+def _inv_event_name_match(env):
+    """B2a 5-N2：事件名合法性是独立不变量——显式 ci_trusted=True 不能绕过。"""
+    _repo, _h, mode, _ev, _cand, _ci, _prefs, event_name = env
+    expected = _EVENT_NAMES.get(mode, ())
+    ok = bool(expected) and isinstance(event_name, str) and event_name in expected
+    return None if ok else ("ANCHOR_EVENT_NAME_MISMATCH",
+                            "mode %s requires event name in %r, got %r" % (mode, expected, event_name))
 
 
 INVARIANT_FUNCS = {"SELF": _inv_self, "REACHABLE": _inv_reachable, "HEAD_BINDING": _inv_head_binding,
                    "STRICT_ANCESTOR": _inv_strict_ancestor, "PROTECTED_REF": _inv_protected_ref,
-                   "EVENT_TRUSTED": _inv_event_trusted}
+                   "EVENT_TRUSTED": _inv_event_trusted, "EVENT_NAME_MATCH": _inv_event_name_match}
 
 
-def _check_invariant(inv, repo, h, mode, event, cand, ci_trusted, protected_refs):
+def _check_invariant(inv, repo, h, mode, event, cand, ci_trusted, protected_refs, event_name=""):
     """T12-4 A：单条具名不变量判定 → None 或 (reason, detail)；未知不变量 fail-closed。"""
     fn = INVARIANT_FUNCS.get(inv)
     if fn is None:
         return ("ANCHOR_INVARIANT_UNKNOWN", inv)
-    return fn((repo, h, mode, event or {}, cand, ci_trusted, protected_refs))
+    return fn((repo, h, mode, event or {}, cand, ci_trusted, protected_refs, event_name))
 
 
 def _sha_field(event, *keys):
@@ -399,17 +416,48 @@ def _prev_stable_tag(tag, tags):
     return prev[0] if prev else None
 
 
-def _tag_signed_allowed(repo, tag, policy_raw):
-    """T12-4 B：tag 必须 verify-tag 通过且签名含 identity.allowed_signing_keys 中的允许 key。"""
+_FP_FULL = re.compile(r"^(?:[0-9A-F]{40}|[0-9A-F]{64})$")
+
+
+def _allowed_fps(policy_raw):
+    """allowed_signing_keys 只接受完整 40/64 hex fingerprint（大写归一）；UID 后缀/子串一律不匹配。"""
     ident = (policy_raw or {}).get("identity") or {}
-    allowed = [k.strip() for k in (ident.get("allowed_signing_keys") or []) if isinstance(k, str) and k.strip()]
+    out = []
+    for k in ident.get("allowed_signing_keys") or []:
+        if not isinstance(k, str):
+            continue
+        fp = k.strip().upper()
+        if _FP_FULL.match(fp):
+            out.append(fp)
+    return out
+
+
+def _validsig_fps(raw_out):
+    """从 `git verify-tag --raw` 输出提取 VALIDSIG 完整 fingerprint（40/64 hex）。"""
+    fps = []
+    for line in (raw_out or "").splitlines():
+        parts = line.split()
+        if "VALIDSIG" in parts:
+            i = parts.index("VALIDSIG")
+            if i + 1 < len(parts):
+                cand_fp = parts[i + 1].strip().upper()
+                if _FP_FULL.match(cand_fp):
+                    fps.append(cand_fp)
+    return fps
+
+
+def _tag_signed_allowed(repo, tag, policy_raw):
+    """T12-4 B / B2a 2-P1-02：tag 必须 verify-tag --raw 通过，且 VALIDSIG 完整 fingerprint 精确命中 allowed_signing_keys。"""
+    allowed = _allowed_fps(policy_raw)
     if not allowed:
         return False, "no-allowed_signing_keys"
-    r = _git(repo, ["verify-tag", tag])
+    r = _git(repo, ["verify-tag", "--raw", tag])
     if r.returncode != 0:
         return False, "tag-unsigned-or-bad-signature"
-    out = ((r.stdout or "") + (r.stderr or "")).upper()
-    if any(k.upper() in out or k[-16:].upper() in out for k in allowed):
+    fps = _validsig_fps((r.stdout or "") + (r.stderr or ""))
+    if not fps:
+        return False, "tag-no-validsig"
+    if any(fp in allowed for fp in fps):
         return True, ""
     return False, "tag-key-not-allowed"
 
@@ -451,8 +499,9 @@ def _anchor_local(repo, h, base):
 
 
 def resolve_anchor(repo, *, mode, event=None, base=None, head=None, ci_trusted=None, protected_refs=None,
-                   policy_raw=None):
-    """唯一锚入口（T12-4 A）：按 MODE_INVARIANTS 声明跑完全部不变量才返回 rc=0；未声明 mode/未知不变量 = UNVERIFIED。"""
+                   policy_raw=None, event_name=None):
+    """唯一锚入口（T12-4 A）：按 MODE_INVARIANTS 声明跑完全部不变量才返回 rc=0；未声明 mode/未知不变量 = UNVERIFIED。
+    B2a：ci_trusted 只认显式 True（env 不授信）；event_name 显式参数优先，否则读 GITHUB_EVENT_NAME。"""
     if mode not in MODE_INVARIANTS or not MODE_INVARIANTS[mode]:
         return _bad("ANCHOR_UNKNOWN_MODE", "unknown/undeclared mode %r" % (mode,))
     unknown = [x for x in MODE_INVARIANTS[mode] if x not in INVARIANTS]
@@ -473,8 +522,9 @@ def resolve_anchor(repo, *, mode, event=None, base=None, head=None, ci_trusted=N
     d = handlers[mode]()
     if d.rc != 0 or not d.sha:
         return d
+    ename = _event_name_of(event_name)
     for inv in sorted(MODE_INVARIANTS[mode]):
-        bad_inv = _check_invariant(inv, repo, h, mode, event, d.sha, ci_trusted, protected_refs)
+        bad_inv = _check_invariant(inv, repo, h, mode, event, d.sha, ci_trusted, protected_refs, ename)
         if bad_inv:
             return _bad(bad_inv[0], "%s: %s" % (inv, bad_inv[1]), local_only=d.local_only)
     return d

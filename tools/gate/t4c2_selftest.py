@@ -184,7 +184,9 @@ def _runner_approval(rec):
         with open(evp, "w", encoding="utf-8") as f:
             json.dump(_ev(owners[0] if owners else "nobody", 7, a0, h), f)
         p = subprocess.run([sys.executable, "-m", "tools.gate.run", "--repo", ".", "--mode", "pr", "--event", evp,
-                            "--head", h, "--ci-trusted"], cwd=td, capture_output=True, text=True, timeout=180)
+                            "--head", h, "--ci-trusted"], cwd=td,
+                           env=dict(os.environ, GITHUB_EVENT_NAME="pull_request"),
+                           capture_output=True, text=True, timeout=180)
         res = json.loads(p.stdout)
         a = res.get("approval") or {}
         rec("run_pr_control_diff_unapproved_without_review", p.returncode == 2
@@ -222,7 +224,9 @@ def _fetch_simulation(rec):
 
         def run_ctrl():
             p = subprocess.run([sys.executable, "-m", "tools.gate.run", "--repo", ".", "--mode", "pr", "--event", evp,
-                                "--head", h, "--ci-trusted"], cwd=ctrl, capture_output=True, text=True, timeout=180)
+                                "--head", h, "--ci-trusted"], cwd=ctrl,
+                               env=dict(os.environ, GITHUB_EVENT_NAME="pull_request"),
+                               capture_output=True, text=True, timeout=180)
             return p.returncode, json.loads(p.stdout)
 
         rc0, res0 = run_ctrl()

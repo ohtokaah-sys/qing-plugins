@@ -111,6 +111,8 @@ def _release_tag_cases(rec):
             (d3.rc, d3.reason))
         signer.close()
     finally:
+        os.environ.pop("GITHUB_EVENT_NAME", None)
+        os.environ.pop("GITHUB_ACTIONS", None)
         shutil.rmtree(td, ignore_errors=True)
 
 
@@ -154,6 +156,8 @@ def _ledger_path_case(rec):
 
 def _profile_case(rec):
     td = _copy_repo({"profile/qing/extra.json": "{}\n"})
+    old_ev = os.environ.get("GITHUB_EVENT_NAME")
+    os.environ["GITHUB_EVENT_NAME"] = "pull_request"
     try:
         a0 = _init_commit(td)
         os.makedirs(os.path.join(td, "profile", "qing"), exist_ok=True)
@@ -168,11 +172,18 @@ def _profile_case(rec):
             (ctx.error_rc, ctx.control_diff, ctx.errors[:1]))
         rec("profile_is_control_path_for_approval", ap.is_control_path("profile/qing/extra.json") is True)
     finally:
+        if old_ev is None:
+            os.environ.pop("GITHUB_EVENT_NAME", None)
+        else:
+            os.environ["GITHUB_EVENT_NAME"] = old_ev
         shutil.rmtree(td, ignore_errors=True)
 
 
 def _run_sub(td, args):
-    p = subprocess.run([sys.executable, "-m", "tools.gate.run"] + list(args), cwd=td,
+    env = dict(os.environ)
+    if "--mode" in args and args[list(args).index("--mode") + 1] == "pr":
+        env["GITHUB_EVENT_NAME"] = "pull_request"
+    p = subprocess.run([sys.executable, "-m", "tools.gate.run"] + list(args), cwd=td, env=env,
                        capture_output=True, text=True, timeout=180)
     return p.returncode, json.loads(p.stdout)
 

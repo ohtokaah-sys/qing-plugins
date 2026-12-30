@@ -7,11 +7,12 @@ import tempfile
 
 
 class TestSigner:
-    def __init__(self):
+    def __init__(self, uid="T12 Test <t12@example.invalid>"):
+        self.uid = uid
         self.home = tempfile.mkdtemp(prefix="t12-4b-gpg-")
         self.env = dict(os.environ, GNUPGHOME=self.home)
         subprocess.run(["gpg", "--batch", "--pinentry-mode", "loopback", "--passphrase", "",
-                        "--quick-generate-key", "T12 Test <t12@example.invalid>", "ed25519", "sign", "0"],
+                        "--quick-generate-key", uid, "ed25519", "sign", "0"],
                        env=self.env, capture_output=True, text=True, check=True, timeout=60)
         out = subprocess.run(["gpg", "--list-keys", "--with-colons"], env=self.env,
                              capture_output=True, text=True, check=True, timeout=30).stdout

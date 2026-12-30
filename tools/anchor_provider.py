@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -106,12 +107,18 @@ def _remote_url(anchor_cfg, repo_cfg):
     return ""
 
 
-def _resolve_event(anchor_cfg, event_file=None):
-    """T12-4 B：event 只有 CI 可信载荷（GITHUB_ACTIONS=true 且 GITHUB_EVENT_NAME 在列）才算权威锚；
+_EVENT_NAMES_OK = ("pull_request", "pull_request_target", "push", "release")
+
+
+def _resolve_event(anchor_cfg, event_file=None, ci_trusted=False, event_name=None):
+    """T12-4 B / B2a 2-P1-01：event 只有显式 ci_trusted=True（不认 GITHUB_ACTIONS/GITHUB_EVENT_NAME env 推断）
+    且事件名合法（EVENT_NAME_MATCH 独立校验，trust 不能绕过）才算权威锚；
     本地伪造 event → UNVERIFIED（不进发布结论，不 local-only 放行）。"""
-    if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("GITHUB_EVENT_NAME") not in (
-            "pull_request", "pull_request_target", "push", "release"):
-        return "", "event:local-untrusted(需要 GITHUB_ACTIONS=true 的可信事件; 本地 event 不得作权威锚)"
+    if ci_trusted is not True:
+        return "", "event:local-untrusted(需显式 ci_trusted=True; 本地/env 伪造 event 不得作权威锚)"
+    ev_name = event_name if event_name is not None else (os.environ.get("GITHUB_EVENT_NAME") or "")
+    if not isinstance(ev_name, str) or ev_name not in _EVENT_NAMES_OK:
+        return "", "event:event-name-untrusted(event_name=%r 不在 %r)" % (ev_name, _EVENT_NAMES_OK)
     path = event_file or os.environ.get("GITHUB_EVENT_PATH") or ""
     if not path or not os.path.isfile(path):
         return "", "no-event-file"
@@ -202,6 +209,23 @@ def _api_http(repo_cfg, ref):
     return None, "api:http-unavailable"
 
 
+_FP_FULL = re.compile(r"^(?:[0-9A-F]{40}|[0-9A-F]{64})$")
+
+
+def _validsig_fps(raw_out):
+    """从 `git verify-tag --raw` 输出提取 VALIDSIG 完整 fingerprint（40/64 hex）。"""
+    fps = []
+    for line in (raw_out or "").splitlines():
+        parts = line.split()
+        if "VALIDSIG" in parts:
+            i = parts.index("VALIDSIG")
+            if i + 1 < len(parts):
+                cand_fp = parts[i + 1].strip().upper()
+                if _FP_FULL.match(cand_fp):
+                    fps.append(cand_fp)
+    return fps
+
+
 def _resolve_tag(anchor_cfg, identity_cfg, repo):
     prefix = anchor_cfg.get("tag_prefix") or ""
     if not isinstance(prefix, str) or not prefix:
@@ -212,15 +236,17 @@ def _resolve_tag(anchor_cfg, identity_cfg, repo):
         return "", "tag:none-with-prefix"
     allowed = set()
     for k in (identity_cfg or {}).get("allowed_signing_keys") or []:
-        if isinstance(k, str) and k.strip():
-            allowed.add(k.strip())
+        if isinstance(k, str):
+            fp = k.strip().upper()
+            if _FP_FULL.match(fp):
+                allowed.add(fp)
     if not allowed:
         return "", "tag:no-allowed_signing_keys"
     for t in tags:
-        rc_v, out_v = _git(repo, "verify-tag", t)
+        rc_v, out_v = _git(repo, "verify-tag", "--raw", t)
         if rc_v != 0:
             continue
-        hit = [k for k in allowed if k in out_v]
+        hit = [fp for fp in _validsig_fps(out_v) if fp in allowed]
         if hit:
             sha = _commit(repo, t)
             if sha:
@@ -279,8 +305,10 @@ def _resolve_ledger(anchor_cfg, repo):
     return last, "ledger:" + lp
 
 
-def resolve(anchor_cfg, repo_cfg=None, identity_cfg=None, repo=".", event_file=None):
-    """→ dict(rc, sha, source, error)。rc=0 有锚 / rc=2 UNVERIFIED。"""
+def resolve(anchor_cfg, repo_cfg=None, identity_cfg=None, repo=".", event_file=None, ci_trusted=False,
+            event_name=None):
+    """→ dict(rc, sha, source, error)。rc=0 有锚 / rc=2 UNVERIFIED。
+    B2a：event provider 只认显式 ci_trusted=True；tag provider 依赖 _resolve_tag 的签名/ancestry 校验（成功路径 rc0）。"""
     repo = os.path.realpath(repo)
     if not isinstance(anchor_cfg, dict):
         return {"rc": RC_UNVERIFIED, "sha": "", "source": "", "error": "no anchor config"}
@@ -291,7 +319,7 @@ def resolve(anchor_cfg, repo_cfg=None, identity_cfg=None, repo=".", event_file=N
     sha = ""
     src = ""
     if prov == "event":
-        sha, src = _resolve_event(anchor_cfg, event_file=event_file)
+        sha, src = _resolve_event(anchor_cfg, event_file=event_file, ci_trusted=ci_trusted, event_name=event_name)
     elif prov == "api":
         sha, src = _resolve_api(anchor_cfg, repo_cfg or {}, repo)
     elif prov == "tag":
@@ -302,10 +330,6 @@ def resolve(anchor_cfg, repo_cfg=None, identity_cfg=None, repo=".", event_file=N
         sha, src = _resolve_ledger(cfg2, repo)
     else:
         return {"rc": RC_UNVERIFIED, "sha": "", "source": "", "error": "unknown anchor provider %r" % (prov,)}
-    if src == "tag:no-signed-tag-with-allowed-key":
-        return {"rc": RC_UNVERIFIED, "sha": "", "source": src, "error": src}
-    if src.startswith("tag:"):
-        return {"rc": RC_UNVERIFIED, "sha": "", "source": src, "error": src}
     if not sha:
         return {"rc": RC_UNVERIFIED, "sha": "", "source": src, "error": src or "no-anchor"}
     if not _commit(repo, sha):
@@ -326,19 +350,19 @@ def load_policy(path):
     return data if isinstance(data, dict) else None
 
 
-def anchor_from_policy(policy_path, repo=".", event_file=None):
+def anchor_from_policy(policy_path, repo=".", event_file=None, ci_trusted=False, event_name=None):
     """给其它检查器用：从 policy 取 anchor 并 resolve。→ dict(rc, sha, source, error)。"""
     pol = load_policy(policy_path)
     if not pol:
         return {"rc": RC_UNVERIFIED, "sha": "", "source": "no-policy", "error": "policy missing/invalid: %s" % policy_path}
     return resolve(pol.get("anchor") or {}, pol.get("repo") or {}, pol.get("identity") or {},
-                   repo=repo, event_file=event_file)
+                   repo=repo, event_file=event_file, ci_trusted=ci_trusted, event_name=event_name)
 
 
 # ---------------------------------------------------------------- selftest
 
 def _selftest() -> int:
-    os.environ["GITHUB_ACTIONS"] = "true"        # T12-4 B：event 锚需 CI 可信 env
+    os.environ["GITHUB_ACTIONS"] = "true"        # B2a：伪造 env 不再是授信依据（仅作为攻击者场景输入）
     os.environ["GITHUB_EVENT_NAME"] = "pull_request"
     tmp = tempfile.mkdtemp(prefix="anchor-selftest-")
     repo = os.path.join(tmp, "repo")
@@ -384,14 +408,19 @@ def _selftest() -> int:
                  {"provider": "generic-git", "slug": "acme/widget", "remote_url": "/nonexistent/x.git"}, {}, repo=repo)
     ok("api-unreachable-rc2", r2["rc"] == 2, repr(r2))
 
-    # event json (PR base) → ok ; before zeros → rc2
+    # event json (PR base) → 仅显式 ci_trusted=True 才 rc0；env 伪造 rc2；事件名不合法 rc2
     ev = os.path.join(tmp, "ev1.json")
     json.dump({"pull_request": {"base": {"sha": c1}}}, open(ev, "w"))
     r3 = resolve({"provider": "event"}, policy_base["repo"], {}, repo=repo, event_file=ev)
-    ok("event-pr-base", r3["rc"] == 0 and r3["sha"] == c1, repr(r3))
+    ok("event-env-forged-rc2", r3["rc"] == 2, repr(r3))
+    r3b = resolve({"provider": "event"}, policy_base["repo"], {}, repo=repo, event_file=ev, ci_trusted=True)
+    ok("event-explicit-ci-trusted-rc0", r3b["rc"] == 0 and r3b["sha"] == c1, repr(r3b))
+    r3c = resolve({"provider": "event"}, policy_base["repo"], {}, repo=repo, event_file=ev, ci_trusted=True,
+                  event_name="workflow_dispatch")
+    ok("event-trusted-bad-event-name-rc2", r3c["rc"] == 2, repr(r3c))
     ev0 = os.path.join(tmp, "ev0.json")
     json.dump({"before": "0" * 40}, open(ev0, "w"))
-    r4 = resolve({"provider": "event"}, policy_base["repo"], {}, repo=repo, event_file=ev0)
+    r4 = resolve({"provider": "event"}, policy_base["repo"], {}, repo=repo, event_file=ev0, ci_trusted=True)
     ok("event-before-zero-rc2", r4["rc"] == 2, repr(r4))
 
     # tag：无签名 tag → rc2；带 prefix 要求
@@ -443,13 +472,16 @@ def main(argv=None):
     r.add_argument("--policy", required=True)
     r.add_argument("--repo", default=".")
     r.add_argument("--event-file", default=None)
+    r.add_argument("--ci-trusted", action="store_true", help="显式声明在可信 CI 环境运行（B2a：唯一授信方式）")
+    r.add_argument("--event-name", default=None, help="CI 事件名（默认读 GITHUB_EVENT_NAME；EVENT_NAME_MATCH 校验用）")
     r.add_argument("--json", action="store_true")
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args(argv)
     if args.selftest:
         return _selftest()
     if args.cmd == "resolve":
-        res = anchor_from_policy(args.policy, repo=args.repo, event_file=args.event_file)
+        res = anchor_from_policy(args.policy, repo=args.repo, event_file=args.event_file,
+                                 ci_trusted=args.ci_trusted, event_name=args.event_name)
         if args.json:
             print(json.dumps(res, ensure_ascii=False))
         else:
