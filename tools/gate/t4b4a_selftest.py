@@ -181,7 +181,9 @@ def _aud04_unverified_code(rec):
     raw7["verdicts"]["unverified_exit_code"] = 7
     errs7, _w = policy_mod.validate_obj(raw7)
     rec("schema_allows_unverified_code_7", not errs7, errs7[:1])
-    rec("verdict_exit_code_uses_policy", verdict_mod.exit_code_for(UNVERIFIED, raw7) == 7
+    # T13 B1：对外顶层 rc 统一 0/1/2 —— policy 配置出界值(7)不得外泄，顶层一律折 2；
+    # 内部 context.evaluate 仍按 policy 返回（AUD-04 内部语义保留，见下条断言）。
+    rec("verdict_top_rc_clamped_to_012", verdict_mod.exit_code_for(UNVERIFIED, raw7) == 2
         and verdict_mod.exit_code_for(UNVERIFIED, raw) == 2, "")
     pol7 = policy_mod.Policy(raw7, "<fixture>", "0" * 64, "0" * 64, "fixture")
     fake_ctx = types.SimpleNamespace(base_policy=pol7, error_rc=0, local_only=True, control_diff=False)

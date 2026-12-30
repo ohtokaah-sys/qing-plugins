@@ -123,7 +123,8 @@ def _n2_cases(rec):
                       '    import sys\n    print(\'{"fake":"json"}\')\n    sys.stdout.flush()\n',
                       lambda rc, res, it: "items" in res and it.get("status") == "pass")
     _mutated_run_case(rec, "n2_timeout_error", "    import time\n    time.sleep(5)\n",
-                      lambda rc, res, it: rc == 3 and it.get("status") == "error" and "timeout" in it.get("detail", ""))
+                      lambda rc, res, it: rc == 2 and it.get("status") == "error" and it.get("rc") == 3
+                      and "timeout" in it.get("detail", ""))
 
 
 def _n3_cases(rec):

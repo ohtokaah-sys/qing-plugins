@@ -14,6 +14,8 @@ import os
 import subprocess
 import sys
 
+from ..timeouts import PROBE_TIMEOUT_S   # T13 B1：探针预算单源（timeouts.py）
+
 GATE_CONTRACT = {
     "id": "gate.data_subject",
     "consumes": ["subject(data): name/privacy/env/portability/quality"],
@@ -43,7 +45,7 @@ def _child_env():
     return env
 
 
-def _probe(control_root, modname, argv, timeout_s=120, cwd=None):
+def _probe(control_root, modname, argv, timeout_s=PROBE_TIMEOUT_S, cwd=None):
     flags = ["-I", "-P"] if sys.version_info >= (3, 11) else ["-I"]   # T7c1：3.10 无 -P（-I 已隔离 cwd）
     cmd = [sys.executable] + flags + ["-B", "-c", _WRAP, control_root, modname] + list(argv)
     try:

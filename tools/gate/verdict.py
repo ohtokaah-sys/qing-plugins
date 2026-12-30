@@ -18,6 +18,8 @@ UNVERIFIED = "unverified"
 ERROR = "error"
 SKIP = "skip"
 
+TOP_RC = (0, 1, 2)   # T13 B1：对外顶层 rc 唯一允许集合
+
 RC = {"pass": 0, "fail": 1, "unverified": 2, "error": 3, "skip": 0}
 
 
@@ -69,10 +71,12 @@ def worst_status(statuses: Iterable[str]) -> str:
 
 
 def exit_code_for(worst_status: str, policy_raw=None):
-    """rc 出口：UNVERIFIED 的退出码由 policy.verdicts.unverified_exit_code 决定（AUD-04：字段必须被消费）。"""
+    """T13 B1：对外顶层 rc 统一 0/1/2。ERROR（checker timeout/崩溃）折 UNVERIFIED rc=2（item rc=3 仅内部调试）。"""
+    if worst_status == ERROR:
+        return 2
     rc = rc_for(worst_status)
     if worst_status == UNVERIFIED and isinstance(policy_raw, dict):
         v = ((policy_raw.get("verdicts") or {}).get("unverified_exit_code"))
-        if isinstance(v, int) and not isinstance(v, bool):
+        if isinstance(v, int) and not isinstance(v, bool) and v in (0, 1, 2):
             return v
-    return rc
+    return rc if rc in (0, 1, 2) else 2
