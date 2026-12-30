@@ -7,13 +7,13 @@
 ## 当前发布状态（迭代14，2026-12-30）
 
 - **shadow-only（enforce 未启用）**：发布门禁真实执行并产出 artifact，但**不是 required check、不阻断合并**。`--shadow` 是同一内核的开关（`--mode pr|push-main --shadow` 在 artifact 里附 `shadow` 块；`--mode shadow` 为本地 report-only 模式，自锚单 run、不追加 context item）；workflow 在 `pull_request` 与 `push(main)` 上跑。平台残余 F01、F04、F06、F10 单列，不宣称强制门禁。
-- 公开仓为**干净历史**（全部 noreply 提交；条数以 `git rev-list --count HEAD` 现读为准；自旧基线 `6774267` 起 `git rev-list --count 6774267..HEAD` = 123 条（截至本轮文档提交前的树 `git rev-parse HEAD` 现读；2026-12-30 实测；此后提交以现读为准））；旧历史保存在 private archive，不提供公开访问；当前树/历史无真名/gmail/旧例外。上一轮代码/CI 基线为 `3e056e5`（迭代14 之前的代码/文档基线）；迭代14 的代码/测试合并提交（B1–B4 及 B2/B3 合并）在当前树中，HEAD 以 `git rev-parse HEAD` 现读为准（本文件为文档对齐提交，仅文档改动，不复述自身 commit SHA）。历史轮次引用的 `965b6a4`/CI run `52694833897` 等只属迭代13 历史记录。
+- 公开仓为**干净历史**（全部 noreply 提交；条数以 `git rev-list --count HEAD` 现读为准；自旧基线 `6774267` 起 `git rev-list --count 6774267..HEAD` = 139 条，截至基线 `246a2e6`（B1–B6 合并审计基线；本文件后续 docs-only 修正不复述新 commit SHA））；旧历史保存在 private archive，不提供公开访问；当前树/历史无真名/gmail/旧例外。更早的代码/CI 基线 `3e056e5` 仅属历史；迭代14 合并提交（B1–B6 及 B2/B3 合并）在当前树中，HEAD 以 `git rev-parse HEAD` 现读为准（文档仅改动，不复述自身 commit SHA）。历史轮次引用的 `965b6a4`/CI run `52694833897` 等只属迭代13 历史记录。
 - 保护：6 个 required contexts（`portable (3.10/3.11/3.12)`、`secrets`、`full`、`evidence`）；strict、enforce_admins、reviews=1。
 - `tools/check_name_hygiene.py` 的别名是 policy 中的 **HMAC** 条目（`hmac-sha256:<len>:<hex>`）+ canary；密钥 `GATE_NAME_ALIAS_KEY` 仅在 CI secret/本地 env，不在仓库；无 key/错 key/轮换 key fail-closed。`.github/workflows/ci.yml` **不引用** `GATE_NAME_ALIAS_KEY`（full/evidence job 显式设 `GATE_CI_TRUSTED` 环境变量为 1 授信）；`GATE_NAME_ALIAS_KEY` 只在 `.github/workflows/gate.yml` 两个基控制面 step 注入：`Run shadow gate (BASE control code, isolated python, head as data)` 与 `Run base-controlled keyed checks (name-hygiene + declarations; candidate is read-only data)`。
-- 证据（2026-12-30 迭代14 B1 报告 `handoff/迭代14_R14-b1_report.md`；clean-env 全量 runner，基线 `1ddebc9`）：门禁自测模块 50（`ls tools/gate/*_selftest.py | wc -l`=50），runner 另显式纳入聚合入口 `tools/gate/selftest.py`，故 total=51；回显 `SUMMARY selftests total=51 pass=46 fail=0 unverified=5 timeout=0 elapsed=430.1s key=unset`（5 个 UNVERIFIED 为无 `GATE_NAME_ALIAS_KEY` 的预期值；430.1s 仅覆盖 selftest runner，**make ci 全链本轮未跑**；审计轮 make ci 的 2003.4s 为旧树/未跑完且含 1 timeout，与 430.1s 口径不同不可比较）；`python3 -m tools.gate.manifest --check` → `MANIFEST-CHECK OK`（rc0，items=33 / checks 模块 10）；`python3 tools/quality_checks.py --root . --baseline tools/quality_baseline.json --thresholds tools/quality_thresholds.json --assert-debt` → `files=205 grandfathered=0 hard_fail=0`，`DEBT now=0 baseline=0`（rc0）；`python3 tools/ci_checks.py` → `SUMMARY pass=15 fail=0 skip=0 of 15 checks`（rc0）；`privacy_scan` → `TOTAL 0 / SCANNED 496`；tracked 文件 504（`git ls-files | wc -l`）；TEST_BASELINE 本轮未复跑；CI/shadow artifact 字节本轮未回读（未核对）。
+- 证据（2026-12-30 迭代14，审计基线 `246a2e6`，B1–B6 已合并）：门禁自测模块 50（`ls tools/gate/*_selftest.py | wc -l`=50），runner 另显式纳入聚合入口 `tools/gate/selftest.py`，故 total=51；clean-env 全量 runner 回显 `SUMMARY selftests total=51 pass=46 fail=0 unverified=5 timeout=0`（5 个 UNVERIFIED 为无 `GATE_NAME_ALIAS_KEY` 的预期值；耗时以该 SUMMARY 现读为准：clean-env 392.8s、B1 报告口径 430.1s、并发审计负载 510.7s → 区间约 6.5–8.5min，并发负载下 t12fix4f 子步 120s 偶发超时；**make ci 全链本轮未跑**；审计轮 make ci 的 2003.4s 为旧树/未跑完且含 1 timeout，口径不同不可比较）；`python3 -m tools.gate.manifest --check` → `MANIFEST-CHECK OK`（rc0，items=33 / checks 模块 10）；`python3 tools/quality_checks.py --root . --baseline tools/quality_baseline.json --thresholds tools/quality_thresholds.json --assert-debt` → `files=205 grandfathered=0 hard_fail=0`，`DEBT now=0 baseline=0`（rc0）；`python3 tools/ci_checks.py` → `SUMMARY pass=15 fail=0 skip=0 of 15 checks`（rc0）；`privacy_scan` → `TOTAL 0 / SCANNED 498`（预审实测 @`246a2e6`；B5fix 复测同树现读 SCANNED 497，差 1 文件未定位，TOTAL 均 0）；tracked 文件 505（`git ls-files | wc -l`）；批次 selftest：t12_5 66/66、t5c6 7/7、t12fix6b 28/28、t4dfix4c 13/13、t4b3e 6/6、t7c2 15/15；B6 已并入（expected_ci_snapshot/base 快照）；TEST_BASELINE 本轮未复跑；CI/shadow artifact 字节本轮未回读（未核对）。
 - 隐私披露：历史提交曾含旧家目录字面，已在工作树移除（文档路径改用 `~/<home>`），不 rewrite 历史。
 - 双语文章（方法论沉淀）：<https://github.com/ohtokaah-sys/knowledge-base/blob/master/articles/release-gate-self-evidence-zh.md> / [English](https://github.com/ohtokaah-sys/knowledge-base/blob/master/articles/release-gate-self-evidence-en.md)。
-- 文档轮：迭代14 B5 独立会话按当前树同步本文件/README.en/KNOWN_LIMITS/KNOWN_LIMITS.en 的计数与声明（旧 50/45/388.9s、50 模块、105 条等迭代13 口径已替换为迭代14 当前口径；迭代13 旧值只保留在 KNOWN_LIMITS 历史节）；迭代14 变更与残余见 `KNOWN_LIMITS.md` 迭代14 节。
+- 文档轮：迭代14 B5/B5fix 独立会话按当前树同步本文件/README.en/KNOWN_LIMITS/KNOWN_LIMITS.en 的计数与声明（旧口径已替换为当前口径；旧值只保留在 KNOWN_LIMITS 历史节）；迭代14 变更与残余见 `KNOWN_LIMITS.md` 迭代14 节以及下方「限制与已知缺口」。
 
 ## 5 分钟怎么跑
 
@@ -346,6 +346,13 @@ TOTAL 1
 - `ENTRY_CAP` 只许下降的对照来自**外锚**：`release-gate.policy.yaml` 的 `anchor.provider = event|api|tag|ledger`
   （迭代10 起不再接受 `--base <rev>` / 本地 origin/* / merge 首父回退）；读不到锚、或被审方自选锚 →
   `UNVERIFIED(rc=2)`，不给绿。基线/棘轮上限只从 anchor commit 上的文件读（`git show <anchor>:path`）。
+
+- **YAML-only 不完整**：`env_policy` / `attack_surface_check` 仍直读 `gate-policy.json` → 纯 YAML-only 仓 rc=2 UNVERIFIED；B3 只覆盖 policy/context/waiver/manifest/kernel shape。
+- `ci_entry --profile DIR` 仅 blackbox 分支使用，主链静默忽略该参数（全链未实现，列入 backlog）。
+- 第三方 selftest 39/50 仅框架（只披露）。
+- B6 base 快照（expected_ci_snapshot/base）在无 base 锚（本地/push）时不强制，候选可重算自摘要（P2-1，已知残余）。
+- 全量 runner 51 套不含 `tests/ci/test_t12_5_ci_boundary.py`（t12_5 的 66 例由 `ci_entry` 的 ci_boundary 步跑，P2-3）。
+- `t12fix4f` 子步 120s 超时在并发负载下偶尔触顶（P2-2）；全量耗时约 6.5–8.5min（以 runner SUMMARY 现读为准）。
 
 ## 许可
 
