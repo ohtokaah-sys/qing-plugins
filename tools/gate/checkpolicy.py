@@ -9,7 +9,12 @@ DEFAULT = "gate-policy.json"
 
 
 def resolve(repo_root=".", default=DEFAULT):
-    ov = os.environ.get("GATE_POLICY_OVERRIDE")
+    ov = (os.environ.get("GATE_POLICY_OVERRIDE") or "").strip()
     if ov:
         return ov
-    return os.path.join(repo_root, default)
+    p = os.path.join(repo_root, default)
+    if not os.path.isfile(p):
+        alt = os.path.join(repo_root, "release-gate.policy.yaml")
+        if os.path.isfile(alt):
+            return alt
+    return p

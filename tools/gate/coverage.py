@@ -497,17 +497,18 @@ def compute(repo, target_sha, policy_obj):
 def compute_anchored(repo, base_sha, target_sha, policy_path="gate-policy.json", gate_dir="tools/gate"):
     """从 base 快照读 policy（+schema 校验），再对 target 树算覆盖。"""
     base_files = anchor_mod.list_tree(repo, base_sha, gate_dir)
+    policy_path = context_mod._resolve_policy_path_at(repo, base_sha, policy_path)
     pblob = anchor_mod.blob(repo, base_sha, policy_path)
     sentry = base_files.get("schema/policy-1.0.json")
     sblob = sentry.get("data") if isinstance(sentry, dict) else sentry
     _ovb = None   # T12-6b：base 处 overlay 路径由 base policy.profile 推导（无 profile 字面）
     try:
-        _nm = json.loads((pblob or b"{}").decode("utf-8")).get("profile")
+        _nm = context_mod._decode_policy_blob(pblob, policy_path).get("profile") if pblob is not None else None
         if isinstance(_nm, str) and _nm:
             _ovb = anchor_mod.blob(repo, base_sha, os.path.join("profile", _nm, "policy_overlay.json"))
     except Exception:  # noqa: BLE001  # reason: 坏 policy 由 _load_policy_from_blobs 报
         _ovb = None
-    pol, rc, errs = context_mod._load_policy_from_blobs(pblob, sblob, overlay_blob=_ovb)
+    pol, rc, errs = context_mod._load_policy_from_blobs(pblob, sblob, overlay_blob=_ovb, policy_path=policy_path)
     if rc != 0:
         return {"verdict": {"rc": rc, "status": ERROR if rc == 3 else UNVERIFIED, "reasons": errs}}
     out = compute(repo, target_sha, pol.raw)

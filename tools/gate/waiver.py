@@ -42,33 +42,59 @@ def base_ref_allowed(repo_root, base_sha, local_dev=False):
     return False, "base-not-allowed: only GATE_ANCHOR_SHA (event) or --local-dev + HEAD~1; got %s" % full[:12]
 
 
+def _base_policy_obj(repo_root, base_sha):
+    """R13-b3：锚版本 policy（gate-policy.json 优先，缺失回退 release-gate.policy.yaml）+ 锚版 overlay → 编译结果 dict；失败 → None。"""
+    sha = str(base_sha).strip()
+    for name, is_yaml in (("gate-policy.json", False), ("release-gate.policy.yaml", True)):
+        proc = _g(repo_root, "show", "%s:%s" % (sha, name))
+        if proc.returncode != 0:
+            continue
+        try:
+            if is_yaml:
+                from tools import yaml_mini
+                obj = yaml_mini.load(proc.stdout)
+            else:
+                obj = json.loads(proc.stdout)
+        except Exception:  # noqa: BLE001  # reason: 坏 policy → None（调用方 fail-closed）
+            return None
+        if not isinstance(obj, dict):
+            return None
+        nm = obj.get("profile")
+        if isinstance(nm, str) and nm:
+            ovp = _g(repo_root, "show", "%s:profile/%s/policy_overlay.json" % (sha, nm))
+            if ovp.returncode == 0:
+                try:
+                    from . import profile as profile_mod
+                    obj = profile_mod.merge_policy(obj, profile_mod.parse_overlay_bytes(ovp.stdout.encode("utf-8")))
+                except Exception:  # noqa: BLE001  # reason: 坏 overlay → None
+                    return None
+        try:
+            from . import compiled_policy as _cp
+            return _cp.compile_policy(obj, merge_overlay=False).to_dict()
+        except Exception:  # noqa: BLE001  # reason: 编译失败 → 原始 dict（owner/ledger 字段仍可用）
+            return obj
+    return None
+
+
 def base_ledger_text(repo_root, base_sha):
-    """读锚版本账本文本（ledger_path 取自 base policy）；失败 → None。"""
+    """读锚版本账本文本（ledger_path 取自 base policy；yaml-only 同源）；失败 → None。"""
     if not base_ancestor_ok(repo_root, base_sha):
         return None
     ledger_rel = "approvals/ledger.jsonl"
-    pj = _g(repo_root, "show", "%s:gate-policy.json" % str(base_sha).strip())
-    if pj.returncode == 0:
-        try:
-            _pol = json.loads(pj.stdout) or {}
-            lp = _pol.get("ledger_path") or (_pol.get("anchor") or {}).get("ledger_path")
-        except Exception:  # noqa: BLE001  # reason: base policy 坏 json → 回落默认账本路径
-            lp = None
-        if isinstance(lp, str) and lp.strip():
-            ledger_rel = lp.strip()
+    _pol = _base_policy_obj(repo_root, base_sha) or {}
+    lp = _pol.get("ledger_path") or (_pol.get("anchor") or {}).get("ledger_path")
+    if isinstance(lp, str) and lp.strip():
+        ledger_rel = lp.strip()
     proc = _g(repo_root, "show", "%s:%s" % (str(base_sha).strip(), ledger_rel))
     return proc.stdout if proc.returncode == 0 else None
 
 
 def owners_from_base(repo_root, base_sha):
-    """base policy 的 governance.owners（不可得/坏 json → None，调用方 fail-closed）。"""
-    pj = _g(repo_root, "show", "%s:gate-policy.json" % str(base_sha).strip())
-    if pj.returncode != 0:
+    """base policy 的 governance.owners（yaml-only 同源；不可得/坏 → None，调用方 fail-closed）。"""
+    obj = _base_policy_obj(repo_root, base_sha)
+    if not isinstance(obj, dict):
         return None
-    try:
-        o = ((json.loads(pj.stdout) or {}).get("governance") or {}).get("owners")
-    except Exception:  # noqa: BLE001  # reason: 坏 json → 无 owner（调用方按无效处理）
-        o = None
+    o = (obj.get("governance") or {}).get("owners")
     if not isinstance(o, list):
         return None
     return [x for x in o if isinstance(x, str)]

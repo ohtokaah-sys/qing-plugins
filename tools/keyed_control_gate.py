@@ -59,6 +59,18 @@ def _scan_view(subject_mod, repo, subject, head):
         base_policy = os.path.join(repo, "release-gate.policy.yaml")
         if os.path.isfile(base_policy):
             shutil.copy2(base_policy, os.path.join(scan_root, "release-gate.policy.yaml"))
+        else:
+            # R13-b3/6-D2：split policy（gate-policy.json + overlay）→ 编译合并后写统一视图
+            try:
+                import json as _json
+                from tools.gate import profile as _pm
+                _m = _pm.load_merged_policy(repo)
+                _view = {k: _m.get(k) for k in ("version", "repo", "anchor", "identity", "scope", "ratchet", "verdicts")
+                         if _m.get(k) is not None}
+                with open(os.path.join(scan_root, "release-gate.policy.yaml"), "w", encoding="utf-8") as _fh:
+                    _fh.write(_json.dumps(_view, ensure_ascii=False, indent=2) + "\n")
+            except Exception:  # noqa: BLE001  # reason: 编译失败不写，探针按 no-policy 报 unverified
+                pass
         subject_mod._init_git_commit(scan_root, "candidate-scan")
         return scan_root, tmp
     except Exception:

@@ -81,16 +81,12 @@ def _shape_from_raw(raw):
 
 
 def _policy_shape(root):
-    """→ (shape|None, err)。shape={profile, names, ci_jobs, assets}，全部来自 policy。"""
+    """→ (shape|None, err)。shape={profile, names, ci_jobs, assets}，全部来自 policy（yaml-only 同源 load_status）。"""
     p = checkpolicy.resolve(root)
-    try:
-        obj = json.loads(open(p, encoding="utf-8").read())
-    except Exception as exc:  # noqa: BLE001  # reason: 读不到/坏 JSON → fail-closed
-        return None, "policy-unreadable: %r" % (exc,)
     pol, rc, errs = policy_mod.load_status(p)
     if rc != 0 or pol is None:
-        return None, "policy-invalid: %s" % "; ".join(errs)[:160]
-    return _shape_from_raw(pol.raw if isinstance(pol.raw, dict) else obj), ""
+        return None, "policy-unreadable/invalid: %s" % "; ".join(errs)[:160]
+    return _shape_from_raw(pol.raw if isinstance(pol.raw, dict) else {}), ""
 
 
 def _skip_test_fixture_file(f):

@@ -272,17 +272,31 @@ def _source_map(repo_root):
 
 def _manifest_digests(repo_root, schema_bytes, check_digests):
     # T12-6b：overlay 路径由 policy.profile（或 profile/* 唯一命中）推导，不硬编码 profile 名
+    # R13-b3：yaml-only 仓从 release-gate.policy.yaml 取 policy 源（不再 json.loads 失败/空摘要）
     _ovb = b""
+    _pb = b""
     try:
         from . import profile as _pm
-        _pobj = json.loads((_read(repo_root, "gate-policy.json") or b"{}").decode("utf-8"))
+        _src = None
+        for _nm in ("gate-policy.json", "release-gate.policy.yaml"):
+            _b = _read(repo_root, _nm)
+            if _b is not None:
+                _src, _pb = _nm, _b
+                break
+        _pobj = {}
+        if _src is not None:
+            if _src.endswith(".yaml"):
+                from tools import yaml_mini
+                _pobj = yaml_mini.load(_pb.decode("utf-8")) or {}
+            else:
+                _pobj = json.loads(_pb.decode("utf-8"))
         _ovp = _pm.resolve_overlay_file(repo_root, policy_obj=_pobj)
         if _ovp and os.path.isfile(_ovp):
             _ovb = open(_ovp, "rb").read()
     except Exception:  # noqa: BLE001  # reason: policy/overlay 读取失败由 --check 的 policy 项报错
         _ovb = b""
     digests = {
-        "policy": sha_bytes((_read(repo_root, "gate-policy.json") or b"") + b"\n" + _ovb),   # T6b2c2：含 overlay
+        "policy": sha_bytes(_pb + b"\n" + _ovb),   # T6b2c2：含 overlay
         "schema": sha_bytes(schema_bytes or b""),
         "ci": sha_bytes(_read(repo_root, ".github/workflows/ci.yml") or b""),
         "makefile": sha_bytes(_read(repo_root, "Makefile") or b""),
@@ -346,13 +360,12 @@ def _load_json(path):
 
 
 def _ledger_rel(repo_root, base_sha):
-    """AUD-09/T4d P1-4：ledger_path 只读 **base 提交里的 policy**（候选改 ledger_path 不生效）。"""
+    """AUD-09/T4d P1-4：ledger_path 只读 **base 提交里的 policy**（候选改 ledger_path 不生效）。
+    R13-b3：gate-policy.json / release-gate.policy.yaml 同源（waiver._base_policy_obj）。"""
     try:
-        proc = subprocess.run(["git", "-C", repo_root, "show", "%s:gate-policy.json" % base_sha.strip()],
-                              capture_output=True, text=True, timeout=30)
-        if proc.returncode == 0:
-            policy_obj = json.loads(proc.stdout)
-            lp = ((policy_obj.get("anchor") or {}).get("ledger_path")) if isinstance(policy_obj, dict) else None
+        policy_obj = waiver_mod._base_policy_obj(repo_root, base_sha)
+        if isinstance(policy_obj, dict):
+            lp = policy_obj.get("ledger_path") or ((policy_obj.get("anchor") or {}).get("ledger_path"))
             if isinstance(lp, str) and lp.strip():
                 return lp.strip()
     except Exception:  # noqa: BLE001  # reason: 读不到 base policy → 回落默认账本路径

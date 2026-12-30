@@ -93,7 +93,7 @@ def run(repo, profile=None):
     if shape.get("shallow"):
         out["problems"].append("ANCHOR_SHALLOW_DETECTED: shallow repo (need full-depth clone)")
     try:
-        pol = profile_mod.load_merged_policy(root, profile) if profile else profile_mod.load_merged_policy(root)
+        pol = profile_mod.load_merged_policy(root, profile=profile) if profile else profile_mod.load_merged_policy(root)
     except Exception as e:  # noqa: BLE001  # reason: policy/profile 缺失/坏 → fail-closed
         out["problems"].append("policy-unverified: %s: %s" % (type(e).__name__, str(e)[:160]))
         out["shape"] = shape

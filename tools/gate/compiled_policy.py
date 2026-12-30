@@ -137,6 +137,19 @@ def _overlay_merge(repo_root, profile, obj):
     return profile_mod.merge_policy(obj, profile_mod.parse_overlay_bytes(raw))
 
 
+def _load_source_obj(path, repo_root, profile, merge_overlay):
+    if str(path).endswith((".yaml", ".yml")):
+        fmt = "yaml"
+        obj = yaml_mini.load(open(path, encoding="utf-8").read())
+    else:
+        fmt = "json"
+        obj = json.loads(open(path, encoding="utf-8").read())
+    if merge_overlay:
+        root = repo_root or os.path.dirname(os.path.abspath(str(path)))
+        obj = _overlay_merge(root, profile, obj)
+    return fmt, obj
+
+
 def compile_policy(source=None, *, repo_root=None, profile=None, policy_name="gate-policy.json",
                    merge_overlay=True):
     """唯一编译入口。source: CompiledPolicy | dict | 文件路径 | None（读 repo_root/policy_name）。"""
@@ -156,13 +169,5 @@ def compile_policy(source=None, *, repo_root=None, profile=None, policy_name="ga
             if os.path.isfile(alt):
                 path = alt
         src_label = str(path)
-        if str(path).endswith((".yaml", ".yml")):
-            fmt = "yaml"
-            obj = yaml_mini.load(open(path, encoding="utf-8").read())
-        else:
-            fmt = "json"
-            obj = json.loads(open(path, encoding="utf-8").read())
-            if merge_overlay:
-                root = repo_root or os.path.dirname(os.path.abspath(path))
-                obj = _overlay_merge(root, profile, obj)
+        fmt, obj = _load_source_obj(path, repo_root, profile, merge_overlay)
     return CompiledPolicy(obj, source=src_label, fmt=fmt)

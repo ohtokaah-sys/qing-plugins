@@ -154,13 +154,33 @@ class GateContext(object):
         }
 
 
-def _load_policy_from_blobs(policy_blob, schema_blob, overlay_blob=None):
+def _decode_policy_blob(blob, policy_path="gate-policy.json"):
+    """policy 解析唯一入口：.yaml/.yml 走 yaml_mini，其它走 json.loads。"""
+    text = blob.decode("utf-8")
+    if str(policy_path).endswith((".yaml", ".yml")):
+        from tools import yaml_mini
+        return yaml_mini.load(text)
+    return json.loads(text)
+
+
+def _resolve_policy_path_at(repo_root, sha, policy_path):
+    """yaml-only 仓：默认 gate-policy.json 缺失时回退 release-gate.policy.yaml（同目录）。"""
+    if anchor_mod.blob(repo_root, sha, policy_path) is not None:
+        return policy_path
+    if os.path.basename(policy_path) == "gate-policy.json":
+        alt = os.path.join(os.path.dirname(policy_path), "release-gate.policy.yaml") if os.path.dirname(policy_path) else "release-gate.policy.yaml"
+        if anchor_mod.blob(repo_root, sha, alt) is not None:
+            return alt
+    return policy_path
+
+
+def _load_policy_from_blobs(policy_blob, schema_blob, overlay_blob=None, policy_path="gate-policy.json"):
     """返回 (Policy|None, rc, errors)。rc: 0 ok / 2 校验失败 / 3 schema 损坏。
     T6b2a：overlay_blob（profile/<name>/policy_overlay.json）存在时合并 identity/scope（不存在→按自包含 policy 校验）。"""
     if policy_blob is None:
         return None, 2, ["ANCHOR_POLICY_MISSING: policy not found at anchor"]
     try:
-        obj = json.loads(policy_blob.decode("utf-8"))
+        obj = _decode_policy_blob(policy_blob, policy_path)
     except Exception as e:  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
         return None, 2, ["ANCHOR_POLICY_BAD_JSON: %s" % (e,)]
     if schema_blob is None:
@@ -211,12 +231,12 @@ def _load_base_policy(ctx, policy_path):
     _ov = None
     if policy_blob is not None:
         try:
-            _nm = json.loads(policy_blob.decode("utf-8")).get("profile")
+            _nm = _decode_policy_blob(policy_blob, policy_path).get("profile")
             if isinstance(_nm, str) and _nm:
                 _ov = anchor_mod.blob(ctx.repo_root, ctx.anchor_sha, profile_mod.overlay_rel(_nm))
         except Exception:  # noqa: BLE001  # reason: 坏 policy 由 _load_policy_from_blobs 报
             _ov = None
-    pol, rc, errs = _load_policy_from_blobs(policy_blob, schema_blob, overlay_blob=_ov)
+    pol, rc, errs = _load_policy_from_blobs(policy_blob, schema_blob, overlay_blob=_ov, policy_path=policy_path)
     if rc != 0:
         ctx.errors.extend(errs)
         ctx.error_rc = rc
@@ -282,10 +302,11 @@ def _peek_policy_raw(repo_root, head, policy_path):
     """release 锚需要 policy.anchor.{tag_prefix,bootstrap_tag}：读 target 提交里的 policy（不读工作区）。"""
     try:
         sha = anchor_mod.rev_parse(repo_root, head or "HEAD")
-        b = anchor_mod.blob(repo_root, sha, policy_path)
+        _eff = _resolve_policy_path_at(repo_root, sha, policy_path)
+        b = anchor_mod.blob(repo_root, sha, _eff)
         if b is None:
             return None
-        obj = json.loads(b.decode("utf-8"))
+        obj = _decode_policy_blob(b, _eff)
         if not isinstance(obj, dict):
             return None
         nm = obj.get("profile") if isinstance(obj, dict) else None
@@ -366,6 +387,8 @@ def build_context(repo_root, *, mode, head=None, base=None, event=None, event_pa
     ctx.base_tree_oid = anchor_mod.tree_oid(ctx.repo_root, ctx.anchor_sha)
 
     # ---- 从锚快照读 control / policy / schema（不看工作区）----
+    policy_path = _resolve_policy_path_at(ctx.repo_root, ctx.anchor_sha, policy_path)
+    ctx.policy_path = policy_path
     base_files = anchor_mod.list_tree(ctx.repo_root, ctx.anchor_sha, ctx.gate_dir)
     ctx.base_control_files = base_files
     ctx.base_control_plane_digest = _plane_digest(ctx.repo_root, ctx.anchor_sha, ctx.gate_dir, policy_path)

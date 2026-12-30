@@ -110,6 +110,28 @@ def _rgp_mod():
 def _aliases_from_policy(root):
     """→ (aliases|None, err)。读 release-gate.policy.yaml scope.name_aliases（严格 schema）。"""
     p = os.path.join(root, "release-gate.policy.yaml")
+    if not os.path.isfile(p) and os.path.isfile(os.path.join(root, "gate-policy.json")):
+        # R13-b3/6-D2：split policy（gate-policy.json + overlay）→ 统一编译后按 release-gate schema 校验
+        try:
+            from tools.gate import profile as _pm
+            mod = _rgp_mod()
+            if mod is None:
+                return None, "policy-loader-missing"
+            _m = _pm.load_merged_policy(root)
+            _view = {k: _m.get(k) for k in ("version", "repo", "anchor", "identity", "scope", "ratchet", "verdicts")
+                     if _m.get(k) is not None}
+            errs = mod.validate(_view, repo_root=root)
+            if errs:
+                return None, "policy-invalid:%s" % "; ".join(errs)[:150]
+            aliases = ((_view.get("scope") or {}).get("name_aliases"))
+            if not isinstance(aliases, list) or not aliases:
+                return None, "empty-name_aliases"
+            out = [str(a) for a in aliases if str(a).strip()]
+            if not out:
+                return None, "empty-name_aliases"
+            return out, ""
+        except Exception as exc:  # noqa: BLE001 - 加载失败 → UNVERIFIED
+            return None, "policy-error:%r" % (exc,)
     if not os.path.isfile(p):
         return None, "no-policy"
     try:

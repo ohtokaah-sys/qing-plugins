@@ -64,9 +64,14 @@ def load_file(path):
     except OSError as e:
         raise PolicyError(["$: cannot read policy file: %s" % (e,)])
     try:
-        obj = json.loads(raw.decode("utf-8"))
+        _text = raw.decode("utf-8")
+        if str(path).endswith((".yaml", ".yml")):
+            from tools import yaml_mini
+            obj = yaml_mini.load(_text)
+        else:
+            obj = json.loads(_text)
     except Exception as e:  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
-        raise PolicyError(["$: policy is not valid JSON: %s" % (e,)])
+        raise PolicyError(["$: policy is not valid JSON/YAML: %s" % (e,)])
     # T6b2a：profile overlay（identity/scope）覆盖合并（旧自包含 policy 无 overlay 时行为不变）
     _ov_raw = None
     try:
