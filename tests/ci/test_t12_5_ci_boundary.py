@@ -357,7 +357,7 @@ def _ci_contract_cases(rec):
     rec("ci_contract_skip_not_ok_red", (not ok_sk) and "SKIP" in det_sk, det_sk)
     ok_sk2, det_sk2 = ce.validate_ci(_ci_doc([], 0), 0, key_set=False)
     rec("ci_contract_empty_checks_red", (not ok_sk2) and "空" in det_sk2, det_sk2)
-    # 元测试：期望集合由 ci_entry.STEPS / ci_checks.CHECKS 单一权威生成，防止硬编码漂移
+    # 元测试（迭代14-B6 2-F-01）：期望集合来自控制面快照，且快照必须与权威 ci_entry.STEPS 一致（防漂移）
     entry = _load_tool("ci_entry")
     expect = []
     for step in entry.STEPS:
@@ -368,9 +368,11 @@ def _ci_contract_cases(rec):
                 expect.extend([c[0] for c in checks])
                 continue
         expect.append(step[0])
+    snap_doc, snap_dig = ce.load_snapshot()
     rec("ci_contract_expected_set_meta_matches_authority",
-        list(ce.expected_ci_names()) == expect and len(expect) >= len(entry.STEPS),
-        "n=%d" % len(expect))
+        list(ce.expected_ci_names()) == expect and snap_doc["ci_names"] == expect
+        and snap_doc["sha256"] == snap_dig and len(expect) >= len(entry.STEPS),
+        "n=%d snapshot=%s" % (len(expect), snap_dig[:12]))
     env = _clean_env(None)
     p = subprocess.run([PY, "tools/ci_entry.py", "--only", "name_hygiene", "declarations",
                         "manifest_check", "--json"], cwd=ROOT, env=env,
@@ -428,6 +430,10 @@ def _evidence_contract_cases(rec):
     rec("evidence_contract_expected_set_meta_matches_item_table",
         list(ce.expected_evidence_names()) == list(ev.ITEM_TABLE),
         "n=%d" % len(ev.ITEM_TABLE))
+    snap_doc, snap_dig = ce.load_snapshot()
+    rec("evidence_contract_snapshot_matches_item_table",
+        snap_doc["evidence_names"] == [str(n) for n in ev.ITEM_TABLE]
+        and snap_doc["sha256"] == snap_dig, "snapshot=%s" % snap_dig[:12])
     out2 = "SUMMARY pass=1 fail=0 unverified=2 skip=0 of 3 checks\n"
     p2 = subprocess.CompletedProcess([], 2, out2, "")
     _ok, _ev, unv = ev._target_verdict("make-ci", "SUMMARY pass=", p2, out2.strip(), 0.1)
@@ -795,6 +801,148 @@ def _data_subject_probe_procgroup_case(rec):
         shutil.rmtree(td, ignore_errors=True)
 
 
+def _b6_snapshot_cases(rec):
+    """迭代14-B6（2-F-01）：期望集合只来自 base 控制面快照；候选掏空/删 STEPS 不再自证闭合。"""
+    ce = _load_tool("ci_contract")
+    snap_doc, snap_dig = ce.load_snapshot()
+    full = _full_ci_statuses()
+    p = subprocess.run([PY, "tools/ci_contract.py", "--print-snapshot"], cwd=str(ROOT),
+                       capture_output=True, text=True, timeout=30)
+    try:
+        emitted = json.loads(p.stdout)
+    except ValueError:
+        emitted = {}
+    rec("r14b6_print_snapshot_matches_disk",
+        p.returncode == 0 and emitted.get("sha256") == snap_dig
+        and ce._snapshot_payload_digest(emitted) == snap_dig, "rc=%d" % p.returncode)
+    tmp = tempfile.mkdtemp(prefix="r14b6_snap_")
+    old_anchor = {k: os.environ.pop(k, None) for k in ("GATE_ANCHOR_SHA", "GITHUB_EVENT_PATH")}
+    try:
+        base = pathlib.Path(tmp)
+        (base / "tools" / "gate").mkdir(parents=True)
+        shutil.copy2(ROOT / "tools" / "ci_contract.py", base / "tools" / "ci_contract.py")
+        shutil.copy2(ROOT / "tools" / "gate" / "expected_ci_snapshot.json",
+                     base / "tools" / "gate" / "expected_ci_snapshot.json")
+        drop = full[-1][0]
+        # 反例 A：候选删 ci_entry.STEPS 一项（模拟：候选 --json 只报 33 项、全 pass rc0）→ rc=1 闭合拒
+        stub_drop = ("import json, sys\nprint(json.dumps(%r))\nsys.exit(0)\n"
+                     % (_ci_doc(full[:-1], 0),))
+        (base / "tools" / "ci_entry.py").write_text(stub_drop, encoding="utf-8")
+        pr = subprocess.run([PY, str(base / "tools" / "ci_contract.py"), "ci"], cwd=str(base),
+                            env=_clean_env(None), capture_output=True, text=True, timeout=60)
+        rec("r14b6_candidate_dropped_step_rc1_red",
+            pr.returncode == 1 and "CI-CONTRACT FAIL" in pr.stdout
+            and drop in pr.stdout and "闭合" in pr.stdout,
+            "rc=%d drop=%s out=%s" % (pr.returncode, drop, pr.stdout.strip()[-140:]))
+        # 反例 B：候选掏空 ci_entry.STEPS（只剩 1 项、只报 1 项）→ 仍红
+        stub_one = ("import json, sys\nSTEPS = ('manifest_check',)\n"
+                    "print(json.dumps(%r))\nsys.exit(0)\n"
+                    % (_ci_doc([("manifest_check", "pass")], 0),))
+        (base / "tools" / "ci_entry.py").write_text(stub_one, encoding="utf-8")
+        pr1 = subprocess.run([PY, str(base / "tools" / "ci_contract.py"), "ci"], cwd=str(base),
+                             env=_clean_env(None), capture_output=True, text=True, timeout=60)
+        rec("r14b6_candidate_emptied_steps_one_item_rc1_red",
+            pr1.returncode == 1 and "闭合" in pr1.stdout,
+            "rc=%d out=%s" % (pr1.returncode, pr1.stdout.strip()[-140:]))
+        # 候选期望集合不随候选 ci_entry.STEPS 变化：仍等于 base 快照 34 项
+        spec = importlib.util.spec_from_file_location(
+            "_r14b6_cand_ce", str(base / "tools" / "ci_contract.py"))
+        cmod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cmod)
+        rec("r14b6_expected_names_ignore_candidate_steps",
+            list(cmod.expected_ci_names()) == list(snap_doc["ci_names"])
+            and len(cmod.expected_ci_names()) == len(snap_doc["ci_names"]),
+            "n=%d" % len(cmod.expected_ci_names()))
+        # 反例 C：候选自改快照（删一个名字、保留旧摘要）→ 自摘要不符 rc=1
+        tampered = copy.deepcopy(snap_doc)
+        tampered["ci_names"] = tampered["ci_names"][:-1]
+        (base / "tools" / "gate" / "expected_ci_snapshot.json").write_text(
+            json.dumps(tampered), encoding="utf-8")
+        (base / "tools" / "ci_entry.py").write_text(stub_drop, encoding="utf-8")
+        prt = subprocess.run([PY, str(base / "tools" / "ci_contract.py"), "ci"], cwd=str(base),
+                             env=_clean_env(None), capture_output=True, text=True, timeout=60)
+        rec("r14b6_snapshot_tamper_digest_mismatch_rc1_red",
+            prt.returncode == 1 and "自摘要不符" in prt.stdout,
+            "rc=%d out=%s" % (prt.returncode, prt.stdout.strip()[-140:]))
+        # 反例 D：候选删掉快照文件 → fail-closed rc=1
+        (base / "tools" / "gate" / "expected_ci_snapshot.json").unlink()
+        prd = subprocess.run([PY, str(base / "tools" / "ci_contract.py"), "ci"], cwd=str(base),
+                             env=_clean_env(None), capture_output=True, text=True, timeout=60)
+        rec("r14b6_snapshot_missing_rc1_red",
+            prd.returncode == 1 and "fail-closed" in prd.stdout,
+            "rc=%d out=%s" % (prd.returncode, prd.stdout.strip()[-140:]))
+        # 反例 E：快照为空（摘要自洽）→ fail-closed rc=1
+        empty = {"schema": ce.SNAPSHOT_SCHEMA, "ci_names": [], "evidence_names": [],
+                 "source": "empty-fixture"}
+        empty["sha256"] = ce._snapshot_payload_digest(empty)
+        (base / "tools" / "gate" / "expected_ci_snapshot.json").write_text(
+            json.dumps(empty), encoding="utf-8")
+        pre = subprocess.run([PY, str(base / "tools" / "ci_contract.py"), "ci"], cwd=str(base),
+                             env=_clean_env(None), capture_output=True, text=True, timeout=60)
+        rec("r14b6_snapshot_empty_rc1_red",
+            pre.returncode == 1 and "为空" in pre.stdout,
+            "rc=%d out=%s" % (pre.returncode, pre.stdout.strip()[-140:]))
+        # 正例：正常 34 项全 pass rc0 → CI-CONTRACT OK 且 OK 行带快照摘要
+        (base / "tools" / "gate" / "expected_ci_snapshot.json").write_text(
+            json.dumps(snap_doc), encoding="utf-8")
+        stub_ok = ("import json, sys\nprint(json.dumps(%r))\nsys.exit(0)\n"
+                   % (_ci_doc(full, 0),))
+        (base / "tools" / "ci_entry.py").write_text(stub_ok, encoding="utf-8")
+        prok = subprocess.run([PY, str(base / "tools" / "ci_contract.py"), "ci"], cwd=str(base),
+                              env=_clean_env(None), capture_output=True, text=True, timeout=60)
+        rec("r14b6_full_report_still_green",
+            prok.returncode == 0 and "CI-CONTRACT OK" in prok.stdout
+            and ("snap=%s" % snap_dig[:12]) in prok.stdout,
+            "rc=%d out=%s" % (prok.returncode, prok.stdout.strip()[-140:]))
+        # base 侧校验（反例 F）：base 已有快照，候选伪造摘要自洽的新快照 → digest 不一致被拒
+        grepo = base / "gitrepo"
+        (grepo / "tools" / "gate").mkdir(parents=True)
+        (grepo / "tools" / "gate" / "expected_ci_snapshot.json").write_text(
+            json.dumps(snap_doc), encoding="utf-8")
+        git = ["git", "-C", str(grepo)]
+        subprocess.run(git + ["init", "-q"], check=True)
+        subprocess.run(git + ["-c", "user.email=o@x", "-c", "user.name=o", "add", "-A"], check=True)
+        subprocess.run(git + ["-c", "user.email=o@x", "-c", "user.name=o", "commit", "-q",
+                              "-m", "base snapshot"], check=True)
+        bsha = subprocess.run(git + ["rev-parse", "HEAD"], capture_output=True,
+                              text=True, check=True).stdout.strip()
+        forged = copy.deepcopy(snap_doc)
+        forged["ci_names"] = forged["ci_names"][:-1]
+        forged["sha256"] = ce._snapshot_payload_digest(forged)
+        os.environ["GATE_ANCHOR_SHA"] = bsha
+        try:
+            prob_bad, _n1 = ce.base_snapshot_problem(root=str(grepo), cand_digest=forged["sha256"])
+            prob_ok, note_ok = ce.base_snapshot_problem(root=str(grepo), cand_digest=snap_dig)
+        finally:
+            os.environ.pop("GATE_ANCHOR_SHA", None)
+        rec("r14b6_base_snapshot_forged_digest_rejected",
+            ("候选自改控制面快照被拒" in prob_bad) and prob_ok == "" and note_ok.startswith("base="),
+            (prob_bad[:90], note_ok))
+        # 快照在控制面摘要内（反例 G）：候选改快照 → _plane_digest 变化 → base 侧 control-plane-change
+        alt = copy.deepcopy(snap_doc)
+        alt["source"] = "candidate-edited-snapshot"
+        alt["sha256"] = ce._snapshot_payload_digest(alt)
+        (grepo / "tools" / "gate" / "expected_ci_snapshot.json").write_text(
+            json.dumps(alt), encoding="utf-8")
+        subprocess.run(git + ["-c", "user.email=o@x", "-c", "user.name=o", "commit", "-q",
+                              "-am", "candidate edits snapshot"], check=True)
+        c2 = subprocess.run(git + ["rev-parse", "HEAD"], capture_output=True,
+                            text=True, check=True).stdout.strip()
+        import tools.gate.context as ctx_mod
+        d1 = ctx_mod._plane_digest(str(grepo), bsha, "tools/gate", "gate-policy.json")
+        d2 = ctx_mod._plane_digest(str(grepo), c2, "tools/gate", "gate-policy.json")
+        rec("r14b6_snapshot_in_control_plane_digest",
+            ce.SNAPSHOT_REL.startswith("tools/gate/")
+            and ctx_mod.DEFAULT_GATE_DIR == "tools/gate"
+            and "tools" in ctx_mod.CONTROL_DIRS and d1 != d2,
+            "digest_changed=%s" % (d1 != d2))
+    finally:
+        for k, v in old_anchor.items():
+            if v is not None:
+                os.environ[k] = v
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     cases = []
 
@@ -814,6 +962,7 @@ def main():
     _keyed_no_key_case(rec)
     _keyed_clean_positive_case(rec)
     _keyed_policy_overlay_shrink_case(rec)
+    _b6_snapshot_cases(rec)
     failed = [c for c in cases if not c[1]]
     for name, ok, detail in cases:
         print("CASE %-56s %s  %s" % (name, "PASS" if ok else "FAIL", detail))
