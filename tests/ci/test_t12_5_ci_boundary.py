@@ -301,21 +301,66 @@ def _ev_doc(statuses, rc):
             "items": items, "rc": rc}
 
 
+def _full_ci_statuses(overrides=None):
+    ce = _load_tool("ci_contract")
+    ov = dict(overrides or {})
+    return [(n, ov.get(n, "pass")) for n in ce.expected_ci_names()]
+
+
+def _full_evidence_statuses(overrides=None):
+    ce = _load_tool("ci_contract")
+    ov = dict(overrides or {})
+    return [(n, ov.get(n, "pass")) for n in ce.expected_evidence_names()]
+
+
 def _ci_contract_cases(rec):
     ce = _load_tool("ci_contract")
-    unv = [("name_hygiene", "unverified"), ("declarations", "unverified"),
-           ("gate_selftests", "unverified"), ("manifest_check", "pass")]
+    unv = _full_ci_statuses({"name_hygiene": "unverified", "declarations": "unverified",
+                             "gate_selftests": "unverified"})
     ok, det = ce.validate_ci(_ci_doc(unv, 2), 2, key_set=False)
     rec("ci_contract_no_key_declared_unverified_ok", ok, det)
-    bad = [("name_hygiene", "unverified"), ("mystery", "unverified"),
-           ("manifest_check", "pass")]
+    bad = _full_ci_statuses({"meta_r3": "unverified"})
     ok2, det2 = ce.validate_ci(_ci_doc(bad, 2), 2, key_set=False)
-    rec("ci_contract_undeclared_unverified_red", not ok2, det2)
-    fail = [("name_hygiene", "fail"), ("manifest_check", "pass")]
+    rec("ci_contract_undeclared_unverified_red",
+        (not ok2) and "unverified" in det2, det2)
+    fail = _full_ci_statuses({"name_hygiene": "fail"})
     ok3, det3 = ce.validate_ci(_ci_doc(fail, 1), 1, key_set=False)
-    rec("ci_contract_real_fail_red", not ok3, det3)
+    rec("ci_contract_real_fail_red", (not ok3) and "FAIL" in det3, det3)
     ok4, det4 = ce.validate_ci(_ci_doc(unv, 2), 2, key_set=True)
     rec("ci_contract_key_set_unverified_red", not ok4, det4)
+    # 迭代13-R13-b6 闭合期望集合：只报 1 项 / 缺项 / 重复多余，即使 rc=2 fail=0 也必须拒绝
+    one = [("manifest_check", "unverified")]
+    ok_one, det_one = ce.validate_ci(_ci_doc(one, 2), 2, key_set=False)
+    rec("ci_contract_partial_one_item_rc2_unverified_red",
+        (not ok_one) and "闭合" in det_one, det_one)
+    one_pass = [("manifest_check", "pass")]
+    ok_one2, det_one2 = ce.validate_ci(_ci_doc(one_pass, 0), 0, key_set=False)
+    rec("ci_contract_single_pass_rc0_red", (not ok_one2) and "闭合" in det_one2, det_one2)
+    full = _full_ci_statuses()
+    missing = full[:-1]
+    ok_m, det_m = ce.validate_ci(_ci_doc(missing, 0), 0, key_set=False)
+    rec("ci_contract_missing_one_expected_red",
+        (not ok_m) and "闭合" in det_m and full[-1][0] in det_m, det_m)
+    dup = full + [(full[0][0], "pass")]
+    ok_d, det_d = ce.validate_ci(_ci_doc(dup, 0), 0, key_set=False)
+    rec("ci_contract_duplicate_extra_red", (not ok_d) and "闭合" in det_d, det_d)
+    with_anchor = full + [("anchor", "pass")]
+    ok_a, det_a = ce.validate_ci(_ci_doc(with_anchor, 0), 0, key_set=False)
+    rec("ci_contract_optional_anchor_tolerated", ok_a, det_a)
+    # 元测试：期望集合由 ci_entry.STEPS / ci_checks.CHECKS 单一权威生成，防止硬编码漂移
+    entry = _load_tool("ci_entry")
+    expect = []
+    for step in entry.STEPS:
+        if len(step) > 2 and step[2]:
+            mod = _load_tool(step[0])
+            checks = getattr(mod, "CHECKS", None)
+            if checks:
+                expect.extend([c[0] for c in checks])
+                continue
+        expect.append(step[0])
+    rec("ci_contract_expected_set_meta_matches_authority",
+        list(ce.expected_ci_names()) == expect and len(expect) >= len(entry.STEPS),
+        "n=%d" % len(expect))
     env = _clean_env(None)
     p = subprocess.run([PY, "tools/ci_entry.py", "--only", "name_hygiene", "declarations",
                         "manifest_check", "--json"], cwd=ROOT, env=env,
@@ -330,15 +375,29 @@ def _ci_contract_cases(rec):
 
 def _evidence_contract_cases(rec):
     ce = _load_tool("ci_contract")
-    statuses = [("make-ci", "unverified")] + [("item%d" % i, "pass") for i in range(18)]
+    statuses = _full_evidence_statuses({"make-ci": "unverified"})
     ok, det = ce.validate_evidence(_ev_doc(statuses, 2), 2, key_set=False)
     rec("evidence_contract_no_key_make_ci_unverified_ok", ok, det)
-    bad = [("other", "unverified")] + [("item%d" % i, "pass") for i in range(18)]
+    bad = _full_evidence_statuses({"git-meta-identity": "unverified"})
     ok2, det2 = ce.validate_evidence(_ev_doc(bad, 2), 2, key_set=False)
-    rec("evidence_contract_undeclared_unverified_red", not ok2, det2)
+    rec("evidence_contract_undeclared_unverified_red",
+        (not ok2) and "unverified" in det2, det2)
     ok3, det3 = ce.validate_evidence(_ev_doc(statuses, 2), 2, key_set=True)
     rec("evidence_contract_key_set_unverified_red", not ok3, det3)
+    # 闭合期望集合：单条/缺项/重复 必须拒绝
+    ok_one, det_one = ce.validate_evidence(_ev_doc([("make-ci", "unverified")], 2), 2, key_set=False)
+    rec("evidence_contract_partial_one_item_rc2_unverified_red",
+        (not ok_one) and "闭合" in det_one, det_one)
+    full = _full_evidence_statuses()
+    ok_m, det_m = ce.validate_evidence(_ev_doc(full[:-1], 0), 0, key_set=False)
+    rec("evidence_contract_missing_one_expected_red",
+        (not ok_m) and "闭合" in det_m, det_m)
+    ok_d, det_d = ce.validate_evidence(_ev_doc(full + [(full[0][0], "pass")], 0), 0, key_set=False)
+    rec("evidence_contract_duplicate_extra_red", (not ok_d) and "闭合" in det_d, det_d)
     ev = _load_tool("evidence")
+    rec("evidence_contract_expected_set_meta_matches_item_table",
+        list(ce.expected_evidence_names()) == list(ev.ITEM_TABLE),
+        "n=%d" % len(ev.ITEM_TABLE))
     out2 = "SUMMARY pass=1 fail=0 unverified=2 skip=0 of 3 checks\n"
     p2 = subprocess.CompletedProcess([], 2, out2, "")
     _ok, _ev, unv = ev._target_verdict("make-ci", "SUMMARY pass=", p2, out2.strip(), 0.1)
@@ -346,6 +405,59 @@ def _evidence_contract_cases(rec):
     ok1, _ev1, unv1 = ev._target_verdict("make-ci", "SUMMARY pass=", p1, out2.strip(), 0.1)
     rec("evidence_target_make_ci_rc2_unverified_rc1_fail",
         unv is True and ok1 is False and unv1 is False, (unv, ok1, unv1))
+
+
+def _runner_classify_cases(rec):
+    """迭代13-R13-b6：run_gate_selftests 分类合成夹具（端到端跑 runner main）。"""
+    runner = _load_tool("run_gate_selftests")
+    tmp = tempfile.mkdtemp(prefix="t125_runner_")
+    old_root = runner.ROOT
+    old_key = os.environ.pop(KEY_REF, None)
+    try:
+        base = pathlib.Path(tmp)
+        (base / "tools" / "gate").mkdir(parents=True)
+        (base / "tools" / "__init__.py").write_text("", encoding="utf-8")
+        (base / "tools" / "gate" / "__init__.py").write_text("", encoding="utf-8")
+        # fake1：同时输出结构化 UNVERIFIED(name-key) + FAIL 行 + exit1 → 必须 fail
+        (base / "tools" / "gate" / "fake_mixed_selftest.py").write_text(
+            "print('UNVERIFIED(name-key)：synthetic')\nprint('FAIL synthetic real failure')\n"
+            "import sys\nsys.exit(1)\n", encoding="utf-8")
+        # fake2：纯结构化 name-key + exit2 → unverified(name-key)
+        (base / "tools" / "gate" / "fake_pure_selftest.py").write_text(
+            "print('UNVERIFIED(name-key)：synthetic')\nimport sys\nsys.exit(2)\n", encoding="utf-8")
+        # fake3：exit1 即使带 marker 也不算 unverified
+        (base / "tools" / "gate" / "fake_rc1_selftest.py").write_text(
+            "print('UNVERIFIED(name-key)：synthetic')\nimport sys\nsys.exit(1)\n", encoding="utf-8")
+        # fake4：自由文本非行首 marker + exit2 → fail（不从自由文本猜）
+        (base / "tools" / "gate" / "fake_midline_selftest.py").write_text(
+            "print('note: UNVERIFIED(name-key) appears mid-line')\nimport sys\nsys.exit(2)\n",
+            encoding="utf-8")
+        runner.ROOT = tmp
+        import contextlib
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc1 = runner.main(["--only", "fake_mixed_selftest"])
+            out1 = buf.getvalue()
+        rec("runner_mixed_unverified_fail_rc1_is_fail",
+            rc1 == 1 and "fail=1" in out1 and "unverified=0" in out1, out1.strip()[-160:])
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc2 = runner.main(["--only", "fake_pure_selftest"])
+            out2 = buf.getvalue()
+        rec("runner_pure_name_key_rc2_unverified",
+            rc2 == 2 and "unverified=1" in out2 and "fail=0" in out2, out2.strip()[-160:])
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc3 = runner.main(["--only", "fake_rc1_selftest"])
+            out3 = buf.getvalue()
+        rec("runner_rc1_with_marker_still_fail", rc3 == 1 and "fail=1" in out3, out3.strip()[-160:])
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc4 = runner.main(["--only", "fake_midline_selftest"])
+            out4 = buf.getvalue()
+        rec("runner_midline_marker_not_unverified", rc4 == 1 and "fail=1" in out4,
+            out4.strip()[-160:])
+    finally:
+        runner.ROOT = old_root
+        if old_key is not None:
+            os.environ[KEY_REF] = old_key
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _keyed_positive_case(rec):
@@ -473,6 +585,7 @@ def main():
     _static_cases(rec)
     _ci_contract_cases(rec)
     _evidence_contract_cases(rec)
+    _runner_classify_cases(rec)
     _keyed_positive_case(rec)
     _keyed_hit_case(rec)
     _keyed_decl_case(rec)

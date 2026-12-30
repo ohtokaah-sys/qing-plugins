@@ -19,16 +19,88 @@
   python3 tools/ci_contract.py ci
   python3 tools/ci_contract.py evidence
 """
+import importlib.util
 import json
 import os
 import subprocess
 import sys
+from collections import Counter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = sys.executable or "python3"
 DECLARED_CI_UNVERIFIED = ("name_hygiene", "declarations", "gate_selftests")
 DECLARED_EVIDENCE_UNVERIFIED = ("make-ci",)
 LEGAL = ("pass", "fail", "skip", "unverified")
+OPTIONAL_CI_NAMES = ("anchor",)
+
+
+def _load_repo_tool(relname):
+    """按文件路径载入仓库内工具模块（不污染 sys.path，取权威常量）。"""
+    path = os.path.join(ROOT, "tools", relname + ".py")
+    spec = importlib.util.spec_from_file_location("_ci_contract_" + relname.replace("/", "_"), path)
+    if spec is None or spec.loader is None:
+        raise ImportError("cannot load tools/%s.py" % relname)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def expected_ci_names():
+    """权威期望名多重集：由 ci_entry.STEPS 生成（jsonable 步骤展开其 CHECKS 子检查名）。
+
+    非 jsonable：step 名；jsonable：模块定义 CHECKS → 各子检查名，否则用 step 名。
+    不硬编码步骤/子检查名单，避免上游新增步骤时漂移（元测试见 tests/ci/test_t12_5_ci_boundary.py）。
+    """
+    entry = _load_repo_tool("ci_entry")
+    names = []
+    for step in entry.STEPS:
+        name = step[0]
+        jsonable = bool(step[2]) if len(step) > 2 else False
+        if jsonable:
+            mod = _load_repo_tool(name)
+            checks = getattr(mod, "CHECKS", None)
+            if checks:
+                for c in checks:
+                    names.append(c[0] if isinstance(c, (tuple, list)) else getattr(c, "name", str(c)))
+                continue
+        names.append(name)
+    return tuple(names)
+
+
+def expected_evidence_names():
+    """权威期望名：evidence.ITEM_TABLE。"""
+    ev = _load_repo_tool("evidence")
+    return tuple(str(n) for n in ev.ITEM_TABLE)
+
+
+def _closure_problem(got_names, expected, optional=()):
+    """闭合校验：期望多重集必须精确命中；optional 名字可缺可多（至多 1 次）。"""
+    got = Counter(got_names)
+    exp = Counter(expected)
+    missing = []
+    for name, count in exp.items():
+        have = got.get(name, 0)
+        if have < count:
+            missing.extend([name] * (count - have))
+    extra = []
+    for name, count in got.items():
+        if name in exp:
+            if count > exp[name]:
+                extra.extend([name] * (count - exp[name]))
+        elif name in optional:
+            limit = sum(1 for o in optional if o == name)
+            if count > limit:
+                extra.extend([name] * (count - limit))
+        else:
+            extra.extend([name] * count)
+    if missing or extra:
+        parts = []
+        if missing:
+            parts.append("缺少 %d 项 %r" % (len(missing), sorted(set(missing))[:8]))
+        if extra:
+            parts.append("多余/重复 %d 项 %r" % (len(extra), sorted(set(extra))[:8]))
+        return "期望集合不闭合：" + "；".join(parts)
+    return ""
 
 
 def _last_json_line(text):
@@ -88,6 +160,15 @@ def validate_ci(doc, proc_rc, key_set):
     ok, why = _check_ci_envelope(doc, proc_rc)
     if not ok:
         return False, why
+    try:
+        expected = expected_ci_names()
+    except Exception as exc:
+        return False, "期望集合推导失败（fail-closed）：%r" % (exc,)
+    if not expected:
+        return False, "期望集合为空（fail-closed）"
+    closure = _closure_problem([str(c.get("name")) for c in doc["checks"]], expected, OPTIONAL_CI_NAMES)
+    if closure:
+        return False, closure
     s = doc["summary"]
     if s["fail"]:
         bad = [c.get("name") for c in doc["checks"] if c.get("status") == "fail"]
@@ -135,6 +216,15 @@ def validate_evidence(doc, proc_rc, key_set):
     counts, statuses = _check_evidence_items(items)
     if counts is None:
         return False, statuses
+    try:
+        expected = expected_evidence_names()
+    except Exception as exc:
+        return False, "期望集合推导失败（fail-closed）：%r" % (exc,)
+    if not expected:
+        return False, "期望集合为空（fail-closed）"
+    closure = _closure_problem([n for n, _st in statuses], expected)
+    if closure:
+        return False, closure
     if summary.get("fail") != counts["fail"] or summary.get("pass") != counts["pass"]:
         return False, "summary 计数与 items 不一致"
     if summary.get("unverified") != counts["unverified"]:

@@ -10,12 +10,17 @@
 import argparse
 import glob
 import os
+import re
 import subprocess
 import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_TIMEOUT = 300   # 本机实测 t2/t4c1/t4dfix4a >150s；300s/模块预算
+# 结构化标记：整行以独立 UNVERIFIED(name-key) 开头（可跟冒号/空白/行尾）；不从自由文本任意位置猜
+_RE_KEY_MARKER = re.compile(r"^UNVERIFIED\(name-key\)(?:[:：\s]|$)")
+# 真实失败行：行首 FAIL（FAIL / FAIL: / FAIL| / FAIL 空格 等）；任何一条都不得归 unverified
+_RE_FAIL_LINE = re.compile(r"^FAIL(?:[:\s|]|$)")
 
 
 def _mods(only=None):
@@ -26,14 +31,28 @@ def _mods(only=None):
     return names
 
 
+def _lines(out):
+    return [line.strip() for line in (out or "").splitlines()]
+
+
 def _has_explicit_key_marker(out):
-    """仅认独立 UNVERIFIED(name-key*) 标记行；子检查 detail 偶然提及 name-key 不得掩盖真实 fail。"""
-    return any(line.strip().startswith("UNVERIFIED(name-key") for line in (out or "").splitlines())
+    """仅认行首独立 UNVERIFIED(name-key) 结构化标记行。"""
+    return any(_RE_KEY_MARKER.match(line) for line in _lines(out))
+
+
+def _has_fail_marker(out):
+    """任何行首 FAIL 行 = 真实失败信号。"""
+    return any(_RE_FAIL_LINE.match(line) for line in _lines(out))
 
 
 def _classify(rc, out, key_set):
+    # 真实 FAIL 行/非零退出/timeout/异常永远 fail；rc=1 无论输出什么都不算 unverified
+    if _has_fail_marker(out):
+        return "fail"
     if rc == 0:
         return "pass"
+    if rc == 1:
+        return "fail"
     if not key_set and _has_explicit_key_marker(out):
         return "unverified(name-key)"
     return "fail"
@@ -56,6 +75,8 @@ def main(argv=None):
             tail = (p.stdout or p.stderr or "").strip().splitlines()[-1:] or [""]
         except subprocess.TimeoutExpired:
             st, tail = "timeout", ["timeout>%ds" % args.timeout]
+        except Exception as exc:
+            st, tail = "fail", ["exception: %r" % (exc,)]
         counts["unverified" if st.startswith("unverified") else st] += 1
         print("%-28s %s rc=%s %s" % (m, st, "?" if st == "timeout" else "", tail[0][-160:]))
         if st in ("fail", "timeout"):

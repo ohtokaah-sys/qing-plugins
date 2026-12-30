@@ -66,6 +66,7 @@ jobs:
         run: python -m pip install --quiet pyyaml && python -c "import yaml; print('pyyaml', yaml.__version__)"
       - name: make ci（候选树无 key；T12-3 契约守卫）
         run: python3 tools/ci_contract.py ci
+        timeout-minutes: 35   # 迭代13-R13-b6：ci_entry 全链（含 40+ 套 gate selftests）单步预算 35min；job 40min 留 5min 收尾
         env:
           PYTHONDONTWRITEBYTECODE: "1"
 
@@ -96,6 +97,7 @@ jobs:
         run: python -m pip install --quiet pyyaml && python -c "import yaml; print('pyyaml', yaml.__version__)"
       - name: make evidence（候选树无 key；T12-3 契约守卫）
         run: python3 tools/ci_contract.py evidence
+        timeout-minutes: 35   # 迭代13-R13-b6：evidence 内含 make ci 全链重跑，单步预算 35min；job 40min 留 5min 收尾
         env:
           PYTHONDONTWRITEBYTECODE: "1"
 
