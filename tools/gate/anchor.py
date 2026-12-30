@@ -277,6 +277,7 @@ MODE_INVARIANTS = {
     "release": frozenset(("SELF", "REACHABLE", "HEAD_BINDING", "STRICT_ANCESTOR", "EVENT_TRUSTED",
                           "EVENT_NAME_MATCH")),
     "local-audit": frozenset(("SELF", "REACHABLE")),
+    "provider": frozenset(("SELF", "REACHABLE", "PROTECTED_REF", "STRICT_ANCESTOR")),
 }
 
 
@@ -387,10 +388,14 @@ def event_anchor_sha(event):
     pr = event.get("pull_request") or {}
     base = pr.get("base") if isinstance(pr, dict) else None
     sha = base.get("sha") if isinstance(base, dict) else ""
-    if isinstance(sha, str) and _HEX40.match(sha) and sha != ZERO_SHA:
+    if isinstance(sha, str) and sha and sha != ZERO_SHA:
+        if not _HEX40.match(sha):
+            return "", "event:bad-sha(pull_request.base.sha 需完整 40-hex，缩写/非法拒绝)"
         return sha, "event:pull_request.base.sha"
     before = event.get("before")
-    if isinstance(before, str) and _HEX40.match(before) and before != ZERO_SHA:
+    if isinstance(before, str) and before and before != ZERO_SHA:
+        if not _HEX40.match(before):
+            return "", "event:bad-sha(before 需完整 40-hex，缩写/非法拒绝)"
         return before, "event:before"
     return "", "event:no-anchor(before=0/absent)"
 
@@ -543,6 +548,17 @@ def _anchor_release(repo, h, event, policy_raw=None):
     return _ok(cand, "tag:%s" % cand_tag)
 
 
+def _anchor_provider(repo, h, base, event, protected_refs=None):
+    """B3 4-F-01：api/ledger 候选锚 handler（不变量统一由 MODE_INVARIANTS 跑）。"""
+    if not isinstance(base, str) or not base:
+        return _bad("ANCHOR_MISSING", "provider anchor sha missing")
+    if base == ZERO_SHA:
+        return _bad("ANCHOR_ZERO", "zero sha is not an anchor")
+    if not _HEX40.match(base):
+        return _bad("ANCHOR_MISSING", "provider sha 需完整 40-hex（缩写拒绝）: %r" % (base[:24],))
+    return _ok(base, "provider")
+
+
 def _anchor_local(repo, h, base):
     if base is None:
         return _bad("LOCAL_BASE_REQUIRED", "local-audit requires explicit --base <sha>", local_only=True)
@@ -571,6 +587,7 @@ def resolve_anchor(repo, *, mode, event=None, base=None, head=None, ci_trusted=N
         "push-main": lambda: _anchor_push(repo, h, event, ci_trusted, protected_refs),
         "release": lambda: _anchor_release(repo, h, event, policy_raw),
         "local-audit": lambda: _anchor_local(repo, h, base),
+        "provider": lambda: _anchor_provider(repo, h, base, event, protected_refs),
     }
     d = handlers[mode]()
     if d.rc != 0 or not d.sha:

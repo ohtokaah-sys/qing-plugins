@@ -149,17 +149,25 @@ def _resolve_event(anchor_cfg, event_file=None, ci_trusted=False, event_name=Non
     if not isinstance(ev_name, str) or ev_name not in A.EVENT_NAMES_OK:
         return "", "event:event-name-untrusted(event_name=%r 不在 %r)" % (ev_name, A.EVENT_NAMES_OK)
     path = event_file or os.environ.get("GITHUB_EVENT_PATH") or ""
+    data = _read_event_file(path)
+    if data is None:
+        if not path or not os.path.isfile(path):
+            return "", "no-event-file"
+        return "", "bad-event-json"
+    return A.event_anchor_sha(data)
+
+
+def _read_event_file(event_file=None):
+    """读 event JSON → dict；缺失/坏 JSON → None（fail-closed）。"""
+    path = event_file or os.environ.get("GITHUB_EVENT_PATH") or ""
     if not path or not os.path.isfile(path):
-        return "", "no-event-file"
-    data = None
+        return None
     try:
         with open(path, "r", encoding="utf-8") as fh:
             data = json.load(fh)
     except Exception:  # noqa: BLE001 - 坏 event → UNVERIFIED
-        data = None
-    if not isinstance(data, dict):
-        return "", "bad-event-json"
-    return A.event_anchor_sha(data)
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def _resolve_api(anchor_cfg, repo_cfg, repo):
@@ -280,8 +288,9 @@ def _resolve_ledger(anchor_cfg, repo):
             return "", "ledger:bad-line-%d" % i
         sh = str(rec.get("sha") or "")
         pv = str(rec.get("prev") or "")
-        if len(sh) < 7 or pv != prev:
-            return "", "ledger:chain-broken-at-%d" % i
+        # B3 4-F-01：链条目只认完整 40-hex（缩写 SHA 拒绝）；prev 必须严格等于上一条
+        if not _gate_anchor()._HEX40.match(sh) or pv != prev:
+            return "", "ledger:chain-broken-at-%d(sha 需完整 40-hex，缩写拒绝)" % i
         prev = sh
         last = sh
     if not last:
@@ -315,10 +324,34 @@ def resolve(anchor_cfg, repo_cfg=None, identity_cfg=None, repo=".", event_file=N
     else:
         return {"rc": RC_UNVERIFIED, "sha": "", "source": "", "error": "unknown anchor provider %r" % (prov,)}
     if not sha:
-        return {"rc": RC_UNVERIFIED, "sha": "", "source": src, "error": src or "no-anchor"}
-    if not _commit(repo, sha):
-        return {"rc": RC_UNVERIFIED, "sha": "", "source": src, "error": "anchor-not-in-object-db:" + sha}
-    return {"rc": RC_OK, "sha": sha, "source": src, "error": ""}
+        return {"rc": RC_UNVERIFIED, "sha": "", "source": src, "error": src or "no-anchor",
+                "reason": (src or "no-anchor").split("(")[0]}
+    # 迭代14 B3 4-F-01：event/api/ledger 三路径不再自有第二套语义 —— 全部经
+    # tools/gate/anchor.py resolve_anchor 同一套不变量（SELF/STRICT_ANCESTOR/HEAD_BINDING/
+    # ABBREV-SHA 拒绝/PROTECTED_REF/事件名与信任）；tag 已共享（_resolve_tag→anchor 验签），保持。
+    if prov != "tag":
+        A = _gate_anchor()
+        d = None
+        if prov == "event":
+            data = _read_event_file(event_file)
+            ev_name = A._event_name_of(event_name)
+            mode = {"pull_request": "pr", "pull_request_target": "pr",
+                    "push": "push-main", "release": "release"}.get(ev_name)
+            if mode is None:
+                return {"rc": RC_UNVERIFIED, "sha": "", "source": src,
+                        "error": "ANCHOR_EVENT_NAME_MISMATCH: event_name=%r" % (ev_name,),
+                        "reason": "ANCHOR_EVENT_NAME_MISMATCH"}
+            d = A.resolve_anchor(repo, mode=mode, event=data, head=None, ci_trusted=ci_trusted,
+                                 protected_refs=(repo_cfg or {}).get("protected_refs"),
+                                 event_name=ev_name)
+        elif prov in ("api", "ledger"):
+            d = A.resolve_anchor(repo, mode="provider", base=sha,
+                                 event={"ref": anchor_cfg.get("ref") or ""},
+                                 protected_refs=(repo_cfg or {}).get("protected_refs"))
+        if d is not None and (d.rc != 0 or d.sha != sha):
+            return {"rc": RC_UNVERIFIED, "sha": "", "source": src,
+                    "error": "%s: %s" % (d.reason, d.detail), "reason": d.reason}
+    return {"rc": RC_OK, "sha": sha, "source": src, "error": "", "reason": ""}
 
 
 def load_policy(path):
@@ -373,6 +406,7 @@ def _selftest() -> int:
     bare = os.path.join(tmp, "server.git")
     g("clone", "-q", "--bare", repo, bare)
     g("remote", "add", "origin", bare)
+    g("push", "-q", "origin", "HEAD:refs/heads/feature")
 
     policy_base = {"version": 1,
                    "repo": {"provider": "generic-git", "slug": "acme/widget",
@@ -381,20 +415,39 @@ def _selftest() -> int:
                                 "allowed_bot_idents": [], "allowed_sha_exceptions": [],
                                 "signed_commits": "off", "allowed_signing_keys": []}}
 
-    # api
-    a = dict(policy_base["anchor"] if "anchor" in policy_base else {})
-    r = resolve({"provider": "api", "ref": "refs/heads/main"}, policy_base["repo"], policy_base["identity"], repo=repo)
-    ok("api-ls-remote-protected-ref", r["rc"] == 0 and len(r["sha"]) >= 7 and "ls-remote" in r["source"], repr(r))
+    # api：B3 4-F-01 — 远程 protected ref tip 必须是 HEAD 的严格祖先（self-anchor 拒绝）
+    api_cfg = {"provider": "api", "ref": "refs/heads/main"}
+    r_self = resolve(api_cfg, policy_base["repo"], policy_base["identity"], repo=repo)
+    ok("api-self-anchor-rc2", r_self["rc"] == 2 and r_self.get("reason") == "ANCHOR_SELF", repr(r_self))
+    # 本地推进 c3（不推送）→ bare main(c2) 成为 HEAD(c3) 的严格祖先
+    open(os.path.join(repo, "b.txt"), "w").write("3\n")
+    g("add", "-A"); g("commit", "-q", "-m", "c3")
+    c3 = _commit(repo, "HEAD")
+    r = resolve(api_cfg, policy_base["repo"], policy_base["identity"], repo=repo)
+    ok("api-ls-remote-protected-ref",
+       r["rc"] == 0 and len(r["sha"]) == 40 and "ls-remote" in r["source"], repr(r))
     ok("api-sha-is-main-tip", r["sha"] == _commit(bare, "refs/heads/main"), "got=" + r["sha"][:8])
+    r_unprot = resolve({"provider": "api", "ref": "refs/heads/feature"},
+                       policy_base["repo"], policy_base["identity"], repo=repo)
+    ok("api-unprotected-ref-rc2",
+       r_unprot["rc"] == 2 and r_unprot.get("reason") == "ANCHOR_REF_NOT_PROTECTED", repr(r_unprot))
 
     # api unreachable URL → rc=2
     r2 = resolve({"provider": "api", "ref": "refs/heads/main"},
                  {"provider": "generic-git", "slug": "acme/widget", "remote_url": "/nonexistent/x.git"}, {}, repo=repo)
     ok("api-unreachable-rc2", r2["rc"] == 2, repr(r2))
 
-    # event json (PR base) → 仅显式 ci_trusted=True 才 rc0；env 伪造 rc2；事件名不合法 rc2
+    # 孤儿提交（非 HEAD 祖先）
+    g("checkout", "-q", "--orphan", "side")
+    open(os.path.join(repo, "side.txt"), "w").write("s\n")
+    g("add", "side.txt"); g("commit", "-q", "-m", "orphan")
+    side = _commit(repo, "HEAD")
+    g("checkout", "-q", "main")
+
+    # event json (PR base+head binding) → 仅显式 ci_trusted=True 且 full invariants 才 rc0
     ev = os.path.join(tmp, "ev1.json")
-    json.dump({"pull_request": {"base": {"sha": c1}}}, open(ev, "w"))
+    json.dump({"pull_request": {"base": {"sha": c1, "ref": "refs/heads/main"},
+                                "head": {"sha": c3, "ref": "refs/heads/main"}}}, open(ev, "w"))
     r3 = resolve({"provider": "event"}, policy_base["repo"], {}, repo=repo, event_file=ev)
     ok("event-env-forged-rc2", r3["rc"] == 2, repr(r3))
     r3b = resolve({"provider": "event"}, policy_base["repo"], {}, repo=repo, event_file=ev, ci_trusted=True)
@@ -406,6 +459,35 @@ def _selftest() -> int:
     json.dump({"before": "0" * 40}, open(ev0, "w"))
     r4 = resolve({"provider": "event"}, policy_base["repo"], {}, repo=repo, event_file=ev0, ci_trusted=True)
     ok("event-before-zero-rc2", r4["rc"] == 2, repr(r4))
+
+    # B3 4-F-01 四反例：直接 resolve(...) → rc=2 且 reason 明确
+    ev_self = os.path.join(tmp, "ev_self.json")
+    json.dump({"pull_request": {"base": {"sha": c3, "ref": "refs/heads/main"},
+                                "head": {"sha": c3, "ref": "refs/heads/main"}}}, open(ev_self, "w"))
+    rb_self = resolve({"provider": "event"}, policy_base["repo"], {}, repo=repo, event_file=ev_self,
+                      ci_trusted=True, event_name="pull_request")
+    ok("event-self-anchor-rc2", rb_self["rc"] == 2 and rb_self.get("reason") == "ANCHOR_SELF", repr(rb_self))
+    ev_orphan = os.path.join(tmp, "ev_orphan.json")
+    json.dump({"pull_request": {"base": {"sha": side, "ref": "refs/heads/main"},
+                                "head": {"sha": c3, "ref": "refs/heads/main"}}}, open(ev_orphan, "w"))
+    rb_orphan = resolve({"provider": "event"}, policy_base["repo"], {}, repo=repo, event_file=ev_orphan,
+                        ci_trusted=True, event_name="pull_request")
+    ok("event-non-ancestor-rc2",
+       rb_orphan["rc"] == 2 and rb_orphan.get("reason") == "ANCHOR_NOT_ANCESTOR", repr(rb_orphan))
+    ev_nohead = os.path.join(tmp, "ev_nohead.json")
+    json.dump({"pull_request": {"base": {"sha": c1, "ref": "refs/heads/main"}}}, open(ev_nohead, "w"))
+    rb_nohead = resolve({"provider": "event"}, policy_base["repo"], {}, repo=repo, event_file=ev_nohead,
+                        ci_trusted=True, event_name="pull_request")
+    ok("event-missing-head-binding-rc2",
+       rb_nohead["rc"] == 2 and rb_nohead.get("reason") == "ANCHOR_MISSING"
+       and "head" in rb_nohead.get("error", ""), repr(rb_nohead))
+    ev_abbrev = os.path.join(tmp, "ev_abbrev.json")
+    json.dump({"pull_request": {"base": {"sha": c1[:12], "ref": "refs/heads/main"},
+                                "head": {"sha": c3, "ref": "refs/heads/main"}}}, open(ev_abbrev, "w"))
+    rb_abbrev = resolve({"provider": "event"}, policy_base["repo"], {}, repo=repo, event_file=ev_abbrev,
+                        ci_trusted=True, event_name="pull_request")
+    ok("event-abbrev-sha-rc2",
+       rb_abbrev["rc"] == 2 and "40-hex" in rb_abbrev.get("error", ""), repr(rb_abbrev))
 
     # tag：无签名 tag → rc2；带 prefix 要求
     g("tag", "gate-base-1")
@@ -433,6 +515,12 @@ def _selftest() -> int:
     r8 = resolve({"provider": "ledger", "ref": "refs/heads/main", "ledger_path": ".gate/ledger.jsonl"},
                  policy_base["repo"], {}, repo=repo)
     ok("ledger-broken-chain-rc2", r8["rc"] == 2, repr(r8))
+    sh_bad2 = _commit(repo, "HEAD")
+    commit_ledger([{"prev": "0" * 40, "sha": sh_bad2[:12]}])
+    r8b = resolve({"provider": "ledger", "ref": "refs/heads/main", "ledger_path": ".gate/ledger.jsonl"},
+                  policy_base["repo"], {}, repo=repo)
+    ok("ledger-abbrev-sha-rc2",
+       r8b["rc"] == 2 and "40-hex" in r8b.get("error", ""), repr(r8b))
 
     # replace 对象 → rc2（禁 replace）
     if c1:
