@@ -4,6 +4,7 @@
 
 不读真实密钥；keyed 正/负例全部使用临时合成 policy + 合成 key。
 """
+import contextlib
 import copy
 import hashlib
 import hmac
@@ -18,6 +19,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unicodedata
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -631,6 +633,140 @@ def _static_cases(rec):
         audit_gate(gate3, GATE.read_text())[:2])
 
 
+def _procs_with_marker(marker):
+    """R14-B1：扫 /proc/*/cmdline 找含 marker 的存活进程（僵尸 cmdline 为空，不计）。"""
+    hits = []
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            with open("/proc/%s/cmdline" % name, "rb") as fh:
+                cl = fh.read().decode("utf-8", "replace")
+        except OSError:
+            continue
+        if marker in cl:
+            hits.append(int(name))
+    return hits
+
+
+def _wait_no_marker(marker, timeout_s=3.0):
+    deadline = time.time() + timeout_s
+    while True:
+        hits = _procs_with_marker(marker)
+        if not hits or time.time() >= deadline:
+            return hits
+        time.sleep(0.05)
+
+
+def _agg_selftest_clean_clone_case(rec):
+    """R14-B1 2-F-05：干净副本（无 .git/缓存）里 `python3 -m tools.gate.selftest` RC0，runner --only selftest 记录真实 rc=0。"""
+    td = tempfile.mkdtemp(prefix="r14b1_clean_")
+    try:
+        dst = os.path.join(td, "repo")
+        ignore = shutil.ignore_patterns(".git", "__pycache__", ".pytest_cache", "*.pyc", ".bak", "*.bak")
+        shutil.copytree(str(ROOT), dst, ignore=ignore, dirs_exist_ok=True)
+        env = {"PATH": os.environ.get("PATH") or os.defpath, "TMPDIR": td,
+               "PYTHONDONTWRITEBYTECODE": "1"}
+        p = subprocess.run([PY, "-B", "-m", "tools.gate.selftest"], cwd=dst, env=env,
+                           capture_output=True, text=True, timeout=180)
+        out = (p.stdout or "") + (p.stderr or "")
+        rec("r14b1_agg_selftest_clean_copy_rc0",
+            p.returncode == 0 and "SELFTEST total=" in out and "fail=0" in out,
+            (p.returncode, (out.strip().splitlines()[-1:] or [""])[0]))
+        pr = subprocess.run(
+            [PY, "-B", "tools/run_gate_selftests.py", "--only", "selftest", "--timeout", "120"],
+            cwd=dst, env=env, capture_output=True, text=True, timeout=180)
+        rout = (pr.stdout or "") + (pr.stderr or "")
+        rec("r14b1_runner_only_selftest_real_rc",
+            pr.returncode == 0 and out.count("SELFTEST total=") >= 1
+            and "pass=1 fail=0" in rout and "selftest" in rout and "rc=0" in rout,
+            (pr.returncode, (rout.strip().splitlines()[-1:] or [""])[0]))
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+
+
+def _runner_procgroup_cases(rec):
+    """R14-B1 2-F-06/7-N02：runner 超时/失败/成功都不留孙进程，SUMMARY 行记录真实 rc（无 rc=?）。"""
+    runner = _load_tool("run_gate_selftests")
+    tmp = tempfile.mkdtemp(prefix="r14b1_runnerpg_")
+    old_root = runner.ROOT
+    try:
+        base = pathlib.Path(tmp)
+        (base / "tools" / "gate").mkdir(parents=True)
+        (base / "tools" / "__init__.py").write_text("", encoding="utf-8")
+        (base / "tools" / "gate" / "__init__.py").write_text("", encoding="utf-8")
+        m = "r14b1_orphan_marker_%d" % os.getpid()
+        spawn = "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)', %r])\n"
+
+        def fake(name, body):
+            (base / "tools" / "gate" / (name + ".py")).write_text(body, encoding="utf-8")
+
+        fake("fake_hang_selftest",
+             "import subprocess, sys, time\n" + spawn % (m + "_hang") + "time.sleep(120)\n")
+        # 失败/成功用例里孙进程脱离管道（DEVNULL），否则 communicate 会等管道 EOF
+        (base / "tools" / "gate" / "fake_fail_selftest.py").write_text(
+            "import subprocess, sys\nprint('FAIL synthetic real failure')\n"
+            "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)', %r],\n"
+            "                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+            "sys.exit(1)\n" % (m + "_fail"), encoding="utf-8")
+        (base / "tools" / "gate" / "fake_ok_selftest.py").write_text(
+            "import subprocess, sys\nprint('CASE synthetic PASS')\n"
+            "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)', %r],\n"
+            "                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+            "sys.exit(0)\n" % (m + "_ok"), encoding="utf-8")
+        runner.ROOT = tmp
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc_h = runner.main(["--only", "fake_hang_selftest", "--timeout", "2"])
+            out_h = buf.getvalue()
+        rec("r14b1_runner_timeout_status_and_no_qmark_rc",
+            rc_h == 1 and "timeout=1" in out_h and "fake_hang_selftest" in out_h
+            and "timeout " in out_h and "rc=?" not in out_h, (rc_h, out_h.strip()[-140:]))
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc_f = runner.main(["--only", "fake_fail_selftest", "--timeout", "60"])
+            out_f = buf.getvalue()
+        rec("r14b1_runner_fail_records_real_rc",
+            rc_f == 1 and "fail=1" in out_f and "rc=1" in out_f and "rc=?" not in out_f,
+            (rc_f, out_f.strip()[-140:]))
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc_o = runner.main(["--only", "fake_ok_selftest", "--timeout", "60"])
+            out_o = buf.getvalue()
+        rec("r14b1_runner_pass_records_real_rc",
+            rc_o == 0 and "pass=1" in out_o and "rc=0" in out_o, (rc_o, out_o.strip()[-140:]))
+        leaked = []
+        for suf in ("_hang", "_fail", "_ok"):
+            leaked += _wait_no_marker(m + suf)
+        rec("r14b1_runner_no_orphan_grandchildren", not leaked, "leaked=%r" % (leaked,))
+    finally:
+        runner.ROOT = old_root
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _data_subject_probe_procgroup_case(rec):
+    """R14-B1 8-F-04：data_subject._probe 超时走进程组回收（rc=2 语义不变、无残留孙进程、预算单源）。"""
+    ds = __import__("tools.gate.checks.data_subject", fromlist=["_probe"])
+    tm = __import__("tools.gate.timeouts", fromlist=["PROBE_TIMEOUT_S"])
+    rec("r14b1_data_subject_probe_budget_single_source",
+        ds._probe.__defaults__ and ds._probe.__defaults__[0] == tm.PROBE_TIMEOUT_S,
+        repr(ds._probe.__defaults__))
+    td = tempfile.mkdtemp(prefix="r14b1_probe_")
+    try:
+        marker = "r14b1_probe_marker_%d" % os.getpid()
+        modname = "r14b1_fake_probe_mod"
+        (pathlib.Path(td) / (modname + ".py")).write_text(
+            "import subprocess, sys, time\n"
+            "def main(argv=None):\n"
+            "    subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)', %r])\n"
+            "    time.sleep(120)\n"
+            "    return 0\n" % marker, encoding="utf-8")
+        rc, tail = ds._probe(td, modname, [], timeout_s=1, cwd=td)
+        rec("r14b1_data_subject_probe_timeout_rc2",
+            rc == 2 and str(tail).startswith("timeout after 1"), (rc, tail))
+        leaked = _wait_no_marker(marker)
+        rec("r14b1_data_subject_probe_timeout_no_orphan", not leaked, "leaked=%r" % (leaked,))
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+
+
 def main():
     cases = []
 
@@ -641,6 +777,9 @@ def main():
     _ci_contract_cases(rec)
     _evidence_contract_cases(rec)
     _runner_classify_cases(rec)
+    _agg_selftest_clean_clone_case(rec)
+    _runner_procgroup_cases(rec)
+    _data_subject_probe_procgroup_case(rec)
     _keyed_positive_case(rec)
     _keyed_hit_case(rec)
     _keyed_decl_case(rec)

@@ -75,11 +75,19 @@ def mutated_verdict_module():
     mp = os.path.join(td, "mutated_verdict.py")
     with open(mp, "w", encoding="utf-8") as f:
         f.write(mutated)
-    spec = importlib.util.spec_from_file_location("mutated_verdict", mp)
+    # R14-B1 2-F-05：变异体保留包限定名（tools.gate.*），否则其相对导入
+    # （from .timeouts import TOP_RC）在无父包上下文时 ImportError → 聚合 selftest 误红。
+    _pkg = __package__ or "tools.gate"
+    _mod_name = _pkg + "._mutated_verdict_selftest"
+    spec = importlib.util.spec_from_file_location(_mod_name, mp)
     if spec is None or spec.loader is None:
         return None, "cannot build module spec for mutation"
     mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    sys.modules[_mod_name] = mod
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        sys.modules.pop(_mod_name, None)
     return mod, None
 
 
