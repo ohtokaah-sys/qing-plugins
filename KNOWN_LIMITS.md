@@ -415,9 +415,9 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
   时作 env_derived 根；任何「根 inside 仓树 / 仓树 inside 根」双向包含 → 拒绝。显式根只能走 `register_trusted_root()`
   （写 `TRUSTED-ROOT-EXPLICIT` 日志），不经 env。
 - **披露：`HERMES_S2D_EXEMPT_EXTRA` 是用户可配置的扩权开关**（env，`:` 分隔）。它给 s2d 豁免前缀表追加前缀——
-  即让这些路径不经 §2D 备份/回滚流程即可写；命中否决区（`~/kaah`、`~/.hermes/{memories,state}`、`/mnt/nas/`、
+  即让这些路径不经 §2D 备份/回滚流程即可写；命中否决区（`~/<home>`、`~/.hermes/{memories,state}`、`/mnt/nas/`、
   restic 仓名片段）或否决区父目录 → 整条丢弃。默认未设置 = 不扩权。
-- **否决表补全**：`~/kaah`、restic 仓名（`restic-daily-repo` / `restic-kaah-repo`）此前写在声明里、表里没有，本轮加入；
+- **否决表补全**：`~/<home>`、restic 仓名（`restic-daily-repo` / `restic-kaah-repo`）此前写在声明里、表里没有，本轮加入；
   `~/.hermes/{memories,state}` 另按 passwd 锚定补一份（改 env `HERMES_HOME` 也挡得住）。
 - **ENTRY_CAP 基线改外部锚**：`prior_cap()` 只读受保护 base（远端 main 与 HEAD 的 merge-base，或 `--base <rev>`）；
   base 不可锚 / base 上 baseline 与 ENTRY_CAP 都读不到 → `UNVERIFIED(rc=2)`，不给绿。CI checkout 改 `fetch-depth: 0`。
@@ -496,7 +496,7 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
 
 - **最终公开树**：public repo ohtokaah-sys/qing-plugins 远端 main 在 2026-12-30 回读为 `965b6a484f98e1bd1f681f095889a1e4535a1127`（`git ls-remote origin refs/heads/main`；迭代13 代码提交**已 push**；其后 B7 仅文档对齐提交，不改代码）；历史为干净 noreply 提交；旧历史在 private archive，`allowed_sha_exceptions=[]`，公开树/历史无本人/同事真名、无个人 gmail、无旧码点提示。
 - **名称卫生**：`scope.name_aliases` 为 10 条 `hmac-sha256:<len>:<hex>`（9 个业务别名 + 1 个 canary）；`GATE_NAME_ALIAS_KEY` 只在 GitHub secret/本地 env，不在仓库；无 key/错 key/轮换 key → rc=2，不静默 0 命中。`check_name_hygiene` 的 probe 现在扫描候选 judge 树（不是 base），旧明文/无盐 sha256 别名已移除；公开 fork 无 secret 时该检查 fail-closed（UNVERIFIED）。
-- **保护与 CI**：required contexts = `portable (3.10/3.11/3.12)`、`secrets`、`full`、`evidence`（6 个）；strict/EA true/reviews1。`GATE_NAME_ALIAS_KEY` 仅在 CI 的 `make ci`/`make evidence` step 与 shadow 的 `Run shadow gate` step env；`gate.yml`/`ci.yml` 顶层 env 不含密钥。
+- **保护与 CI**：required contexts = `portable (3.10/3.11/3.12)`、`secrets`、`full`、`evidence`（6 个）；strict/EA true/reviews1。`.github/workflows/ci.yml` 不引用 `GATE_NAME_ALIAS_KEY`（full/evidence job 设 `GATE_CI_TRUSTED` 环境变量为 1 授信）；`GATE_NAME_ALIAS_KEY` 只在 `.github/workflows/gate.yml` 两个基控制面 step 注入——`Run shadow gate (BASE control code, isolated python, head as data)` 与 `Run base-controlled keyed checks (name-hygiene + declarations; candidate is read-only data)`（两份 workflow 顶层 env 不含密钥）。
 - **shadow 语义**：shadow workflow 成功 ≠ gate PASS；artifact 中 `rc=2` 的 UNVERIFIED（外部 CI contexts、控制面变更）如实保留。shadow 已带 name-hygiene key；崩溃/空 result/非法 JSON/rc 不匹配 → exit 1（不再静默绿）。
 - **shadow 产物契约（T12-8）**：workflow 用锚定模式 `pr` 或 `push-main` 加 `--shadow` 运行，artifact 的 `shadow=true` 且 `context.anchor_sha`/`target_sha` 非空、`anchor_ok=true`；`--mode shadow` 为本地开发模式，也建立本地 `context` 元数据（有可信 event/base 时记录真实锚，否则 HEAD 自锚且 `anchor_ok=false`/`local_only=true`），但不追加上下文 item、不切锚 policy。
 - **文档轮**：T9 独立会话完成 Hermes 内部文档台账同步（报告在外部 handoff，不属于本仓）；本仓 README/KNOWN_LIMITS/ADOPTION_GUIDE/policy 注释/工具 docstring 由 **T9b（主控代做，仅文档/注释）** 同步；未改判据/阈值/测试逻辑。
@@ -538,3 +538,15 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
 - **B5 token 级豁免 + N0–N7**：`kernel_shape_neutral` 已由整文件豁免改为 token 级窄 allowlist（8 个 file-token 对 / 58 处字符串常量；docstring/dict key 全扫；test/selftest/fixture 豁免保留）；夹具 N0–N7 入 `t12fix6b_selftest.py`（见上节）。
 - **B6 CI 闭合 + FAIL 分类**：`ci_contract` 期望集合由 `ci_entry.STEPS`/`evidence.ITEM_TABLE` 单一推导并做多重集闭合（缺项/重复拒绝）；runner 分类：真实 FAIL 行或 rc=1 → fail，仅整行 `UNVERIFIED(name-key)` 且无 key → unverified；`ci.yml` full/evidence step 加 `timeout-minutes: 35`。
 - **残余（如实披露）**：legacy `tools/release_gate_policy.py` 自有解析路径与 `gen_declarations`/`check_name_hygiene`/`pr_gate_checks` 文本直读 `release-gate.policy.yaml` 保留；`kernel_shape_neutral` 保留 test/selftest/fixture 文件豁免；平台残余 F01/F04/F06/F10 不变；无 key 环境 5 个 selftest 仍为 `UNVERIFIED(name-key)` rc=2（fail-closed）。
+
+## 2026-12-30 迭代14（B1–B4 + 合并提交；B5 文档对齐）· 当前事实账本（基线 `1ddebc9`，B5 文档提交前）
+
+- **口径区分（重要）**：本节之前的 `965b6a4`/`deb357b`/CI run `52694833897`/`52694833791`/105 条/50 模块/50-45-0-5/388.9s 等均为迭代11–13 历史记录，**不是当前发布事实**。当前上一轮代码/CI 基线为 `3e056e5`（迭代14 合并前）；迭代14 合并（B1–B4 + B2/B3 合并）后当前树 HEAD 以 `git rev-parse HEAD` 现读为准（B5 文档提交前为 `1ddebc9`）。README 不复述自身 commit SHA。
+- **当前计数（2026-12-30 B5 现读，基线 `1ddebc9`）**：`git rev-list --count 6774267..HEAD` = 123；`git ls-files | wc -l` = 504；门禁自测模块 `ls tools/gate/*_selftest.py | wc -l` = 50（runner 另显式纳入聚合入口 `tools/gate/selftest.py` → total=51）。
+- **B1 报告口径（clean-env 全量 runner，基线 `1ddebc9`；来源 `handoff/迭代14_R14-b1_report.md`）**：`SUMMARY selftests total=51 pass=46 fail=0 unverified=5 timeout=0 elapsed=430.1s key=unset`（5 个 UNVERIFIED 为无 `GATE_NAME_ALIAS_KEY` 预期；覆盖的是 selftest runner，不是 make ci 全链）。
+- **口径句（C3）**：430.1s（B1 clean-env 全量 selftest runner @`1ddebc9`，51/46/0/5）与审计轮 make ci 的 2003.4s（旧树/未跑完/含 1 timeout，且覆盖全链）不同口径，**不可比较**；**make ci 全链本轮未跑**。
+- **本轮命令回显（2026-12-30 B5，基线 `1ddebc9`）**：`python3 -m tools.gate.manifest --check` → `MANIFEST-CHECK OK`（rc0，items=33 / checks 模块 10）；`python3 tools/quality_checks.py --root . --baseline tools/quality_baseline.json --thresholds tools/quality_thresholds.json --assert-debt` → `files=205 grandfathered=0 hard_fail=0`（rc0）；`python3 tools/ci_checks.py` → SUMMARY pass=15 fail=0 skip=0 of 15 checks（rc0）；`privacy_scan` → `TOTAL 0 / SCANNED 496`。B1–B4 各批 selftest 计数（t12_5 55/55、t13b1 21/21、t12fix4f 16/16）见各批报告。TEST_BASELINE 未复跑；CI/shadow artifact 字节未回读（未核对）。
+- **密钥注入矩阵（2-F-09/6-P2-01 更正）**：`ci.yml` 全文不引用 `GATE_NAME_ALIAS_KEY`（full/evidence job 以 `GATE_CI_TRUSTED` 环境变量=1 显式授信）；`GATE_NAME_ALIAS_KEY` 仅在 `gate.yml` 的 `Run shadow gate (BASE control code, isolated python, head as data)`（约第 99 行 env）与 `Run base-controlled keyed checks (name-hygiene + declarations; candidate is read-only data)`（约第 173 行 env）注入。旧文「CI 只在 make ci/make evidence step 注入；shadow 仅在 Run shadow gate step 注入」与现 workflow 相反，已废。
+- **trustroot_env_policy.yaml 声明更正（8-F-02）**：`GITHUB_ACTIONS` 仅作 GitHub 托管 runner 环境提示（决定 event 锚路径），**不授信**；信任只认显式 `ci_trusted`/`--ci-trusted` 或 `GATE_CI_TRUSTED` 精确字面（`tools/gate/anchor.py::_ci_is_trusted`）。`GATE_CHECK_TIMEOUT` 非法值 fail-closed（顶层 rc=2 UNVERIFIED），不回落 30。
+- **隐私**：文档中的旧家目录字面 `~/<home>` 已替换；历史提交曾含该字面，工作树已移除，不 rewrite 历史。代码/脚本中的同名字面不在 B5 写域，未改（残余，另见各批）。
+- **B5 残余（如实披露）**：`tools/gate/run.py:10` docstring 仍写「840s（7×120×1.5）」（算式=1260，与 `tools/gate/timeouts.py` 实际 1260s 不符）——B5 不写 run.py，只报告；8-F-05（profile README/AUDIT 的 SHA pin）由 PR body 主控更新，不在本批；平台残余 F01/F04/F06/F10 不变（shadow-only，enforce 未启用）。B5 只改文档/注释声明：`README*.md`、`KNOWN_LIMITS*.md`、`.github/workflows/ci.yml` 注释、`tools/trustroot_env_policy.yaml` 两行声明；因 ci.yml/gate_source 进 manifest digest，已用有效 waiver 重算 lock（见 B5 报告）。
