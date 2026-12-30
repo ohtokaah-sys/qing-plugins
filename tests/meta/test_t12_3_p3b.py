@@ -35,8 +35,10 @@ def main():
             os.environ.pop("GATE_NAME_ALIAS_KEY", None)
         else:
             os.environ["GATE_NAME_ALIAS_KEY"] = old
-    checks.append(("docs_neutral_true", AP.is_neutral_doc("docs/ADOPTION_GUIDE.md") and AP.is_neutral_doc("README.en.md")))
-    checks.append(("product_not_neutral", not AP.is_neutral_doc("packages/x.py")))
+    checks.append(("docs_neutral_true", AP.is_neutral_doc("docs/ADOPTION_GUIDE.md") and AP.is_neutral_doc("README.en.md")
+                   and AP.is_neutral_doc("KNOWN_LIMITS.md") and AP.is_neutral_doc("KNOWN_LIMITS.en.md")))
+    checks.append(("product_not_neutral", not AP.is_neutral_doc("packages/x.py")
+                   and not AP.is_neutral_doc("tools/gate/approval.py") and not AP.is_neutral_doc("NOTES.md")))
     names = [s[0] for s in CE.STEPS]
     checks.append(("ci_entry_steps_include_new2", "manifest_check" in names and "gate_selftests" in names))
     failed = [c for c in checks if not c[1]]

@@ -149,6 +149,7 @@ def _case_docs_neutral(cases):
             return subprocess.run(["git", "-C", tmp] + list(a), capture_output=True, text=True, check=True).stdout.strip()
         g("init", "-q", "-b", "main")
         for rel, c in (("tools/gate/context.py", "x=1\n"), ("docs/ADOPTION_GUIDE.md", "old\n"), ("README.en.md", "old\n"),
+                       ("KNOWN_LIMITS.en.md", "old\n"), ("KNOWN_LIMITS.md", "old\n"),
                        ("packages/x.py", "p=1\n")):
             p = os.path.join(tmp, rel)
             os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -167,14 +168,27 @@ def _case_docs_neutral(cases):
         ev = {"pull_request": {"user": {"login": "stranger"}, "base": {"sha": base, "ref": "refs/heads/main"}}}
         raw = json.loads(open(os.path.join(REPO_ROOT, "gate-policy.json"), encoding="utf-8").read())
         h_docs = commit((("tools/gate/context.py", "x=2\n"), ("docs/ADOPTION_GUIDE.md", "new\n"),
-                         ("README.en.md", "new\n")), "control+docs")
+                         ("README.en.md", "new\n"), ("KNOWN_LIMITS.en.md", "new\n"),
+                         ("KNOWN_LIMITS.md", "new\n")), "control+docs")
         r1 = approval_mod.decide_control_change(tmp, base, h_docs, ev, raw, token=None)
         ok1 = (not r1.get("mixed_change")) and not any("control-plane-mixed-change" in x for x in r1.get("reasons", []))
         cases.append(("t9b_control_plus_docs_not_mixed", ok1, (r1.get("mixed_change"), r1.get("reasons", [])[:1])))
+        neutral_ok = (approval_mod.is_neutral_doc("KNOWN_LIMITS.md")
+                      and approval_mod.is_neutral_doc("KNOWN_LIMITS.en.md")
+                      and not approval_mod.is_neutral_doc("packages/x.py")
+                      and not approval_mod.is_neutral_doc("tools/gate/context.py")
+                      and not approval_mod.is_neutral_doc("NOTES.md"))
+        cases.append(("b7fix_known_limits_neutral_whitelist", neutral_ok, "explicit enum, no tools/policy/unknown md"))
         h_prod = commit((("tools/gate/context.py", "x=3\n"), ("packages/x.py", "p=2\n")), "control+product")
         r2 = approval_mod.decide_control_change(tmp, base, h_prod, ev, raw, token=None)
         ok2 = bool(r2.get("mixed_change")) and any("control-plane-mixed-change" in x for x in r2.get("reasons", []))
         cases.append(("control_plus_product_still_mixed", ok2, (r2.get("mixed_change"), r2.get("reasons", [])[:1])))
+        h_unk = commit((("tools/gate/context.py", "x=4\n"), ("NOTES.md", "new\n")), "control+unknown-md")
+        r3 = approval_mod.decide_control_change(tmp, base, h_unk, ev, raw, token=None)
+        ok3 = bool(r3.get("mixed_change")) and any("control-plane-mixed-change: NOTES.md" in x
+                                                   for x in r3.get("reasons", []))
+        cases.append(("control_plus_unknown_root_md_still_mixed", ok3,
+                      (r3.get("mixed_change"), r3.get("reasons", [])[:1])))
     finally:
         import shutil
         shutil.rmtree(tmp, ignore_errors=True)

@@ -183,10 +183,17 @@ def _decide_reviews(res, policy_raw, event, head_sha, tok, transport, api_base, 
     return _unapproved(res, "no-owner-approval-at-head")
 
 
+NEUTRAL_ROOT_DOCS = ("README.md", "README.en.md", "CHANGELOG.md", "KNOWN_LIMITS.md",
+                     "KNOWN_LIMITS.en.md", "ADOPTION_GUIDE.md", "LICENSE")
+
+
 def is_neutral_doc(path):
-    """T12-3 C：文档为 neutral（docs/*.md、根 README*/CHANGELOG.md），不得把 control-plane 变更判成 mixed。"""
+    """T12-3 C：文档为 neutral（docs/*.md、根目录公开文档白名单），不得把 control-plane 变更判成 mixed。
+
+    白名单只放文档（不放 tools/tests/policy/配置）；根目录未知 .md 仍按 non-neutral 判 mixed（显式枚举）。
+    """
     return ((path.startswith("docs/") and path.endswith(".md"))
-            or path in ("README.md", "README.en.md", "CHANGELOG.md", "LICENSE"))
+            or path in NEUTRAL_ROOT_DOCS)
 
 
 def decide_control_change(repo, base_sha, head_sha, event, policy_raw, token=None, *, transport=None,
