@@ -30,7 +30,9 @@ jobs:
         run: python -m pip install --quiet pyyaml && python -c "import yaml; print('pyyaml', yaml.__version__)"
       # 依赖：仅 PyYAML（policy/规则解析），其余 stdlib：语法 / 结构 / 隐私扫描 / 声明完整性 + 注册表守卫 + 退化态夹具
       - name: Portable checks
-        run: python tools/ci_checks.py
+        # R14 CI 修复：push 时 remote main==HEAD，api anchor 自锚会被 B3 拒绝（declaration no-base-anchor）；
+        # 显式把事件 base（PR base.sha / push before）传给 ci_checks → declaration 使用受保护 base 锚。
+        run: python tools/ci_checks.py --anchor-sha "${{ github.event.pull_request.base.sha || github.event.before }}"
       # make quality 留在这里（不挪进 evidence job）：它只需要 stdlib，跑得比 evidence 快一个量级，
       # 又和 portable 同一批 Python 版本矩阵，挪走等于把「存量债只降不升」的闸从 3 个解释器上撤掉。
       - name: Quality gate (baseline 严格相等，drift 即红)
