@@ -7,7 +7,7 @@
 
 T4b4c 硬化点（delta 审计 N1–N4/N8）：
   - 每个检查器在**子进程**执行（cwd=目标树，结果写独立 JSON 文件；stdout/stderr 噪声不污染 runner JSON）
-  - 子进程有超时（env GATE_CHECK_TIMEOUT 秒覆盖；默认取 timeouts.py 外层预算=840s（7×120×1.5），非 30s）；
+  - 子进程有超时（env GATE_CHECK_TIMEOUT 秒覆盖；默认取 timeouts.py 外层预算=1260s（7×120×1.5），非 30s）；
     超时/无结果/BaseException(含 sys.exit(0)) → item error（内部 rc=3 仅诊断，顶层 exit_code_for 折叠为 rc=2 UNVERIFIED）
   - 严格 status↔rc：rc 必须 int 且非 bool；须与 rc_for(status) 一致（unverified 另允许 policy.verdicts.unverified_exit_code）
   - profile/--profile 真正被检查器消费：runner 通过 GATE_POLICY_OVERRIDE 注入被评估的 policy（PR/push = 锚策略快照）
