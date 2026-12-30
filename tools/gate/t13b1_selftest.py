@@ -113,6 +113,25 @@ def _runner_integration_cases(rec):
         rcs == [2, 2, 2] and all(d == ("error", 3, True, True) for d in dets), (rcs, dets))
 
 
+def _head_gate_cases(rec):
+    """T13 B1 补充（8-F-05）：_head_gate 只认真实模式集合 pr/push-main/release，不含不存在的 push。"""
+    from . import run as R
+
+    def probe(mode, head=None, event=None):
+        res = {"errors": [], "items": [], "rc": 0}
+        blocked = R._head_gate(res, mode, head, event)
+        return blocked, res.get("rc"), res.get("errors")
+
+    pm = [probe(m) for m in ("pr", "push-main", "release")]
+    ok_req = all(b and rc == 2 for b, rc, _e in pm)
+    sh = probe("shadow")
+    la = probe("local-audit")
+    bogus = probe("push")   # 旧拼写不是真实模式：不得被当作锚定模式拦截
+    rec("head_gate_modes_pr_pushmain_release_require_head", ok_req, pm)
+    rec("head_gate_shadow_localaudit_no_head_ok", sh[0] is False and la[0] is False, (sh, la))
+    rec("head_gate_bogus_push_mode_not_special", bogus[0] is False, bogus)
+
+
 def main():
     cases = []
 
@@ -124,6 +143,7 @@ def main():
     _rc_contract_cases(rec)
     _evidence_cases(rec)
     _runner_integration_cases(rec)
+    _head_gate_cases(rec)
     failed = [c for c in cases if not c[1]]
     for n, ok, det in cases:
         print("CASE %-44s %s %s" % (n, "PASS" if ok else "FAIL", det))

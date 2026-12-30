@@ -454,7 +454,7 @@ def _event_head(event):
 
 
 def _head_gate(result, mode, head, event, subject=None):
-    """T5c6：PR/push 缺 --head 且 event 无 head → 拒绝（UNVERIFIED rc2，不 fallback repo HEAD）；shadow/local 标记 fallback。
+    """T5c6/T13 B1(8-F-05)：锚定模式（pr / push-main / release；不再是拼错的 push）缺 --head 且 event 无 head → 拒绝（UNVERIFIED rc2，不 fallback repo HEAD）；shadow/local-audit 标记 fallback。
     T8-fix3 F11/A-N-1：给了 --subject 但 head 缺失（--head/event 都无）→ 任何模式都拒绝（含 shadow），
     不得回落 control HEAD 造成 judge=base（候选纯新增文件逃逸）。True=已拒绝。"""
     h = head or _event_head(event)
@@ -464,7 +464,7 @@ def _head_gate(result, mode, head, event, subject=None):
                                 "detail": "subject provided but no explicit head (--head/event head); fail-closed (no repo-HEAD judge fallback)"})
         result["rc"] = 2
         return True
-    if mode in ("pr", "push") and not h:
+    if mode in ("pr", "push-main", "release") and not h:
         result["errors"].append("head required for mode %s (--head or event head; no repo-HEAD fallback)" % mode)
         result["items"].append({"id": "context", "kind": "context", "status": "unverified", "rc": 2,
                                 "detail": "head required for mode %s (--head or event head)" % mode})
