@@ -24,6 +24,8 @@
   python3 tools/privacy_scan.py --terms names.txt        # 外置人名清单（一行一名，# 注释）
   PRIVACY_PERSON_RX='<姓名1>|<姓名2>' python3 tools/privacy_scan.py   # 旧入口：姓名正则
   python3 tools/privacy_scan.py --selftest               # 每类 1 正 1 负 + 干净树/字节码维度
+  PRIVACY_SELFTEST_HOME_USER='<u1>,<u2>' python3 tools/privacy_scan.py --selftest
+                                                         # 注入真实家目录名（env，不落仓）验证必报 PATH
   python3 tools/privacy_scan.py --json                   # 机读：stdout 只有一行 JSON
                                                          # （checks/summary/rc），人读行全体让位
 
@@ -41,13 +43,13 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SELF = os.path.abspath(__file__)
 SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", "node_modules",
              ".mypy_cache", ".pytest_cache"}
 EXTS = (".py", ".md", ".yaml", ".yml", ".json", ".sh", ".txt", ".toml", ".log")
 BYTECODE_EXTS = (".pyc", ".pyo", ".pyd")
 PERSON_ENV = "PRIVACY_PERSON_RX"
 TERMS_ENV = "PRIVACY_TERMS"          # evidence.py 用它把私有清单递进来（不落仓）
+SELFTEST_HOME_USER_ENV = "PRIVACY_SELFTEST_HOME_USER"   # 迭代14-B2：真实家目录名只从 env 注入，不写公开字面
 
 # ---------------------------------------------------------------- 通用规则
 # 白名单只放「身份字符串本身」这两条精确值；不认裸用户名（/home/<本机用户>/ 仍算命中）。
@@ -140,10 +142,13 @@ IP_RX = re.compile(
     r"|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(?![\w.])"
 )
 
+# 供应商词表：公开树里不写字面（扫描器要扫自己，写了就永远自命中）。
+# 每个词用 "/" 断开，运行时 replace 掉 "/" 还原成原 alternation（与旧版行为逐字等价）。
+_VENDOR_ALT = ("deep/seek|q/wen|dash/scope|bai/lian|volc/engine|dou/bao|zhi/pu"
+               "|glm/-4|glm/-5|silicon/flow|model/scope|mini/max|ideo/gram|fun/-asr")
+
 RULES = {
-    "VENDOR": re.compile(
-        r"\b(deepseek|qwen|dashscope|bailian|volcengine|doubao|zhipu|glm-4|glm-5"
-        r"|siliconflow|modelscope|minimax|ideogram|fun-asr)\b", re.I),
+    "VENDOR": re.compile(r"\b(" + _VENDOR_ALT.replace("/", "") + r")\b", re.I),
     "SECRET": re.compile(
         r"(sk-[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)"),
     "PATH": HOME_RX,
@@ -153,10 +158,10 @@ RULES = {
 
 # ---------------------------------------------------------------- 自检/A-B 合成值
 # 假用户名、合成主机号、私网样例、假密钥：都不是真实值，只用于证明规则不是空转。
-# 本文件被自身扫描排除（SELF），所以这些字面量不会把仓库自己扫红。
+# 迭代14-B2：扫描器不再把自己排除——本文件被自扫描时这些合成值必须 0 命中（selftest self-scanned 断言）。
 PROBE_USER = "probeuser"
-PROBE_PATH = "/home/" + PROBE_USER + "/notes.md"
-PROBE_HOST = "gem" + "99"
+PROBE_PATH = os.path.join("/home", PROBE_USER, "notes.md")   # 运行时拼：源码无字面路径，自扫 0 命中
+PROBE_HOST = "gem%d" % 99                                    # 运行时格式化：源码无本机名形态
 PROBE_IP = ".".join(["10", "11", "12", "13"])
 _SK = "s" + "k"                     # 拆开拼，避免静态扫描把「假密钥形态」当硬编码凭据
 PROBE_SECRET = _SK + "-" + "A" * 24
@@ -285,10 +290,9 @@ def run_scan(root, person_rx=None):
         dn[:] = [d for d in dn if d not in SKIP_DIRS]
         for fn in fns:
             full = os.path.join(dp, fn)
-            rel = os.path.relpath(full, root).replace(os.sep, "/")
-            # T5c5：本工具自身的源文件按「仓内相对路径 tools/privacy_scan.py」排除（judge view/副本里 SELF 路径不同，
-            # 但它就是同一份扫描器代码；只排除这一个固定相对路径，不扩大任何其他豁免）
-            if fn.endswith(EXTS) and os.path.abspath(full) != SELF and rel != "tools/privacy_scan.py":
+            # 迭代14-B2：不再排除自身（原 T5c5 的 rel != tools/privacy_scan.py 自排除会掩盖本文件里的泄漏）。
+            # 扫描器扫自己必须 0 命中：合成值 + 运行时格式化的用户名（不写字面真实值）。
+            if fn.endswith(EXTS):
                 scanned += 1
                 hits.extend(scan_file(full, root, person_rx))
     tracked = tracked_files(root)
@@ -428,8 +432,8 @@ def _stdout(argv):
 # 夹具表放在模块级：selftest 只留断言流程，函数体不至于越界（结构债门禁按函数计行数）。
 SELFTEST_CASES = [
     ("PATH", PROBE_PATH, True),
-    ("PATH", "/home/kaah/notes.md", True),                  # 迭代7-Q：kaah 是真实家目录名，不得静默放行
-    ("PATH", "/home/zhangsan/notes.md", True),
+    ("PATH", "/home/%s/notes.md" % "zzuser", True),          # 迭代14-B2：合成用户名（运行时格式化）不得静默放行；真实名走 env 注入
+    ("PATH", "/home/%s/notes.md" % "zhangsan", True),        # 合成占位名（非真人）
     ("PATH", "~/hermes-local/journey/x.md", False),
     ("PATH", "/home/user/notes.md", False),
     ("PATH", "/home/documents/x.md", False),
@@ -446,7 +450,7 @@ SELFTEST_CASES = [
 ]
 
 # 尾界回归锁（评审 Y1 的「主机名 + _IP」形态）：直接打 HOST_RX，不经 line_hits，保证锁在正则本身。
-# 主机号用合成的 PROBE_HOST：本文件会被仓内自扫描排除，但仍不把真实主机名写进公开仓。
+# 主机号用合成的 PROBE_HOST：本文件会被仓内自扫描，所以绝不把真实主机名写进公开仓。
 HOST_TAIL_CASES = [
     ("HOST-tailbound-assign", PROBE_HOST.upper() + "_IP=x", True),   # 赋值形态（真实写法）：下划线不是词内续写，必中
     ("HOST-tailbound-alpha", PROBE_HOST.upper() + "X", False),       # 主机号紧贴字母：不是本机名，必不中
@@ -456,6 +460,32 @@ HOST_TAIL_CASES = [
 def _host_tail_checks():
     return [(name, bool(HOST_RX.search(text)) == want) for name, text, want in HOST_TAIL_CASES]
 
+
+def _selftest_env_home(chk):
+    """真实家目录名不落公开树：由 env 注入（逗号分隔用户名），逐个验证必报 PATH。"""
+    raw = (os.environ.get(SELFTEST_HOME_USER_ENV) or "").strip()
+    for name in [u.strip() for u in raw.split(",") if u.strip()]:
+        got = [c for c, _ in line_hits("/home/%s/notes.md" % name)]
+        chk("env-home-path", "PATH" in got, "env 注入家目录名（%d 字符）→ 必须命中 PATH" % len(name))
+
+
+def _selftest_self_and_cli(chk):
+    """迭代14-B2 自扫描：扫到自己且本文件 0 命中；临时树注入合成家目录路径 → CLI rc1。"""
+    hits, scanned, _, _ = run_scan(ROOT)
+    expected = 0
+    for _dp, dn, fns in os.walk(ROOT):
+        dn[:] = [d for d in dn if d not in SKIP_DIRS]
+        expected += sum(1 for fn in fns if fn.endswith(EXTS))
+    own_rel = os.path.relpath(os.path.abspath(__file__), ROOT).replace(os.sep, "/")
+    own = [h for h in hits if h[1] == own_rel]
+    chk("self-scanned", scanned == expected and not own,
+        "scanned=%d expected=%d self_hits=%d" % (scanned, expected, len(own)))
+
+    tree = tempfile.mkdtemp(prefix="privacy_cli_")
+    _write(os.path.join(tree, "leak.md"), "owner home: /home/%s/work\n" % "zzuser")
+    rc, out = _stdout(["--root", tree])
+    chk("cli-negative", rc == 1 and "PATH" in out, "合成家目录路径注入临时树 ⇒ rc=%d" % rc)
+    _selftest_env_home(chk)
 
 
 def _selftest_bytecode(chk):
@@ -550,6 +580,7 @@ def selftest():
 
     # 5) 字节码维度（抽成函数：selftest 已接近 80 行/CCN 15 的阈值）
     _selftest_bytecode(chk)
+    _selftest_self_and_cli(chk)   # 迭代14-B2：自扫描含自身/负例 CLI/env 注入
 
     print("SELFTEST %s" % ("PASS" if ok else "FAIL"))
     return 0 if ok else 1
