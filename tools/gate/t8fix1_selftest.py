@@ -91,6 +91,7 @@ def main():
         os.environ.update(old_env)
 
     # F05/F12
+    os.environ['GITHUB_EVENT_NAME'] = 'pull_request'   # B2a：EVENT_NAME_MATCH 独立不变量
     rec('f05_f12_control_paths',
         CTX.is_control_path('docs/REVIEW_LEDGER.md') is True
         and CTX.is_control_path('release-gate.policy.yaml') is True,

@@ -64,8 +64,8 @@ def write_policy(repo, anchor, provider="local-git", slug="acme-a/widget", remot
     return os.path.join(repo, "release-gate.policy.yaml")
 
 
-def resolve(policy_path, repo):
-    return ap.anchor_from_policy(policy_path, repo=repo)
+def resolve(policy_path, repo, **kw):
+    return ap.anchor_from_policy(policy_path, repo=repo, **kw)
 
 
 def main():
@@ -95,9 +95,11 @@ def main():
     os.environ["GITHUB_ACTIONS"] = "true"
     os.environ["GITHUB_EVENT_NAME"] = "pull_request"
     r = resolve(p1, r1)
+    rec("event-env-forged-rc2", r.get("rc") == 2, repr(r)[:180])
+    r = resolve(p1, r1, ci_trusted=True)
     rec("event-pr-base", r.get("rc") == 0 and r.get("sha") == c1, repr(r)[:180])
     json.dump({"pull_request": {"base": {"sha": "0" * 40}}}, open(ev, "w"))
-    r = resolve(p1, r1)
+    r = resolve(p1, r1, ci_trusted=True)
     rec("event-zero-rc2", r.get("rc") == 2, repr(r)[:160])
     for k, v in old_ci.items():
         if v is None:

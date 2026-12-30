@@ -224,10 +224,10 @@ def _case_release_prev_tag(rec, td, a0, st):
     _git_ok(td, "checkout", "-q", "cand")   # HEAD = B
     _SIGNER.sign_tag(td, "v1.0.0", a0)
     _SIGNER.sign_tag(td, "v1.1.0", st["B"])
-    c = context_mod.build_context(td, mode="release", event={"release": {"tag_name": "v1.1.0"}})
+    c = context_mod.build_context(td, mode="release", event={"release": {"tag_name": "v1.1.0"}}, ci_trusted=True)
     rec("release_prev_tag_anchor", c.error_rc == 0 and c.anchor_sha == a0 and c.anchor_source == "tag:v1.0.0",
         (c.errors, c.anchor_sha, c.anchor_source))
-    c2 = context_mod.build_context(td, mode="release",
+    c2 = context_mod.build_context(td, mode="release", ci_trusted=True,
                                    event={"release": {"tag_name": "v1.1.0", "anchor_sha": "f" * 40}})
     rec("release_payload_anchor_sha_ignored", c2.error_rc == 0 and c2.anchor_sha == a0
         and c2.anchor_sha != "f" * 40, (c2.errors, c2.anchor_sha))
@@ -237,7 +237,7 @@ def _case_release_bootstrap(rec):
     td_b, a_b = make_repo()
     try:
         _SIGNER.sign_tag(td_b, "v1.0.0", a_b)
-        c = context_mod.build_context(td_b, mode="release", event={"release": {"tag_name": "v1.0.0"}})
+        c = context_mod.build_context(td_b, mode="release", event={"release": {"tag_name": "v1.0.0"}}, ci_trusted=True)
         rec("release_single_tag_bootstrap_required", c.error_rc == 2
             and any("RELEASE_BOOTSTRAP_REQUIRED" in e for e in c.errors), c.errors)
     finally:
@@ -253,7 +253,7 @@ def _case_release_prev_is_head(rec):
         _SIGNER.sign_tag(td_s, "v1.0.0", b_s)   # previous tag == HEAD (self)
         _SIGNER.sign_tag(td_s, "v1.1.0", a_s)   # current release tag
         _git_ok(td_s, "checkout", "-q", b_s)
-        c = context_mod.build_context(td_s, mode="release", event={"release": {"tag_name": "v1.1.0"}})
+        c = context_mod.build_context(td_s, mode="release", event={"release": {"tag_name": "v1.1.0"}}, ci_trusted=True)
         rec("release_prev_tag_is_head_rejected", c.error_rc == 2
             and any("ANCHOR_SELF" in e for e in c.errors), c.errors)
     finally:
@@ -269,7 +269,7 @@ def _case_release_prev_not_ancestor(rec):
         c_n = _git_ok(td_n, "commit-tree", a_n + "^{tree}", "-m", "orphan")
         _SIGNER.sign_tag(td_n, "v1.0.0", c_n)
         _SIGNER.sign_tag(td_n, "v2.0.0", b_n)
-        c = context_mod.build_context(td_n, mode="release", event={"release": {"tag_name": "v2.0.0"}})
+        c = context_mod.build_context(td_n, mode="release", event={"release": {"tag_name": "v2.0.0"}}, ci_trusted=True)
         rec("release_prev_tag_not_ancestor_rejected", c.error_rc == 2
             and any("ANCHOR_NOT_ANCESTOR" in e for e in c.errors), c.errors)
     finally:
@@ -486,19 +486,23 @@ def main():
     td, a0 = make_repo()
     try:
         st = _setup_fixture(td, a0)
+        os.environ["GITHUB_EVENT_NAME"] = "pull_request"   # B2a：EVENT_NAME_MATCH 独立不变量（显式 trust 不绕过）
         _case_valid_pr(rec, td, a0, st)
         _case_control_pr(rec, td, a0, st)
         _case_control_json(rec, td, a0, st)
         _case_control_newfile(rec, td, a0, st)
         _case_anchor_negatives(rec, td, a0, st)
+        os.environ["GITHUB_EVENT_NAME"] = "push"
         _case_push_main(rec, td, a0, st)
         _case_local_audit(rec, td, a0, st)
+        os.environ["GITHUB_EVENT_NAME"] = "release"
         _case_release_prev_tag(rec, td, a0, st)
         _case_release_bootstrap(rec)
         _case_release_prev_is_head(rec)
         _case_release_prev_not_ancestor(rec)
         _case_identity_semantics(rec)
         _case_api_provider(rec, td, a0)
+        os.environ["GITHUB_EVENT_NAME"] = "pull_request"
         _case_replace_ref(rec, td, a0, st)
         _case_grafts(rec, td, a0, st)
         _case_chmod_only(rec, td, a0, st)
@@ -506,8 +510,10 @@ def main():
         _case_gitlink(rec, td, a0, st)
         _case_alternates(rec, td, a0, st)
         _case_env_hijack(rec, td, a0, st)
+        os.environ["GITHUB_EVENT_NAME"] = "push"
         _case_push_extra(rec, td, a0, st)
         _case_ssh_remote(rec, td)
+        os.environ["GITHUB_EVENT_NAME"] = "pull_request"
         _case_mutation(rec, td, st)
     finally:
         shutil.rmtree(td, ignore_errors=True)

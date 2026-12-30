@@ -53,8 +53,17 @@ def git_ok(repo, *args):
 
 
 def run_cli(repo, *args):
+    env = dict(os.environ)
+    if "--mode" in args:
+        _m = args[list(args).index("--mode") + 1]
+        if _m == "pr":
+            env["GITHUB_EVENT_NAME"] = "pull_request"
+        elif _m == "push-main":
+            env["GITHUB_EVENT_NAME"] = "push"
+        elif _m == "release":
+            env["GITHUB_EVENT_NAME"] = "release"
     r = subprocess.run([sys.executable, "-m", "tools.gate.run", "--repo", "."] + list(args),
-                       cwd=repo, capture_output=True, text=True, timeout=120)
+                       cwd=repo, env=env, capture_output=True, text=True, timeout=120)
     try:
         out = json.loads(r.stdout)
     except Exception:  # noqa: BLE001  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）

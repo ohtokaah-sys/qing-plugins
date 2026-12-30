@@ -109,7 +109,8 @@ def _run_pr(td, base, head, ev):
         json.dump(ev, f)
     p = subprocess.run([sys.executable, "-m", "tools.gate.run", "--repo", ".", "--mode", "pr",
                         "--event", evp, "--head", head, "--ci-trusted"],
-                       cwd=td, capture_output=True, text=True, timeout=180)
+                       cwd=td, env=dict(os.environ, GITHUB_EVENT_NAME="pull_request"),
+                       capture_output=True, text=True, timeout=180)
     return p.returncode, json.loads(p.stdout)
 
 
@@ -208,7 +209,8 @@ def _push_case(rec):
             json.dump({"before": a0, "after": h1, "ref": "refs/heads/main"}, f)
         p = subprocess.run([sys.executable, "-m", "tools.gate.run", "--repo", ".", "--mode", "push-main",
                             "--event", evp, "--head", h1, "--ci-trusted"],
-                           cwd=td, capture_output=True, text=True, timeout=180)
+                           cwd=td, env=dict(os.environ, GITHUB_EVENT_NAME="push"),
+                           capture_output=True, text=True, timeout=180)
         res = json.loads(p.stdout)
         ci = res.get("context") or {}
         rec("push_mode_anchor_from_before",

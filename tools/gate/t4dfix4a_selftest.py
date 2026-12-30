@@ -63,8 +63,16 @@ def _control_diff(td, a0, mutate):
     mutate()
     h = _edit_commit(td)
     _gok(td, "checkout", "-q", "--detach", a0)
-    return context_mod.build_context(td, mode="pr", event={"pull_request": {"base": {"sha": a0, "ref": "refs/heads/main"}, "head": {"sha": h}}},
-                                     ci_trusted=True, head=h)
+    old_ev = os.environ.get("GITHUB_EVENT_NAME")
+    os.environ["GITHUB_EVENT_NAME"] = "pull_request"
+    try:
+        return context_mod.build_context(td, mode="pr", event={"pull_request": {"base": {"sha": a0, "ref": "refs/heads/main"}, "head": {"sha": h}}},
+                                         ci_trusted=True, head=h)
+    finally:
+        if old_ev is None:
+            os.environ.pop("GITHUB_EVENT_NAME", None)
+        else:
+            os.environ["GITHUB_EVENT_NAME"] = old_ev
 
 
 def _reset(td, a0):

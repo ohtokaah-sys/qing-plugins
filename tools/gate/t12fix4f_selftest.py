@@ -98,12 +98,24 @@ def _case_local_resolver(rec, ce):
 
 
 def _case_ci_resolver(rec, ce, base, head):
+    """B2a：CI env 伪造（GITHUB_ACTIONS+GITHUB_EVENT_NAME）不授信 → 负例 rc2/UNVERIFIED；
+    显式 ci_trusted=True + event_name 才解析出 event 锚（正例）。"""
     old_env, old_mod = _save_env(), sys.modules.get("anchor_provider")
     sys.modules.pop("anchor_provider", None)
     td, ev = _event_file(base, head)
     try:
         _set_ci_env(ev)
         sha, info = ce._resolve_anchor_once()
+        # 正例：显式参数调用 anchor_provider（B2b 将把 ci_entry 接到这条路径）
+        spec_ap = importlib.util.spec_from_file_location("t124f_anchor_provider",
+                                                         os.path.join(ROOT, "tools", "anchor_provider.py"))
+        ap = importlib.util.module_from_spec(spec_ap)
+        spec_ap.loader.exec_module(ap)
+        pol = ap.load_policy(os.path.join(ROOT, "release-gate.policy.yaml")) or {}
+        cfg = dict(pol.get("anchor") or {})
+        cfg["provider"] = "event"
+        pos = ap.resolve(cfg, pol.get("repo") or {}, pol.get("identity") or {}, repo=ROOT,
+                         event_file=ev, ci_trusted=True, event_name="pull_request")
     finally:
         if old_mod is None:
             sys.modules.pop("anchor_provider", None)
@@ -111,8 +123,11 @@ def _case_ci_resolver(rec, ce, base, head):
             sys.modules["anchor_provider"] = old_mod
         _restore_env(old_env)
         shutil.rmtree(td, ignore_errors=True)
-    rec("resolver_ci_event_reads_file", sha == base and "event" in info
-        and "anchor-resolver-error" not in info, (sha[:8], info))
+    rec("resolver_ci_env_forged_untrusted",
+        sha == "" and "local-untrusted" in info and "anchor-resolver-error" not in info, (sha[:8], info))
+    rec("resolver_explicit_ci_trusted_reads_file",
+        pos.get("rc") == 0 and pos.get("sha") == base and "event" in (pos.get("source") or ""),
+        (str(pos.get("sha"))[:8], pos.get("source")))
 
 
 def _run_ci_attack_surface(event_path):
@@ -135,9 +150,10 @@ def _case_attack_surface_event(rec, base, head):
     except ValueError:
         data = {}
     checks = data.get("checks") or []
-    ok = (p.returncode == 0 and data.get("rc") == 0 and data.get("summary", {}).get("unverified") == 0
-          and any(c.get("name") == "attack_surface" and c.get("status") == "pass" for c in checks))
-    rec("ci_entry_attack_surface_event_pass", ok, (p.returncode, data.get("summary"), p.stderr[-120:]))
+    ok = (p.returncode == 2 and data.get("rc") == 2 and data.get("summary", {}).get("unverified", 0) >= 1
+          and any(c.get("name") == "attack_surface" and c.get("status") == "pass" for c in checks)
+          and any("local-untrusted" in str(c.get("detail") or "") for c in checks))
+    rec("ci_entry_env_forged_event_unverified_rc2", ok, (p.returncode, data.get("summary"), p.stderr[-120:]))
 
 
 def _case_event_anchor_injected(rec, head):
@@ -151,9 +167,12 @@ def _case_event_anchor_injected(rec, head):
     except ValueError:
         data = {}
     hits = [c for c in (data.get("checks") or []) if c.get("name") == "attack_surface"]
+    # B2a：env 伪造 event 不再授信 → ci_entry 顶层锚 UNVERIFIED，事件锚不再注入（B2b 接显式 ci_trusted 后恢复「自锚被拒」断言）
     ok = (p.returncode == 2 and data.get("rc") == 2 and bool(hits)
-          and "自锚" in str(hits[0].get("detail") or ""))
-    rec("ci_entry_event_anchor_reaches_step", ok, (p.returncode, hits[:1]))
+          and hits[0].get("status") == "pass"
+          and any(c.get("name") == "anchor" and c.get("status") == "unverified"
+                  and "local-untrusted" in str(c.get("detail") or "") for c in (data.get("checks") or [])))
+    rec("ci_entry_env_forged_event_anchor_unverified", ok, (p.returncode, hits[:1]))
 
 
 def _case_anchor_unverified_counted(rec):

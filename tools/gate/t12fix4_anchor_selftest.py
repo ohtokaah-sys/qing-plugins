@@ -41,34 +41,38 @@ def _pr_ev(base, ref, head):
 
 def _pr_cases(rec, d, a1, a2, side):
     ok_ev = _pr_ev(a1, "refs/heads/main", a2)
-    r = A.resolve_anchor(d, mode="pr", event=ok_ev, head=a2, ci_trusted=True)
+    r = A.resolve_anchor(d, mode="pr", event=ok_ev, head=a2, ci_trusted=True, event_name="pull_request")
     rec("pr_valid_rc0", r.rc == 0 and r.sha == a1, (r.rc, r.reason))
-    r = A.resolve_anchor(d, mode="pr", event=_pr_ev(a2, "refs/heads/main", a2), head=a2, ci_trusted=True)
+    r = A.resolve_anchor(d, mode="pr", event=_pr_ev(a2, "refs/heads/main", a2), head=a2, ci_trusted=True,
+                         event_name="pull_request")
     rec("pr_self_rejected", r.rc == 2 and r.reason == "ANCHOR_SELF", r.reason)
-    r = A.resolve_anchor(d, mode="pr", event=_pr_ev(a1, "refs/heads/feature-x", a2), head=a2, ci_trusted=True)
+    r = A.resolve_anchor(d, mode="pr", event=_pr_ev(a1, "refs/heads/feature-x", a2), head=a2, ci_trusted=True,
+                         event_name="pull_request")
     rec("pr_nonprotected_ref_rejected", r.rc == 2 and r.reason == "ANCHOR_REF_NOT_PROTECTED", r.reason)
-    r = A.resolve_anchor(d, mode="pr", event=_pr_ev(a1, "main", a1), head=a2, ci_trusted=True)
+    r = A.resolve_anchor(d, mode="pr", event=_pr_ev(a1, "main", a1), head=a2, ci_trusted=True,
+                         event_name="pull_request")
     rec("pr_head_binding_mismatch_rejected", r.rc == 2 and r.reason == "ANCHOR_HEAD_MISMATCH", r.reason)
-    r = A.resolve_anchor(d, mode="pr", event=ok_ev, head=a2, ci_trusted=False)
+    r = A.resolve_anchor(d, mode="pr", event=ok_ev, head=a2, ci_trusted=False, event_name="pull_request")
     rec("pr_untrusted_event_rejected", r.rc == 2 and r.reason == "ANCHOR_EVENT_UNTRUSTED", r.reason)
-    r = A.resolve_anchor(d, mode="pr", event=_pr_ev(side, "main", a2), head=a2, ci_trusted=True)
+    r = A.resolve_anchor(d, mode="pr", event=_pr_ev(side, "main", a2), head=a2, ci_trusted=True,
+                         event_name="pull_request")
     rec("pr_non_ancestor_rejected", r.rc == 2 and r.reason == "ANCHOR_NOT_ANCESTOR", r.reason)
 
 
 def _push_cases(rec, d, a1, a2):
     ev_push = {"before": a1, "after": a2, "ref": "refs/heads/main"}
-    r = A.resolve_anchor(d, mode="push-main", event=ev_push, head=a2, ci_trusted=True)
+    r = A.resolve_anchor(d, mode="push-main", event=ev_push, head=a2, ci_trusted=True, event_name="push")
     rec("push_valid_rc0", r.rc == 0 and r.sha == a1, (r.rc, r.reason))
     ev_self = {"before": a2, "after": a2, "ref": "refs/heads/main"}
-    r = A.resolve_anchor(d, mode="push-main", event=ev_self, head=a2, ci_trusted=True)
+    r = A.resolve_anchor(d, mode="push-main", event=ev_self, head=a2, ci_trusted=True, event_name="push")
     rec("push_before_eq_after_self", r.rc == 2 and r.reason == "ANCHOR_SELF", r.reason)
     ev_zero = {"before": "0" * 40, "after": a2, "ref": "refs/heads/main"}
-    r = A.resolve_anchor(d, mode="push-main", event=ev_zero, head=a2, ci_trusted=True)
+    r = A.resolve_anchor(d, mode="push-main", event=ev_zero, head=a2, ci_trusted=True, event_name="push")
     rec("push_zero_before_rejected", r.rc == 2 and r.reason == "ANCHOR_ZERO", r.reason)
     ev_feat = {"before": a1, "after": a2, "ref": "refs/heads/feature"}
-    r = A.resolve_anchor(d, mode="push-main", event=ev_feat, head=a2, ci_trusted=True)
+    r = A.resolve_anchor(d, mode="push-main", event=ev_feat, head=a2, ci_trusted=True, event_name="push")
     rec("push_nonprotected_ref_rejected", r.rc == 2 and r.reason == "ANCHOR_REF_NOT_PROTECTED", r.reason)
-    r = A.resolve_anchor(d, mode="push-main", event=ev_push, head=a2, ci_trusted=False)
+    r = A.resolve_anchor(d, mode="push-main", event=ev_push, head=a2, ci_trusted=False, event_name="push")
     rec("push_untrusted_event_rejected", r.rc == 2 and r.reason == "ANCHOR_EVENT_UNTRUSTED", r.reason)
 
 
@@ -76,7 +80,7 @@ def _release_local_cases(rec, d, a1, a2):
     _g(d, "tag", "gate-0.0.1", a1)
     pol = {"anchor": {"tag_prefix": "gate-"}, "identity": {"allowed_signing_keys": ["FAKEKEY"]}}
     r = A.resolve_anchor(d, mode="release", event={"release": {"tag_name": "gate-0.0.1"}}, head=a2,
-                         ci_trusted=True, policy_raw=pol)
+                         ci_trusted=True, policy_raw=pol, event_name="release")
     rec("release_unsigned_tag_rejected", r.rc == 2 and r.reason == "ANCHOR_TAG_UNTRUSTED", r.reason)
     r = A.resolve_anchor(d, mode="local-audit", base=a2, head=a2)
     rec("local_self_anchor_rejected", r.rc == 2 and r.reason == "ANCHOR_SELF", r.reason)
@@ -91,22 +95,32 @@ def _provider_cases(rec, d, a1, a2):
     spec_ap.loader.exec_module(ap)   # T12-4d：按文件路径加载（no_third_party 白名单规则：spec_from_file_location）
     ef = os.path.join(d, "ev.json")
     open(ef, "w").write(json.dumps(_pr_ev(a1, "main", a2)))
-    old = {k: os.environ.get(k) for k in ("GITHUB_ACTIONS", "GITHUB_EVENT_NAME")}
+    old_actions = os.environ.get("GITHUB_ACTIONS")
+    old_name = os.environ.get("GITHUB_EVENT_NAME")
     try:
         os.environ.pop("GITHUB_ACTIONS", None)
         os.environ.pop("GITHUB_EVENT_NAME", None)
         sha, src = ap._resolve_event({}, event_file=ef)
         rec("provider_event_local_untrusted", sha == "" and "local-untrusted" in src, src)
+        # B2a：伪造 GITHUB_ACTIONS=true + GITHUB_EVENT_NAME 不再授信（负例）
         os.environ["GITHUB_ACTIONS"] = "true"
         os.environ["GITHUB_EVENT_NAME"] = "pull_request"
         sha, src = ap._resolve_event({}, event_file=ef)
-        rec("provider_event_ci_trusted", sha == a1, (sha[:8], src))
+        rec("provider_event_env_forged_untrusted", sha == "" and "local-untrusted" in src, src)
+        # 显式 ci_trusted=True 才解析 event 锚（正例）
+        sha, src = ap._resolve_event({}, event_file=ef, ci_trusted=True)
+        rec("provider_event_explicit_ci_trusted", sha == a1, (sha[:8], src))
+        sha, src = ap._resolve_event({}, event_file=ef, ci_trusted=True, event_name="workflow_dispatch")
+        rec("provider_event_trusted_bad_event_name", sha == "" and "event-name-untrusted" in src, src)
     finally:
-        for k, v in old.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
+        if old_actions is None:
+            os.environ.pop("GITHUB_ACTIONS", None)
+        else:
+            os.environ["GITHUB_ACTIONS"] = old_actions
+        if old_name is None:
+            os.environ.pop("GITHUB_EVENT_NAME", None)
+        else:
+            os.environ["GITHUB_EVENT_NAME"] = old_name
     d2 = _repo({"approvals/ledger.jsonl": '{"sha":"' + a1 + '","prev":"' + "0" * 40 + '"}\n'})
     head2 = _g(d2, "rev-parse", "HEAD")
     _g(d2, "tag", "anchor-ref", head2)
