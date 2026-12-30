@@ -27,20 +27,22 @@
   python3 tools/ci_entry.py                      # 等价 make ci：人读，末行 SUMMARY
   python3 tools/ci_entry.py --json               # 机读：stdout 整份是 JSON（rc 在 JSON 里）
   python3 tools/ci_entry.py --only privacy_scan  # 只跑指定步骤（逗号分隔可多选）：未选的记 skip，
-                                                # 不让 rc 非 0（rc 只由 fail 决定），JSON 带 partial=true
+                                                # skip 不导致 rc 非 0（rc 由 fail/unverified 决定），JSON 带 partial=true
   python3 tools/ci_entry.py --list               # 列步骤名
 
 --json 结构（固定）：
-  {"checks":[{"name","status","detail"}], "summary":{"pass","fail","skip","total"},
-   "rc":N, "partial":true|false}
-  status 取值只有小写三态 pass|fail|skip；出现集合外的值（含大写 "PASS"）⇒ stderr 报「非法 status」
+  {"checks":[{"name","status","detail"}], "summary":{"pass","fail","skip","unverified","total"},
+   "rc":N, "partial":true|false, "unverified":N, "anchor":SHA_or_"", "head":SHA_or_""}
+  status 取值只有小写四态 pass|fail|skip|unverified；出现集合外的值（含大写 "PASS"）⇒ stderr 报「非法 status」
   且进程非 0（不认识的状态不许静默传进 JSON —— 下游按 status 计数时会被吞掉，正是假绿的来源）。
   partial=true 表示这次是部分执行（--only）：未选步骤各记一条 skip，skip 不导致非 0。
+  anchor/head（迭代15-B2）：anchor=顶层解析的 base 锚（无则 ""），head=`git rev-parse HEAD`（无则 ""）；
+  ci_contract 对声明式 unverified 用它们做锚/head 绑定（缺锚/伪造锚/错 head → 红）。
   末行 SUMMARY 只在文本模式打：JSON 模式下 stdout 必须整份可解析（下游 `json.load` 直接吃），
   一行人读尾巴会让它当场 ValueError。两者数字同源（同一份 records），不会一处说 12 一处说 13。
 
-退出码（只由 fail 决定）：0=没有 fail（含只有 skip 的部分执行）｜1=有 fail
-                       ｜2=参数错误（--only 未知步骤）/ 子检查器给出非法 status
+退出码（四态，与 make ci 旧口径不同）：0=无 fail 且无 unverified（含只有 skip 的部分执行）｜
+  1=有 fail｜2=有 unverified 且无 fail（含 no-key 契约）/ 参数错误（--only 未知步骤）/ 子检查器给出非法 status
 提示：本入口本身是纯标准库，但链上第 5 步 scripts/adopt_smoke.py 需要 bash（调 quickstart/check.sh），
       缺 bash 时该步记 fail（RC≠0），不静默跳过；Windows 走 Git-Bash / WSL。
 """
@@ -124,6 +126,18 @@ def _run(argv):
 def _tail(text):
     lines = [ln for ln in (text or "").splitlines() if ln.strip()]
     return lines[-1] if lines else ""
+
+
+def _head_sha():
+    """本仓 HEAD sha（迭代15-B2：写进 --json 供 ci_contract 做锚/head 绑定）；无 git/失败 → 非 40hex 哨兵。"""
+    try:
+        p = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+                           capture_output=True, text=True, timeout=30)
+    except Exception:  # noqa: BLE001  # reason: 无 git → 哨兵（契约侧按非 40hex 拒，fail-closed）
+        return "unknown-head"
+    if p.returncode != 0:
+        return "unknown-head"
+    return p.stdout.strip().lower()
 
 
 def _jsonable(name, argv):
@@ -405,7 +419,8 @@ def main(argv):
     rc = 1 if summary["fail"] else (2 if summary["unverified"] else 0)
     if args.json:
         print(json.dumps({"checks": records, "summary": summary, "rc": rc,
-                          "partial": partial, "unverified": summary["unverified"]},
+                          "partial": partial, "unverified": summary["unverified"],
+                          "anchor": anchor_sha or "", "head": _head_sha()},
                          ensure_ascii=False))
     else:
         if partial:
