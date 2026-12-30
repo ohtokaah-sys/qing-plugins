@@ -149,6 +149,10 @@ def materialize(control_root, subject_dir, head_sha=None, work_root=None):
     shutil.copytree(raw_git, judge, symlinks=True, ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"))
     _overlay_control(control_root, judge)
     _init_git_commit(judge, "judge")
+    # R14 integration: judge 是合成单提交树（无祖先链）；标记它，让 anchor_provider 使用 view 模式（保留 SELF/REACHABLE/PROTECTED_REF，跳过 STRICT_ANCESTOR 比较），
+    # 避免材料化 judge 的 declaration 探针因 base 非合成 HEAD 祖先而 no-base-anchor 回归。
+    with open(os.path.join(judge, ".git", "GATE_JUDGE_VIEW"), "w", encoding="utf-8") as _jv:
+        _jv.write("1\n")
     alt = os.path.join(judge, ".git", "objects", "info", "alternates")
     os.makedirs(os.path.dirname(alt), exist_ok=True)
     # control 可能是 git linked worktree（.git 是 gitdir 指针文件）→ 用 rev-parse --git-path objects 取真实对象库

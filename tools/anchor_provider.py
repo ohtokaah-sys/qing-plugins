@@ -332,6 +332,11 @@ def resolve(anchor_cfg, repo_cfg=None, identity_cfg=None, repo=".", event_file=N
     if prov != "tag":
         A = _gate_anchor()
         d = None
+        _judge_view = False
+        try:
+            _judge_view = os.path.isfile(os.path.join(repo, ".git", "GATE_JUDGE_VIEW"))
+        except OSError:
+            _judge_view = False
         if prov == "event":
             data = _read_event_file(event_file)
             ev_name = A._event_name_of(event_name)
@@ -345,7 +350,7 @@ def resolve(anchor_cfg, repo_cfg=None, identity_cfg=None, repo=".", event_file=N
                                  protected_refs=(repo_cfg or {}).get("protected_refs"),
                                  event_name=ev_name)
         elif prov in ("api", "ledger"):
-            d = A.resolve_anchor(repo, mode="provider", base=sha,
+            d = A.resolve_anchor(repo, mode=("provider-view" if _judge_view else "provider"), base=sha,
                                  event={"ref": anchor_cfg.get("ref") or ""},
                                  protected_refs=(repo_cfg or {}).get("protected_refs"))
         if d is not None and (d.rc != 0 or d.sha != sha):

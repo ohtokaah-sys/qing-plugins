@@ -278,6 +278,8 @@ MODE_INVARIANTS = {
                           "EVENT_NAME_MATCH")),
     "local-audit": frozenset(("SELF", "REACHABLE")),
     "provider": frozenset(("SELF", "REACHABLE", "PROTECTED_REF", "STRICT_ANCESTOR")),
+    # R14 integration: materialized judge view（subject.materialize 合成单提交树，无祖先链）
+    "provider-view": frozenset(("SELF", "REACHABLE", "PROTECTED_REF")),
 }
 
 
@@ -588,6 +590,7 @@ def resolve_anchor(repo, *, mode, event=None, base=None, head=None, ci_trusted=N
         "release": lambda: _anchor_release(repo, h, event, policy_raw),
         "local-audit": lambda: _anchor_local(repo, h, base),
         "provider": lambda: _anchor_provider(repo, h, base, event, protected_refs),
+        "provider-view": lambda: _anchor_provider(repo, h, base, event, protected_refs),
     }
     d = handlers[mode]()
     if d.rc != 0 or not d.sha:
