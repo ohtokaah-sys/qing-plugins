@@ -177,8 +177,8 @@ def _mask(line):
 
     旧版把 allowed_emails 的本地部分（如裸 token）当子串全局替换，导致 `/home/<本地部分>/x`
     被遮成 `/home/····/x` 而悄悄不报 PATH——那是把白名单从「精确邮件」放宽成了「任意位置子串」。
-    裸 token（kaah / ohtok / owner slug 等）改由 deployment_literals.json 的精确 token 白名单在
-    PATH 规则里逐个比对（见 _declared_tokens），不放宽 SECRET/VENDOR/HOST/IP。
+    裸 token 不再做任何全局遮罩：`/home/<user>` 一律照旧按 PATH 命中（真实家目录必须命中）；
+    deployment_literals.json 是「core 不得出现的部署字面表」，不是隐私豁免表，不得拿来做白名单。
     """
     for lit in _allow_literals():
         if "@" in lit and lit in line:
@@ -186,39 +186,8 @@ def _mask(line):
     return line
 
 
-_DECLARED_CACHE = {}
-
-
-def _declared_tokens(root=None):
-    """迭代16-B4：profile/*/deployment_literals.json 里声明的精确 token（小写集合）。
-
-    只用于 PATH 规则的用户名段「全等比对」；不做前缀/后缀整类放宽；不作用于 SECRET/VENDOR/HOST/IP。
-    文件缺失/解析失败 ⇒ 空集合（更严，多报不放过）。
-    """
-    import glob as _glob
-    base = os.path.abspath(root or ROOT)
-    if base in _DECLARED_CACHE:
-        return _DECLARED_CACHE[base]
-    toks = set()
-    for p in _glob.glob(os.path.join(base, "profile", "*", "deployment_literals.json")):
-        try:
-            with open(p, encoding="utf-8") as fh:
-                d = json.loads(fh.read())
-        except (OSError, ValueError):
-            continue
-        for v in (d.get("literals") or []):
-            t = str((v or {}).get("literal") or "").strip().lower()
-            if t:
-                toks.add(t)
-    tup = frozenset(toks)
-    _DECLARED_CACHE[base] = tup
-    return tup
-
-
-def _rule_hits(line, declared=None):
+def _rule_hits(line):
     """单行按 RULES 逐条判，返回 [(类别, 命中片段)]。"""
-    if declared is None:
-        declared = _declared_tokens()
     out = []
     for cat, rx in RULES.items():
         m = rx.search(line)
@@ -227,8 +196,6 @@ def _rule_hits(line, declared=None):
         if cat == "PATH":
             user = (m.groupdict().get("user") or "").lower()
             if user in NON_USER:
-                continue
-            if user and user in declared:     # 迭代16-B4：已声明的精确 token（逐字全等，仅 PATH）
                 continue
         out.append((cat, m.group(0)))
     return out
@@ -254,19 +221,17 @@ def concat_joins(line):
     return joins
 
 
-def line_hits(line, person_rx=None, root=None):
+def line_hits(line, person_rx=None):
     """一行文本命中的类别：[(类别, 命中片段)]。
 
     evidence.py 复用它查提交信息——扫描器和证据包共用一套规则，避免两处漂移。
     直接判不中时，再对「拆串还原」出来的候选串判一次（命中片段前缀「拆串还原：」）。
-    root：取 deployment_literals.json 的目录（默认仓库根；扫描临时树时传该树根，避免串用声明表）。
     """
     line = _mask(line)
-    declared = _declared_tokens(root)
-    out = _rule_hits(line, declared)
+    out = _rule_hits(line)
     if not out:
         for joined in concat_joins(line):
-            got = _rule_hits(joined, declared)
+            got = _rule_hits(joined)
             if got:
                 out.extend((cat, "拆串还原：" + tok) for cat, tok in got)
                 break
@@ -286,7 +251,7 @@ def scan_file(path, root, person_rx=None):
         return hits
     rel = os.path.relpath(path, root)
     for lineno, line in enumerate(text.splitlines(), 1):
-        for cat, tok in line_hits(line, person_rx, root):
+        for cat, tok in line_hits(line, person_rx):
             hits.append((cat, rel, lineno, tok))
     return hits
 
@@ -363,7 +328,6 @@ def run_scan(root, person_rx=None):
     """
     hits, scanned, skipped = [], 0, []
     tracked = tracked_files(root)
-    declared = _declared_tokens(root)
     for rel, full in _iter_candidates(root, tracked):
         if rel.lower().endswith(BYTECODE_EXTS):
             continue
@@ -377,7 +341,7 @@ def run_scan(root, person_rx=None):
         scanned += 1
         # 不再排除自身：扫描器扫自己必须 0 命中（合成值 + 运行时格式化用户名）
         for lineno, line in enumerate(text.splitlines(), 1):
-            for cat, tok in line_hits(line, person_rx, root):
+            for cat, tok in line_hits(line, person_rx):
                 hits.append((cat, rel, lineno, tok))
     return hits, scanned, tracked, bytecode_hits(tracked, root), skipped
 
@@ -616,10 +580,11 @@ SELFTEST_CASES = [
     ("PATH", "~/kaah", False),                                 # 迭代16-B4：~ 路径不算用户名（与 ~/kaah/y 一致）
     ("PATH", "~/kaah/y", False),
     ("PATH", "x ~/kaah/y", False),
-    ("PATH", "/home/%s/notes.md" % "kaah", False),             # deployment_literals 精确 token 白名单（PATH 用户名段全等）
-    ("PATH", "/home/%s/notes.md" % "ohtok", False),
-    ("PATH", "/home/%s/notes.md" % "kaahx", True),             # 只认全等：后缀/前缀整类不放宽
+    ("PATH", "/home/%s/notes.md" % "kaah", True),              # 迭代16-B4-fix：deployment_literals 不是隐私豁免，真实/产品名家目录照旧命中
+    ("PATH", "/home/%s/notes.md" % "ohtok", True),             # 真实家目录必须命中（不得拿声明表放行）
+    ("PATH", "/home/%s/notes.md" % "kaahx", True),             # 不按前缀/后缀整类放宽
     ("PATH", "/home/%s/notes.md" % "xkaah", True),
+    ("PATH", "/home/%s/x" % "user", False),                    # 占位符 user 仍放行（NON_USER）
     ("PATH", "/home/user/notes.md", False),
     ("PATH", "/home/documents/x.md", False),
     ("PATH", "/home/<user>/x", False),
