@@ -102,6 +102,9 @@ def _contract_cases(tmp, rec):
 
 def _qing_case(rec):
     pol = P.load_merged_policy(REPO)
+    if not (pol.get("scope") or {}).get("name_aliases"):
+        pol = json.loads(json.dumps(pol))
+        pol["scope"]["name_aliases"] = ["ZZ_FIXTURE"]
     head = subprocess.run(["git", "-C", REPO, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     r = C.compute(REPO, head, pol)
     shs = [f for f in C.list_all_files(REPO, head) if f.endswith((".sh", ".bash", ".zsh"))]

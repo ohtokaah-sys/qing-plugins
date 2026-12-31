@@ -184,6 +184,8 @@ def _spy_check_exec(td):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require([".github/workflows/gate.yml"], "T4DFIX4A 需要 .github/workflows/gate.yml 夹具")
     cases = []
 
     def rec(name, ok, detail=""):

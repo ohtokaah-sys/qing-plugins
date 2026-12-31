@@ -26,11 +26,12 @@ from tools.gate.checks import deployment_literals as DL  # noqa: E402
 
 def _mk(tmp, name):
     root = os.path.join(tmp, name)
-    os.makedirs(os.path.join(root, "profile", "qing"), exist_ok=True)
     pol = PS.load_merged(REPO)
-    ov = {"profile": "qing", "identity": pol.pop("identity"), "scope": pol.pop("scope")}
+    prof = pol.get("profile") or "qing"
+    os.makedirs(os.path.join(root, "profile", prof), exist_ok=True)
+    ov = {"profile": prof, "identity": pol.pop("identity"), "scope": pol.pop("scope")}
     json.dump(pol, open(os.path.join(root, "gate-policy.json"), "w", encoding="utf-8"))
-    return root, os.path.join(root, "profile", "qing", "policy_overlay.json"), ov
+    return root, os.path.join(root, "profile", prof, "policy_overlay.json"), ov
 
 
 def main():
@@ -58,7 +59,7 @@ def main():
     p3, rc3, errs3 = P.load_status(os.path.join(root, "gate-policy.json"))
     rec("bad_overlay_rc2", rc3 == 2 and any("profile-bad-json" in str(x) for x in errs3), errs3[:2])
 
-    json.dump({"profile": "qing", "scope": ov["scope"]}, open(ovp, "w", encoding="utf-8"))
+    json.dump({"profile": ov.get("profile", "qing"), "scope": ov["scope"]}, open(ovp, "w", encoding="utf-8"))
     p4, rc4, errs4 = P.load_status(os.path.join(root, "gate-policy.json"))
     rec("missing_section_rc2", rc4 == 2 and any("profile-missing-section" in str(x) for x in errs4), errs4[:2])
 

@@ -35,12 +35,13 @@ def main():
     full = PS.load_merged(REPO)
 
     # 1) stripped policy + overlay → load_merged
+    prof = full.get("profile") or "qing"
     root = os.path.join(tmp, "stripped")
-    os.makedirs(os.path.join(root, "profile", "qing"), exist_ok=True)
+    os.makedirs(os.path.join(root, "profile", prof), exist_ok=True)
     rest = {k: v for k, v in full.items() if k not in PR.SECTIONS}
     json.dump(rest, open(os.path.join(root, "gate-policy.json"), "w", encoding="utf-8"))
-    json.dump({"profile": "qing", "identity": full["identity"], "scope": full["scope"]},
-              open(os.path.join(root, "profile", "qing", "policy_overlay.json"), "w", encoding="utf-8"))
+    json.dump({"profile": prof, "identity": full["identity"], "scope": full["scope"]},
+              open(os.path.join(root, "profile", prof, "policy_overlay.json"), "w", encoding="utf-8"))
     m1 = PS.load_merged(root)
     rec("load_merged_stripped_plus_overlay", m1.get("identity") == full["identity"]
         and m1.get("scope") == full["scope"], sorted(m1.get("identity", {}).keys()))
@@ -50,7 +51,7 @@ def main():
     path2 = os.path.join(root2, "gate-policy.json")
     PS.write_policy(path2, full)
     raw2 = json.load(open(path2, encoding="utf-8"))
-    ov2 = os.path.join(root2, "profile", "qing", "policy_overlay.json")
+    ov2 = PS.overlay_path(root2)
     m2 = PS.load_merged(root2)
     rec("write_policy_splits_and_roundtrips",
         "identity" not in raw2 and "scope" not in raw2 and os.path.isfile(ov2)
@@ -77,9 +78,9 @@ def main():
     _mer = PS.load_merged(REPO)
     rec("real_repo_migrated_to_overlay",
         "identity" not in real_raw and "scope" not in real_raw
-        and os.path.exists(os.path.join(REPO, "profile", "qing", "policy_overlay.json"))
+        and os.path.exists(PS.overlay_path(REPO))
         and isinstance(_mer.get("identity"), dict),
-        ("identity" in real_raw, os.path.exists(os.path.join(REPO, "profile", "qing", "policy_overlay.json"))))
+        ("identity" in real_raw, os.path.exists(PS.overlay_path(REPO))))
 
     # 6) 缺 overlay 且缺段 → fail-closed
     root6 = os.path.join(tmp, "broken")

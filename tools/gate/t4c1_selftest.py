@@ -221,6 +221,8 @@ def _push_case(rec):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require([".github/workflows/gate.yml"], "T4C1 需要 .github/workflows/gate.yml 夹具")
     cases = []
 
     def rec(name, ok, detail: object = ""):

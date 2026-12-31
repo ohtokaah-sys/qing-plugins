@@ -203,6 +203,8 @@ def _remote_advance_case(tmp):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require(["release-gate.policy.yaml"], "T5C6 需要 release-gate.policy.yaml 夹具")
     tmp = tempfile.mkdtemp(prefix="t5c6_")
     try:
         subj = os.path.join(tmp, "subj")

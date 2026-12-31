@@ -201,6 +201,8 @@ def _hollow_case(rec):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require([".github/workflows/ci.yml", "gate-manifest.json"], "T12FIX8 需要 CI 工作流 + manifest 夹具")
     cases = []
 
     def rec(name, ok, detail=""):

@@ -33,6 +33,8 @@ def _pol(excl):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require([".github/workflows/gate.yml"], "T8FIX2B 需要 .github/workflows/gate.yml 夹具")
     results = []
 
     def rec(name, ok, detail=''):

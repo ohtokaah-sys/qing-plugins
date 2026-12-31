@@ -54,7 +54,7 @@ def make_repo():
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     PS.copy_policy(REPO_ROOT, td)
     if _SIGN_FP:
-        _ovp = os.path.join(td, "profile", "qing", "policy_overlay.json")
+        _ovp = PS.overlay_path(td)
         _oo = json.load(open(_ovp, encoding="utf-8"))
         _oo.setdefault("identity", {})["allowed_signing_keys"] = [_SIGN_FP]
         open(_ovp, "w", encoding="utf-8").write(json.dumps(_oo, ensure_ascii=False, indent=2) + "\n")
@@ -105,7 +105,8 @@ def _raise_timeout(repo, args, timeout):
 
 def _setup_fixture(td, a0):
     base_policy_blob = anchor_mod.blob(td, a0, "gate-policy.json")
-    _ovb = anchor_mod.blob(td, a0, "profile/qing/policy_overlay.json")   # T6b2c2：policy digest 含 overlay
+    _ovrel = os.path.relpath(PS.overlay_path(td), td).replace(os.sep, "/")
+    _ovb = anchor_mod.blob(td, a0, _ovrel)   # T6b2c2：policy digest 含 overlay
     base_digest = hashlib.sha256(base_policy_blob + b"\n" + (_ovb or b"")).hexdigest()
     base_tree = anchor_mod.list_tree(td, a0, "tools/gate")
     base_tree_digest = context_mod._tree_digest(base_tree)

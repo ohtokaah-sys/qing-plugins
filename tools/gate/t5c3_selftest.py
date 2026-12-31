@@ -89,9 +89,8 @@ def _run_cases(tmp, results):
     rec("bad_remote_url_fail", r["status"] == "fail" and "remote_url" in r["detail"], r)
 
     def m_good_url(p):
-        # 动态拼串避免本夹具含部署 org 字面量（portability literal 扫描会命中）
-        org = "".join(chr(c) for c in [111, 104, 116, 111, 107, 97, 97, 104, 45, 115, 121, 115])
-        p["repo"]["remote_url"] = "https://github.com/" + org + "/" + "qing-plugins.git"
+        # B13：remote_url 由 policy.repo.slug 派生（不再硬编码 qing 仓名；仍满足 slug 尾匹配）
+        p["repo"]["remote_url"] = "https://github.com/" + p["repo"]["slug"] + ".git"
     r = EP.run(_root_with_policy(tmp, "good_url", m_good_url))
     rec("good_remote_url_pass", r["status"] == "pass", r)
 

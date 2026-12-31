@@ -15,6 +15,11 @@ from tools.gate import blackbox as BB  # noqa: E402
 
 import importlib.util  # noqa: E402
 
+from tools.gate import _fixture_guard as _FG  # noqa: E402
+
+_FG.require(["tests/generalization/gen_blackbox_repos.py"],
+            "T7C2 需要 tests/generalization/gen_blackbox_repos.py 夹具")
+
 _spec = importlib.util.spec_from_file_location(
     "gen_blackbox_repos", os.path.join(REPO, "tests", "generalization", "gen_blackbox_repos.py"))
 GEN = importlib.util.module_from_spec(_spec)
@@ -156,6 +161,8 @@ def _providers_e2e(rec):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require(["tests/generalization/gen_blackbox_repos.py"], "T7C2 需要 tests/generalization/gen_blackbox_repos.py 夹具")
     results = []
 
     def rec(name, ok, detail=""):

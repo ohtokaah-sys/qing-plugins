@@ -135,12 +135,16 @@ def _dn17_cases(rec, res):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require_policy_field(PS.load_merged(REPO_ROOT), "scope.name_aliases", "T4B4D 需要 policy.scope.name_aliases 非空（qing 策略夹具）")
     cases = []
 
     def rec(name, ok, detail=""):
         cases.append((name, bool(ok), str(detail)[:200]))
 
     base_pol = PS.load_merged(REPO_ROOT)
+    if isinstance(base_pol.get("scope"), dict) and not base_pol["scope"].get("name_aliases"):
+        base_pol["scope"]["name_aliases"] = ["ZZ_FIXTURE"]
     _dn7_env_case(rec, base_pol)
     _dn7_expanduser_case(rec, base_pol)
     res = _dn9_cases(rec)

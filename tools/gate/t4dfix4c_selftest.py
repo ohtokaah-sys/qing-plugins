@@ -209,6 +209,8 @@ class _FakeResp:
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require(["docs/adr/ADR-0001-code-quality-thresholds.md"], "T4DFIX4C 需要 docs/adr 阈值 ADR 夹具")
     cases = []
 
     def rec(name, ok, detail=""):

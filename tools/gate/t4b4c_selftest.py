@@ -252,6 +252,8 @@ def _n12n15_cases(rec):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require(["gate-manifest.json"], "T4B4C 需要 gate-manifest.json 夹具")
     cases = []
 
     def rec(name, ok, detail=""):

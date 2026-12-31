@@ -155,6 +155,8 @@ def _p2_cases(rec):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require([".github/workflows/gate.yml"], "T4DFIX2 需要 .github/workflows/gate.yml 夹具")
     cases = []
 
     def rec(name, ok, detail: object = ""):

@@ -80,6 +80,8 @@ def _cases(tmp):
     rec("tests_exclude_no_longer_protected_reason", v["verdict"]["status"] == "pass", v["verdict"])
 
     real_pol = PS.load_merged(REPO)
+    if isinstance(real_pol.get("scope"), dict) and not real_pol["scope"].get("name_aliases"):
+        real_pol["scope"]["name_aliases"] = ["ZZ_FIXTURE"]
     real_pol["scope"]["include"] = ["**/*.py"]
     real_pol["scope"]["exclude"] = []
     base_pol = json.dumps(real_pol)
@@ -116,6 +118,9 @@ def _git_head(r):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    from tools.gate import policy_store as _PSG
+    FG.require_policy_field(_PSG.load_merged(REPO), "scope.name_aliases", "T5C4 需要 policy.scope.name_aliases 非空（qing 策略夹具）")
     tmp = tempfile.mkdtemp(prefix="t5c4_")
     try:
         res = _cases(tmp)

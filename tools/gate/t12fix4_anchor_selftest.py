@@ -155,6 +155,8 @@ def _lower_tool_cases(rec):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require_git_head_prev(why="T12FIX4 需要 git 历史 HEAD~1")
     cases = []
 
     def rec(name, ok, detail=""):

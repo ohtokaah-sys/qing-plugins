@@ -269,6 +269,8 @@ def _case_profile(td, cases):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require(["release-gate.policy.yaml"], "T13B3 需要 release-gate.policy.yaml 夹具")
     cases = []
     td, a0 = _make_fixture()
     try:

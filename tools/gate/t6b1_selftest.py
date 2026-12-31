@@ -59,7 +59,8 @@ def main():
     rec("scanner_self_not_exempt", r["status"] == "fail" and "deployment_literals.py" in r["detail"], r)
     open(scanner, "w").write(orig)
 
-    prof = os.path.join(root, "profile", "qing", "deployment_literals.json")
+    _rel = DL._profile_rel(root)
+    prof = os.path.join(root, _rel) if _rel else os.path.join(root, "profile", "qing", "deployment_literals.json")
     porig = open(prof).read()
     os.unlink(prof)
     r = DL.run(root)

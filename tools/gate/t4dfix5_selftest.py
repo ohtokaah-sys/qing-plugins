@@ -164,6 +164,8 @@ def _case_required_split(rec):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require(["approvals/ledger.jsonl"], "T4DFIX5 需要 approvals/ledger.jsonl 夹具")
     cases = []
 
     def rec(name, ok, detail=""):

@@ -70,6 +70,8 @@ def _f11_cases(rec):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require([".github/workflows/gate.yml"], "T8FIX3 需要 .github/workflows/gate.yml 夹具")
     results = []
 
     def rec(name, ok, detail=''):
