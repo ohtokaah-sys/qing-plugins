@@ -37,6 +37,13 @@ DECLARED_CI_UNVERIFIED = ("name_hygiene", "declarations", "gate_selftests")
 DECLARED_EVIDENCE_UNVERIFIED = ("make-ci",)
 LEGAL = ("pass", "fail", "skip", "unverified")
 OPTIONAL_CI_NAMES = ("anchor",)
+# 迭代15-B14：base 快照权威 + 无锚不静默。
+NO_BASE_SNAPSHOT_ENV = "GATE_ALLOW_NO_BASE_SNAPSHOT"
+LOCAL_DEV_SKIP_NOTE = "base-anchor-absent(local-dev-skip)"
+SNAPSHOT_WAIVER_KIND = "snapshot-change"
+SNAPSHOT_WAIVER_ID_PREFIX = "R15-snapshot-"
+LEDGER_REL = "approvals/ledger.jsonl"
+_LOCAL_DEV = False  # CLI --local-dev：仅显式开关，等价 GATE_ALLOW_NO_BASE_SNAPSHOT=1
 # 迭代15-B2（eval3 F3 / eval4 F-03 / eval7 N14-02）：声明式 UNVERIFIED 凭据。
 # 白名单不再「只按名字放行」：明细必须带该步允许的机读 reason（name × reason），且报告必须携带
 # anchor/head 并与本仓 HEAD/平台锚绑定（缺 reason、任意 reason、缺锚、伪造锚、错 head → 红）。
@@ -198,7 +205,7 @@ def load_snapshot(root=None):
 
 
 def _base_anchor():
-    """base 锚来源：GATE_ANCHOR_SHA（event 锚）或 GITHUB_EVENT_PATH.pull_request.base.sha。"""
+    """base 锚来源：GATE_ANCHOR_SHA；GITHUB_EVENT_PATH 的 pull_request.base.sha（PR）或 before（push）。"""
     sha = (os.environ.get("GATE_ANCHOR_SHA") or "").strip()
     if sha:
         return sha, "GATE_ANCHOR_SHA"
@@ -210,9 +217,98 @@ def _base_anchor():
             sha = (((doc or {}).get("pull_request") or {}).get("base") or {}).get("sha")
             if isinstance(sha, str) and sha.strip():
                 return sha.strip(), "GITHUB_EVENT_PATH.pull_request.base.sha"
+            # 迭代15-B14：push 事件锚 = before（推前 commit），与 PR base 同义。
+            for holder in (doc or {}, (doc or {}).get("push") or {}):
+                before = holder.get("before") if isinstance(holder, dict) else None
+                if isinstance(before, str) and re.match(r"^[0-9a-fA-F]{40}$", before.strip()) \
+                        and set(before.strip()) != {"0"}:
+                    return before.strip(), "GITHUB_EVENT_PATH.before"
         except Exception:  # noqa: BLE001  # reason: event 文件损坏 → 视为无 base 锚（本地运行路径）
             return "", ""
     return "", ""
+
+
+def _no_base_allowed():
+    """仅显式开关允许无 base 锚跳过快照来源校验（本地开发/单测夹具）。"""
+    return _LOCAL_DEV or (os.environ.get(NO_BASE_SNAPSHOT_ENV) or "").strip() == "1"
+
+
+def _base_policy(root, bsha):
+    """读 base commit 的 gate-policy（JSON；退化时解析 YAML 的 governance 流式 JSON）。"""
+    txt = _git_out(root, "show", "%s:gate-policy.json" % bsha)
+    if txt is not None:
+        try:
+            obj = json.loads(txt)
+            if isinstance(obj, dict):
+                return obj
+        except Exception:  # noqa: BLE001  # reason: 坏 JSON → fail-closed 由调用方处理
+            return None
+    txt = _git_out(root, "show", "%s:release-gate.policy.yaml" % bsha)
+    if txt is not None:
+        m = re.search(r"^governance:\s*(\{.*\})\s*$", txt, re.M)
+        if m:
+            try:
+                gov = json.loads(m.group(1))
+                if isinstance(gov, dict):
+                    return {"governance": gov}
+            except Exception:  # noqa: BLE001  # reason: YAML 不可解析 → 无 owners → fail-closed
+                return None
+    return None
+
+
+def _base_ledger_path(pol):
+    for holder in (pol or {}, (pol or {}).get("governance") or {}, (pol or {}).get("anchor") or {}):
+        if not isinstance(holder, dict):
+            continue
+        lp = holder.get("ledger_path")
+        if isinstance(lp, str) and lp.strip():
+            return lp.strip()
+    return LEDGER_REL
+
+
+def _base_snapshot_waiver(root, bsha):
+    """迭代15-B14：合法快照更新仅由 **base commit** 的 ledger 批准（候选自批无效）。
+
+    条目须 kind=snapshot-change（或 id 前缀 R15-snapshot-）、owner ∈ base governance.owners、
+    未过期（expires ≥ 今天）、带 reason。返回 (problem, approval_id)。
+    """
+    pol = _base_policy(root, bsha)
+    owners = None
+    if isinstance(pol, dict):
+        gov = pol.get("governance") or {}
+        if isinstance(gov, dict):
+            owners = gov.get("owners")
+    if not isinstance(owners, list) or not owners:
+        return "base 控制面 governance.owners 不可得 → 快照更新批准无法校验（fail-closed）", ""
+    text = _git_out(root, "show", "%s:%s" % (bsha, _base_ledger_path(pol)))
+    if text is None:
+        return "base 账本无 snapshot-change 批准（base=%s 无 ledger）" % bsha[:12], ""
+    import datetime
+    today = datetime.date.today().isoformat()
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            e = json.loads(line)
+        except Exception:  # noqa: BLE001  # reason: 坏行跳过，不阻断其它合法条目
+            continue
+        if not isinstance(e, dict):
+            continue
+        kind = e.get("kind")
+        wid = str(e.get("id") or "")
+        if kind != SNAPSHOT_WAIVER_KIND and not wid.startswith(SNAPSHOT_WAIVER_ID_PREFIX):
+            continue
+        owner = e.get("owner")
+        expires = str(e.get("expires") or e.get("expiry") or "")[:10]
+        reason = e.get("reason")
+        if owner not in owners or not isinstance(reason, str) or not reason.strip():
+            continue
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", expires) or expires < today:
+            continue
+        return "", wid or "(snapshot-change)"
+    return ("候选快照与 base 不一致，且 base 账本无有效 snapshot-change 批准"
+            "（owner∈owners/未过期/带 reason；候选自身 ledger 不能自批）"), ""
 
 
 def _git_out(root, *args):
@@ -226,14 +322,23 @@ def _git_out(root, *args):
 def base_snapshot_problem(root=None, cand_digest=None):
     """base 侧校验：有 base 锚且 base 已有快照时，候选快照 digest 必须与 base 完全一致。
 
-    无 base 锚（本地/非 PR）→ ("", "base-anchor-absent") 跳过；
+    迭代15-B14：
+      无 base 锚 → 默认 fail-closed；仅显式 --local-dev / GATE_ALLOW_NO_BASE_SNAPSHOT=1
+      跳过并标 local-dev-skip（不再静默接受候选自改快照）。
+      有锚但 digest 不一致 → 仅当 **base commit** 的 ledger 有有效 snapshot-change 批准才放行；
+      候选自身 ledger 不能自批。
     base 尚无快照（快照首次引入）→ ("", "base-snapshot-absent") 跳过；
-    有锚但不可解析 / base 快照坏 / digest 不一致 → 返回 problem（fail-closed）。
+    有锚但不可解析 / base 快照坏 → 返回 problem（fail-closed）。
     """
     root = root or ROOT
     sha, src = _base_anchor()
+    if _no_base_allowed():
+        # 显式本地开发豁免：跳过 base 快照权威校验并标注 local-dev-skip（默认不生效）。
+        return "", LOCAL_DEV_SKIP_NOTE
     if not sha:
-        return "", "base-anchor-absent"
+        return ("无 base 锚（base-anchor-absent）→ 候选快照来源不可校验（fail-closed）："
+                "CI 需 GATE_ANCHOR_SHA 或 GITHUB_EVENT_PATH(PR base / push before)；"
+                "本地开发请显式 --local-dev 或 %s=1" % NO_BASE_SNAPSHOT_ENV), ""
     bsha = (_git_out(root, "rev-parse", "--verify", "--quiet", sha + "^{commit}") or "").strip()
     if not bsha:
         return "base 锚不可解析（%s=%s）→ 快照来源不可校验（fail-closed）" % (src, sha[:12]), ""
@@ -261,8 +366,11 @@ def base_snapshot_problem(root=None, cand_digest=None):
     except Exception as exc:  # noqa: BLE001  # reason: base 快照坏 → fail-closed
         return "base 快照不可解析（%s）：%r" % (bsha[:12], exc), ""
     if cand_digest and bdig != cand_digest:
-        return ("候选快照与 base 不一致（候选自改控制面快照被拒）：base=%s cand=%s"
-                % (bdig[:12], cand_digest[:12])), ""
+        wproblem, wid = _base_snapshot_waiver(root, bsha)
+        if wproblem:
+            return ("候选快照与 base 不一致（候选自改控制面快照被拒）：base=%s cand=%s；%s"
+                    % (bdig[:12], cand_digest[:12], wproblem)), ""
+        return "", "base=%s(snapshot-change-approved:%s)" % (bsha[:12], wid)
     return "", "base=%s" % bsha[:12]
 
 
