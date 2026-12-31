@@ -261,7 +261,7 @@
     }
    ],
    "files": {
-    "tools/trustroot_gate.py": "a39a5b9773b861baefaa52a644ea4cf3665c41420ec1d66df117c05f81e74d31"
+    "tools/trustroot_gate.py": "15583f8a9b2e79c05282b256dfbd9da58bb10d81c49c622e5f1b6ca0149cee0d"
    },
    "jsonable": false,
    "name": "trustroot_gate"
@@ -412,6 +412,6 @@
  ],
  "regenerate": "python3 tools/ci_contract.py --print-snapshot > tools/gate/expected_ci_snapshot.json (base side only; candidate edits -> control_plane rc=2)",
  "schema": "expected-ci-snapshot-2",
- "sha256": "fa4faa077b6e0b36dd5858f1746767ab3ea165be80bda4e0d57b5e27611ceb38",
+ "sha256": "b2cb812c84dac89b4b53cd330c597c5a772e674b30e3c967fa902ea854411105",
  "source": "base control-plane snapshot of ci_entry.STEPS(x jsonable CHECKS) + evidence.ITEM_TABLE"
 }
