@@ -249,42 +249,55 @@ def _report_head():
     return p.stdout.strip().lower()
 
 
+def _privacy_marker_ok(s):
+    hno = ("human_names=off" in s or "HUMAN_NAMES_OFF" in s)
+    clean = hno and "TOTAL 0" in s and re.search(r"\bSCANNED [1-9]\d*", s) \
+        and "person_rule=off" in s and not re.search(
+            r"(COVERAGE_MISMATCH|EMPTY_COVERAGE|ROOT_NOT_FOUND|ROOT_NOT_DIR|ROOT_UNREADABLE|\bERROR\b)", s)
+    codes = re.findall(r"UNVERIFIED\(([A-Za-z0-9][A-Za-z0-9_-]*)\)", s)
+    return clean and all(c in ("HUMAN_NAMES_OFF", "name-key") for c in codes)
+
+
 def _ci_unverified_marker(out):
     """迭代16-S2：从 make ci 全文按「实际 unverified 原因」归纳机读标记，禁止仅凭 key=unset 判 name-key。
-    只扫描各步骤自身输出区（== [i/n] step: ... == 之后），不把测试 CASE 文本/合成摘要当真实原因；
-    fixture-missing/未知原因 → 不给声明式标记（contract 侧必红），避免被 no-key 洗白。"""
+    有步骤头（真实 ci_entry 输出）时只扫各步骤自身输出区，不把测试 CASE 文本/合成摘要当真实原因；
+    无步骤头的合成输出（单测）走逐行原因识别；fixture-missing/未知原因 → 不给声明式标记（contract 必红）。"""
+    out = out or ""
+    has_headers = bool(re.search(r"(?m)^== \[\d+/\d+\] ", out))
     reasons, found, cur = set(), False, ""
     sum_re = re.compile(
         r"^SUMMARY selftests total=(\d+) pass=(\d+) fail=0 unverified=([1-9]\d*) timeout=0 elapsed=[\d.]+s key=unset"
         r" unverified_name_key=(\d+) unverified_fixture_missing=(\d+)\b")
     fx_re = re.compile(r"^(?:\S+\s+unverified\(fixture-missing\)\s+rc=|UNVERIFIED\(fixture-missing\))")
     nk_re = re.compile(r"^\S+\s+unverified\(name-key\)\s+rc=")
-    for raw in (out or "").splitlines():
+    for raw in out.splitlines():
         s = raw.strip()
         if not s:
             continue
-        hdr = re.match(r"^== \[\d+/\d+\] ([a-z0-9_]+):", s)
-        if hdr:
-            cur = hdr.group(1)
-            continue
-        if s.startswith("UNVERIFIED ") or "PRIVACY-HUMAN-NAMES" in s:
+        if has_headers:
+            hdr = re.match(r"^== \[\d+/\d+\] ([a-z0-9_]+):", s)
+            if hdr:
+                cur = hdr.group(1)
+                continue
+        is_priv = (cur == "privacy_scan") if has_headers else (
+            s.startswith("UNVERIFIED privacy_scan") or s.startswith("PRIVACY-HUMAN-NAMES")
+            or (s.startswith("UNVERIFIED ") and ("HUMAN_NAMES_OFF" in s or "human_names=off" in s)))
+        is_name = (cur in ("name_hygiene", "declarations")) if has_headers else (
+            "UNVERIFIED(name-key)" in s and not is_priv)
+        is_gate = (cur == "gate_selftests") if has_headers else (
+            s.startswith("SUMMARY selftests ") or bool(re.match(r"^\S+\s+unverified\(", s))
+            or s.startswith("UNVERIFIED(fixture-missing)") or s.startswith("UNVERIFIED(name-key)"))
+        if s.startswith("anchor: UNVERIFIED") or s.startswith("UNVERIFIED anchor"):
+            reasons.add("other"); found = True; continue
+        if has_headers and s.startswith("UNVERIFIED ") and not (is_priv or is_name or is_gate):
+            reasons.add("other"); found = True; continue
+        if is_priv and (s.startswith("UNVERIFIED ") or s.startswith("PRIVACY-HUMAN-NAMES") or "HUMAN_NAMES_OFF" in s):
             found = True
-            if cur == "privacy_scan":
-                hno = ("human_names=off" in s or "HUMAN_NAMES_OFF" in s)
-                clean = hno and "TOTAL 0" in s and re.search(r"\bSCANNED [1-9]\d*", s) \
-                    and "person_rule=off" in s and not re.search(
-                        r"(COVERAGE_MISMATCH|EMPTY_COVERAGE|ROOT_NOT_FOUND|ROOT_NOT_DIR|ROOT_UNREADABLE|\bERROR\b)", s)
-                codes = re.findall(r"UNVERIFIED\(([A-Za-z0-9][A-Za-z0-9_-]*)\)", s)
-                if clean and all(c in ("HUMAN_NAMES_OFF", "name-key") for c in codes):
-                    reasons.add("HUMAN_NAMES_OFF")
-                else:
-                    reasons.add("other")
-            elif "UNVERIFIED(name-key)" in s and cur in ("name_hygiene", "declarations"):
-                reasons.add("name-key")
-            else:
-                reasons.add("other")
+            reasons.add("HUMAN_NAMES_OFF" if _privacy_marker_ok(s) else "other")
             continue
-        if cur == "gate_selftests":
+        if is_name and "UNVERIFIED(name-key)" in s:
+            reasons.add("name-key"); found = True; continue
+        if is_gate:
             if fx_re.match(s):
                 reasons.add("fixture-missing"); found = True; continue
             if nk_re.match(s):
@@ -293,16 +306,10 @@ def _ci_unverified_marker(out):
             if m:
                 found = True
                 total, passed, unv, nk, fm = (int(x) for x in m.groups())
-                if fm == 0 and nk == unv and total == passed + unv:
-                    reasons.add("name-key")
-                else:
-                    reasons.add("selftests-other")
+                reasons.add("name-key" if (fm == 0 and nk == unv and total == passed + unv) else "selftests-other")
                 continue
             if "UNVERIFIED(name-key)" in s:
                 reasons.add("name-key"); found = True
-            continue
-        if cur in ("name_hygiene", "declarations") and "UNVERIFIED(name-key)" in s:
-            reasons.add("name-key"); found = True
     if not found:
         return None
     if reasons <= {"name-key", "HUMAN_NAMES_OFF"}:
