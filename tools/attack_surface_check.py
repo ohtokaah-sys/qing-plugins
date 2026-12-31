@@ -281,6 +281,34 @@ def _anchor_sha():
     return res["sha"], ""
 
 
+def _explicit_anchor_ok(sha, checked_root):
+    """迭代16-B5：显式 --anchor-sha 的不变量校验锚定到「被审根」（--root），不再拿模块 ROOT 的 HEAD 比。
+
+    复用 tools.gate.anchor 唯一不变量入口（与 R15-B4 declaration 同源，见 anchor_provider.resolve_explicit）：
+      - 普通仓（provider）：SELF/STRICT_ANCESTOR/REACHABLE/PROTECTED_REF 全查 —— 自锚、非祖先、伪造 sha 仍拒；
+      - judge view（.git/GATE_JUDGE_VIEW，合成单提交无祖先链）→ provider-view：去 STRICT_ANCESTOR，
+        自锚（anchor == 被审 HEAD）仍拒；控制面 --anchor-sha=<control HEAD> 不再被误判「锚自锚」。
+    → (ok, reject_msg)
+    """
+    sys.path.append(HERE)
+    try:
+        import anchor_provider as ap
+    except Exception as exc:  # noqa: BLE001 - provider 不可用 → UNVERIFIED
+        return False, "锚校验 UNVERIFIED：anchor-provider-unavailable:%r" % (exc,)
+    pol = ap.load_policy(os.path.join(ROOT, "release-gate.policy.yaml"))
+    if not isinstance(pol, dict):
+        return False, "锚校验 UNVERIFIED：control policy 缺失/坏（%s）" % os.path.join(ROOT, "release-gate.policy.yaml")
+    res = ap.resolve_explicit(pol.get("anchor") or {}, pol.get("repo") or {}, sha, repo=checked_root)
+    if res.get("rc") == 0 and res.get("sha") == sha:
+        return True, ""
+    reason = res.get("reason") or ""
+    if reason == "ANCHOR_SELF":
+        return False, "锚自锚：--anchor-sha == HEAD(%s) 被拒（T12-4 C）" % sha[:12]
+    if reason == "ANCHOR_NOT_ANCESTOR":
+        return False, "锚非祖先：--anchor-sha %s 不是 HEAD 祖先 被拒（T12-4 C）" % sha[:12]
+    return False, "锚校验 UNVERIFIED：--anchor-sha %s 被拒（%s）" % (sha[:12], res.get("error") or reason)
+
+
 def _git_show_json(sha, rel):
     """读 anchor commit 上的 JSON（GIT_NO_REPLACE_OBJECTS=1）；坏/缺 → None。"""
     import subprocess
@@ -395,16 +423,11 @@ def check(root=None, table_path=None, doc_path=None, base_table=None,
     else:
         _hint = (anchor_sha_hint or "").strip()
         a_err = ""
-        _ok_hint = bool(re.match(r"^[0-9a-f]{40}$", _hint)) and \
-            subprocess.run(["git", "rev-parse", "--verify", _hint + "^{commit}"], cwd=ROOT,
-                           capture_output=True, text=True).returncode == 0
-        _head_sh = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-        if _ok_hint and _hint == _head_sh:
-            return 2, ["锚自锚：--anchor-sha == HEAD(%s) 被拒（T12-4 C）" % _hint[:12]]
-        if _ok_hint and subprocess.run(["git", "merge-base", "--is-ancestor", _hint, _head_sh], cwd=ROOT,
-                                       capture_output=True, text=True).returncode != 0:
-            return 2, ["锚非祖先：--anchor-sha %s 不是 HEAD 祖先 被拒（T12-4 C）" % _hint[:12]]
+        _ok_hint = bool(re.match(r"^[0-9a-f]{40}$", _hint))
         if _ok_hint:
+            _ok_anc, _why = _explicit_anchor_ok(_hint, root)
+            if not _ok_anc:
+                return 2, [_why]
             a_sha = _hint
         else:
             a_sha, a_err = _anchor_sha()
