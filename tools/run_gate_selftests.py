@@ -23,6 +23,8 @@ from gate.timeouts import GATE_SELFTEST_MODULE_TIMEOUT_S  # noqa: E402  # reason
 DEFAULT_TIMEOUT = GATE_SELFTEST_MODULE_TIMEOUT_S   # R15-B6：每模块预算来自 timeouts.py 单源（原独立字面量 300）
 # 结构化标记：整行以独立 UNVERIFIED(name-key) 开头（可跟冒号/空白/行尾）；不从自由文本任意位置猜
 _RE_KEY_MARKER = re.compile(r"^UNVERIFIED\(name-key\)(?:[:：\s]|$)")
+# R15-B11：仓库级夹具缺失（第三方仓库无 .github/workflows 等）→ 结构化 unverified，不装红不装绿
+_RE_FIXTURE_MARKER = re.compile(r"^UNVERIFIED\(fixture-missing\)(?:[:：\s]|$)")
 # 真实失败行：行首 FAIL（FAIL / FAIL: / FAIL| / FAIL 空格 等）；任何一条都不得归 unverified
 _RE_FAIL_LINE = re.compile(r"^FAIL(?:[:\s|]|$)")
 
@@ -49,6 +51,11 @@ def _has_explicit_key_marker(out):
     return any(_RE_KEY_MARKER.match(line) for line in _lines(out))
 
 
+def _has_fixture_marker(out):
+    """行首独立 UNVERIFIED(fixture-missing) 结构化标记行。"""
+    return any(_RE_FIXTURE_MARKER.match(line) for line in _lines(out))
+
+
 def _has_fail_marker(out):
     """任何行首 FAIL 行 = 真实失败信号。"""
     return any(_RE_FAIL_LINE.match(line) for line in _lines(out))
@@ -62,6 +69,8 @@ def _classify(rc, out, key_set):
         return "pass"
     if rc == 1:
         return "fail"
+    if _has_fixture_marker(out):
+        return "unverified(fixture-missing)"
     if not key_set and _has_explicit_key_marker(out):
         return "unverified(name-key)"
     return "fail"

@@ -207,6 +207,10 @@ def _budget_closure_cases(rec):
 
 
 def main():
+    # R15-B11：ci.yml 是接入方仓库自带的，第三方仓库没有 .github → 结构化 unverified
+    if not os.path.isfile(os.path.join(ROOT, ".github", "workflows", "ci.yml")):
+        print("UNVERIFIED(fixture-missing): .github/workflows/ci.yml 不存在（第三方仓库无此工作流）")
+        return 2
     cases = []
 
     def rec(name, ok, detail=""):
