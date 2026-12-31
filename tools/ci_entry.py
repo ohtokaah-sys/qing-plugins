@@ -128,13 +128,13 @@ def _run(argv):
 
 # B10/B12：主链步骤分档（只列与 policy 有关步骤）
 # B12：9 步补接线（privacy_scan/declarations/attack_surface/trustroot_gate/gate_selftests/
-#      portability_literals/meta_r3 + 原 3 步）；generalization/attack_battery 是夹具仓 test runner，
-#      无仓库 policy 读取点，仍留 PROFILE_DEPENDENT 未消费（见 R15-b12 报告残余）。
+#      portability_literals/meta_r3 + 原 3 步）。generalization/attack_battery 是夹具仓 test runner，
+#      不读被审仓 policy（无消费点），不属于 profile-dependent，不应用 --profile 覆盖、也不应记
+#      profile-unconsumed；保留在 PROFILE_DEPENDENT 会造成假残余（R15-b12 主控修正）。
 PROFILE_AWARE = ("ci_checks", "name_hygiene", "manifest_check", "privacy_scan", "declarations",
                  "attack_surface", "trustroot_gate", "gate_selftests", "portability_literals", "meta_r3")
 PROFILE_DEPENDENT = ("ci_checks", "privacy_scan", "name_hygiene", "declarations", "attack_surface",
-                     "manifest_check", "trustroot_gate", "gate_selftests", "generalization",
-                     "attack_battery", "portability_literals", "meta_r3")
+                     "manifest_check", "trustroot_gate", "gate_selftests", "portability_literals", "meta_r3")
 
 
 def _prepare_profile_override(profile):
