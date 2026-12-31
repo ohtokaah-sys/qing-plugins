@@ -359,6 +359,39 @@ def resolve(anchor_cfg, repo_cfg=None, identity_cfg=None, repo=".", event_file=N
     return {"rc": RC_OK, "sha": sha, "source": src, "error": "", "reason": ""}
 
 
+def resolve_explicit(anchor_cfg, repo_cfg, sha, repo="."):
+    """显式 --anchor-sha（调用方已解析的锚）：不触网络、不调 provider，只走
+    tools.gate.anchor.resolve_anchor 同一套不变量（与 resolve() 的 api/ledger 校验同源）。
+
+    judge view（.git/GATE_JUDGE_VIEW）→ provider-view（合成单提交树无祖先链）；
+    其它仓 → provider（保留 SELF/STRICT_ANCESTOR：自锚/非祖先仍拒绝）。
+    → dict(rc, sha, source, error, reason)；rc=0 才算有效锚，否则 RC_UNVERIFIED。"""
+    repo = os.path.realpath(repo)
+    if not isinstance(anchor_cfg, dict):
+        return {"rc": RC_UNVERIFIED, "sha": "", "source": "", "error": "no anchor config",
+                "reason": "ANCHOR_NO_CONFIG"}
+    s = (sha or "").strip()
+    if not s:
+        return {"rc": RC_UNVERIFIED, "sha": "", "source": "", "error": "no explicit anchor sha",
+                "reason": "ANCHOR_MISSING"}
+    bad = has_replace_or_grafts(repo)
+    if bad:
+        return {"rc": RC_UNVERIFIED, "sha": "", "source": "", "error": bad, "reason": "ANCHOR_ANOMALY"}
+    A = _gate_anchor()
+    try:
+        judge_view = os.path.isfile(os.path.join(repo, ".git", "GATE_JUDGE_VIEW"))
+    except OSError:
+        judge_view = False
+    mode = "provider-view" if judge_view else "provider"
+    d = A.resolve_anchor(repo, mode=mode, base=s,
+                         event={"ref": anchor_cfg.get("ref") or ""},
+                         protected_refs=(repo_cfg or {}).get("protected_refs"))
+    if d.rc != 0 or d.sha != s:
+        return {"rc": RC_UNVERIFIED, "sha": "", "source": "",
+                "error": "%s: %s" % (d.reason, d.detail), "reason": d.reason}
+    return {"rc": RC_OK, "sha": s, "source": "explicit-anchor-sha:" + mode, "error": "", "reason": ""}
+
+
 def load_policy(path):
     """读 release-gate.policy.yaml（→ dict 或 None）。"""
     if not path or not os.path.isfile(path):

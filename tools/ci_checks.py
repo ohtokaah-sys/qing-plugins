@@ -89,6 +89,11 @@ class SkipCheck(Exception):
     """检查项诚实 SKIP（判据不可用，例如缺可选依赖）——不算 pass、不算 fail，计数进 skip。"""
 
 
+class UnverifiedCheck(Exception):
+    """前提不可用（子脚本 rc=2 + 末行 UNVERIFIED，如无可用 base 锚）——不算 pass、不算 fail，
+    计数进 unverified（R15-B4 eval8 F-02：不把「无 CI 本地仓」永久染红）。"""
+
+
 def check(name, fn):
     runs.append(name)
     try:
@@ -100,6 +105,10 @@ def check(name, fn):
         RECORDS.append({"name": name, "status": "skip", "detail": str(e)})
         if not JSON_MODE:
             print(f"SKIP {name} | {e}")
+    except UnverifiedCheck as e:
+        RECORDS.append({"name": name, "status": "unverified", "detail": str(e)})
+        if not JSON_MODE:
+            print(f"UNVERIFIED {name} | {e}")
     except AssertionError as e:
         fails.append(name)
         RECORDS.append({"name": name, "status": "fail", "detail": str(e)})
@@ -218,6 +227,8 @@ def _run(script):
     r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
     out = (r.stdout or r.stderr).strip()
     tail = out.splitlines()[-1] if out else ""
+    if r.returncode == 2 and tail.startswith("UNVERIFIED"):
+        raise UnverifiedCheck(script + ": " + tail)
     assert r.returncode == 0, script + " rc=%d: " % r.returncode + tail
     return tail
 
@@ -298,6 +309,7 @@ def _emit(rc):
     summary = {"pass": sum(1 for r in RECORDS if r["status"] == "pass"),
                "fail": sum(1 for r in RECORDS if r["status"] == "fail"),
                "skip": sum(1 for r in RECORDS if r["status"] == "skip"),
+               "unverified": sum(1 for r in RECORDS if r["status"] == "unverified"),
                "total": len(RECORDS)}
     print(json.dumps({"checks": RECORDS, "summary": summary, "rc": rc}, ensure_ascii=False))
     return rc
@@ -330,14 +342,20 @@ def main():
     if not JSON_MODE:
         n_pass = sum(1 for r in RECORDS if r["status"] == "pass")
         n_skip = sum(1 for r in RECORDS if r["status"] == "skip")
-        print(f"SUMMARY pass={n_pass} fail={len(fails)} skip={n_skip} of {len(runs)} checks")
+        n_unv = sum(1 for r in RECORDS if r["status"] == "unverified")
+        print(f"SUMMARY pass={n_pass} fail={len(fails)} skip={n_skip} "
+              f"unverified={n_unv} of {len(runs)} checks")
     if len(runs) != len(CHECKS):
         truncated = f"只跑了 {len(runs)}/{len(CHECKS)} 项 —— 检查表在运行中被截断"
         RECORDS.append({"name": "check-runs", "status": "fail", "detail": truncated})
         if not JSON_MODE:
             print(f"FAIL check-runs | {truncated}")
         return _emit(2)
-    return _emit(1 if fails else 0)
+    if fails:
+        return _emit(1)
+    if any(r["status"] == "unverified" for r in RECORDS):
+        return _emit(2)
+    return _emit(0)
 
 
 if __name__ == "__main__":

@@ -90,31 +90,44 @@ _HEX40 = __import__("re").compile(r"^[0-9a-f]{40}$")
 
 
 def _valid_anchor_hint(sha: str) -> str:
-    """顶层传入的 anchor sha：40hex+存在；T12-4 C：==HEAD（自锚）或非 HEAD 祖先 → 拒（空→UNVERIFIED）。"""
+    """顶层传入的 anchor sha：交给 anchor_provider.resolve_explicit（与 policy 锚共用
+    tools.gate.anchor 同一套不变量）。R15-B4：不再自建祖先/自锚判断 —— judge view
+    （.git/GATE_JUDGE_VIEW）走 provider-view，普通仓走 provider（自锚/非祖先仍拒）。"""
     s = (sha or "").strip()
-    if not _HEX40.match(s) or not _rev_commit(s):
+    if not s:
         return ""
-    head = _rev_commit("HEAD")
-    if head and s == head:
+    _tool_dir = str(pathlib.Path(__file__).resolve().parent)
+    for _d in (_tool_dir, str(ROOT / "tools")):
+        if _d not in sys.path:
+            sys.path.append(_d)
+    import anchor_provider as ap  # 不可用 → 调用方按 UNVERIFIED 处理
+    pol = ap.load_policy(str(ROOT / "release-gate.policy.yaml"))
+    if not isinstance(pol, dict):
         return ""
-    if head and subprocess.run(["git", "merge-base", "--is-ancestor", s, head],
-                               cwd=ROOT, capture_output=True, text=True).returncode != 0:
-        return ""
-    return s
+    res = ap.resolve_explicit(pol.get("anchor") or {}, pol.get("repo") or {}, s, repo=str(ROOT))
+    return res["sha"] if (res.get("rc") == 0 and res.get("sha")) else ""
 
 
 def base_anchor():
     """迭代10-T3 外锚：只认 policy.anchor.provider（event/api/tag/ledger）解析出的受保护锚。
 
     T3-fix：CI 顶层 ci_entry 解析一次后可用 `--anchor-sha <sha>` 传入（省嵌套网络）；仍拒绝
-    `--base`/本地 ref。无 policy / 无锚 / 锚不可用 / replace/grafts → ("", 原因) → UNVERIFIED(rc=2)。
+    `--base`/本地 ref。显式锚校验走 anchor_provider.resolve_explicit（R15-B4：与 policy 锚
+    同一套不变量）；显式锚给了但被拒 → UNVERIFIED，不回落到 policy 锚。
+    无 policy / 无锚 / 锚不可用 / replace/grafts → ("", 原因) → UNVERIFIED(rc=2)。
     """
     ex = _explicit_base_arg()
     if ex:
         return "", "explicit-base-rejected(T3: anchor only from policy.anchor)"
-    hint = _valid_anchor_hint(_explicit_anchor_arg())
-    if hint:
-        return hint, "ci-top-level-anchor-sha"
+    raw_hint = (_explicit_anchor_arg() or "").strip()
+    if raw_hint:
+        try:
+            hint = _valid_anchor_hint(raw_hint)
+        except Exception as exc:  # noqa: BLE001 - provider 不可用 → UNVERIFIED（fail-closed）
+            return "", "anchor-unverified:provider-error:%r" % (exc,)
+        if hint:
+            return hint, "ci-top-level-anchor-sha"
+        return "", "anchor-unverified:explicit-anchor-rejected"
     _tool_dir = str(pathlib.Path(__file__).resolve().parent)
     for _d in (_tool_dir, str(ROOT / "tools")):
         if _d not in sys.path:
