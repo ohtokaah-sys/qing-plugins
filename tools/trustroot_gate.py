@@ -197,10 +197,29 @@ def load_policy(path):
         return {}, False, ["env policy 为空文档"], RC_UNVERIFIED
     data = None
     yerr = ""
-    try:
-        data = _ym_load(text)   # T5a2b：stdlib mini-YAML（不再依赖 PyYAML；解析失败同走 UNVERIFIED）
-    except Exception as e:  # reason: YAML 解析异常一律落成 yerr → rc=2
-        yerr = str(e)
+    if os.path.abspath(path) == os.path.abspath(DEFAULT_POLICY):
+        _root = os.path.dirname(os.path.dirname(DEFAULT_POLICY))
+        try:
+            try:
+                from tools.gate.policy_override import policy_override_obj
+            except Exception:  # noqa: BLE001  # reason: 顶层包不可见时按文件直载
+                import importlib.util as _iu
+                _sp = _iu.spec_from_file_location("_b12_po", os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate", "policy_override.py"))
+                _m = _iu.module_from_spec(_sp)
+                _sp.loader.exec_module(_m)
+                policy_override_obj = _m.policy_override_obj
+            _od = policy_override_obj(os.path.join(_root, "release-gate.policy.yaml"), _root)
+        except Exception:  # noqa: BLE001  # reason: override 不可读 → 回落默认 YAML
+            _od = None
+        if _od is not None:
+            _env = _od.get("env")
+            data = dict(_env) if isinstance(_env, dict) else {}
+            data.setdefault("version", 1)
+    if data is None:
+        try:
+            data = _ym_load(text)   # T5a2b：stdlib mini-YAML（不再依赖 PyYAML；解析失败同走 UNVERIFIED）
+        except Exception as e:  # reason: YAML 解析异常一律落成 yerr → rc=2
+            yerr = str(e)
     if yerr:
         return {}, False, ["env policy YAML 解析失败: %s" % yerr], RC_UNVERIFIED
     errs = []

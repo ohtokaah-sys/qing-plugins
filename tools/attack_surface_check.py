@@ -56,6 +56,22 @@ def _load_scope_policy(root):
     """迭代10-T5：scope 来自 release-gate.policy.yaml（include/exclude 自动发现），无 policy → (None, err)。"""
     import importlib.util as _iu
     p = os.path.join(root, "release-gate.policy.yaml")
+    try:
+        try:
+            from tools.gate.policy_override import policy_override_obj
+        except Exception:  # noqa: BLE001  # reason: 顶层包不可见时按 tools 目录直载
+            _sp0 = _iu.spec_from_file_location("_b12_po", os.path.join(HERE, "gate", "policy_override.py"))
+            _m0 = _iu.module_from_spec(_sp0)
+            _sp0.loader.exec_module(_m0)
+            policy_override_obj = _m0.policy_override_obj
+        od = policy_override_obj(p, root)
+        if od is not None:
+            scope = od.get("scope")
+            if not isinstance(scope, dict) or not scope.get("include"):
+                return None, "policy-no-scope-include"
+            return scope, ""
+    except Exception:  # noqa: BLE001  # reason: override 不可读 → 回落默认加载
+        pass
     if not os.path.isfile(p):
         return None, "no-policy"
     try:

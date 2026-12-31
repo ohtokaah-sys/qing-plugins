@@ -74,6 +74,24 @@ def _git_log_bodies(root: str):
 def _policy_aliases(root: str = None):
     """别名表来源：release-gate.policy.yaml 的 scope.name_aliases（HMAC 别名，无明文）。"""
     p = os.path.join(root or ROOT, "release-gate.policy.yaml")
+    try:
+        try:
+            from tools.gate.policy_override import policy_override_obj
+        except Exception:  # noqa: BLE001  # reason: 顶层包不可见时按 tools 目录直载
+            import importlib.util as _iu
+            _sp = _iu.spec_from_file_location("_b12_po", os.path.join(HERE, "gate", "policy_override.py"))
+            _m = _iu.module_from_spec(_sp)
+            _sp.loader.exec_module(_m)
+            policy_override_obj = _m.policy_override_obj
+        d = policy_override_obj(p, root or ROOT)
+        if d is not None:
+            out = []
+            for a in (((d.get("scope") or {}).get("name_aliases")) or []):
+                if isinstance(a, str) and a.strip():
+                    out.append(a.strip())
+            return out
+    except Exception:  # noqa: BLE001  # reason: override 不可读 → 回落默认解析
+        pass
     with open(p, encoding="utf-8") as fh:
         text = fh.read()
     m = re.search(r"name_aliases:\s*\[(.*?)\]", text, flags=re.S)

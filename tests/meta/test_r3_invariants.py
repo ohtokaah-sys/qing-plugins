@@ -32,7 +32,16 @@ def _excluded_dirs(root):
     base = {"__pycache__", ".git", ".hg", "node_modules"}
     p = os.path.join(root, "gate-policy.json")
     try:
-        pol = json.load(open(p, encoding="utf-8"))
+        pol = None
+        try:
+            _sp = importlib.util.spec_from_file_location("_b12_po_r3", os.path.join(root, "tools", "gate", "policy_override.py"))
+            _m = importlib.util.module_from_spec(_sp)
+            _sp.loader.exec_module(_m)
+            pol = _m.policy_override_obj(p, root)
+        except Exception:
+            pol = None
+        if pol is None:
+            pol = json.load(open(p, encoding="utf-8"))
         for e in ((pol.get("scope") or {}).get("exclude") or []):
             g = (e.get("glob") if isinstance(e, dict) else str(e)) or ""
             if g.endswith("/**") and "/" not in g[:-3]:

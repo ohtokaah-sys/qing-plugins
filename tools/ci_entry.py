@@ -126,8 +126,12 @@ def _run(argv):
     return subprocess.run([PY] + argv, cwd=str(ROOT), capture_output=True, text=True, env=_RUN_ENV)
 
 
-# B10：主链步骤分档（只列与 policy 有关步骤）
-PROFILE_AWARE = ("ci_checks", "name_hygiene", "manifest_check")   # 经 compile_policy/load_file 读 GATE_POLICY_OVERRIDE
+# B10/B12：主链步骤分档（只列与 policy 有关步骤）
+# B12：9 步补接线（privacy_scan/declarations/attack_surface/trustroot_gate/gate_selftests/
+#      portability_literals/meta_r3 + 原 3 步）；generalization/attack_battery 是夹具仓 test runner，
+#      无仓库 policy 读取点，仍留 PROFILE_DEPENDENT 未消费（见 R15-b12 报告残余）。
+PROFILE_AWARE = ("ci_checks", "name_hygiene", "manifest_check", "privacy_scan", "declarations",
+                 "attack_surface", "trustroot_gate", "gate_selftests", "portability_literals", "meta_r3")
 PROFILE_DEPENDENT = ("ci_checks", "privacy_scan", "name_hygiene", "declarations", "attack_surface",
                      "manifest_check", "trustroot_gate", "gate_selftests", "generalization",
                      "attack_battery", "portability_literals", "meta_r3")

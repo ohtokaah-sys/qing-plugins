@@ -68,9 +68,20 @@ def _allow_literals(root=None):
     if root is None and _ALLOW_CACHE is not None:
         return _ALLOW_CACHE
     out = ["@users.noreply.github.com"]
-    p = os.path.join(root or ROOT, "release-gate.policy.yaml")
+    base = root or ROOT
+    p = os.path.join(base, "release-gate.policy.yaml")
     try:
-        d = _ym_load(open(p, encoding="utf-8").read()) or {}   # T5a2b：stdlib mini-YAML
+        try:
+            from tools.gate.policy_override import policy_override_obj
+        except Exception:  # noqa: BLE001  # reason: 顶层包不可见时按 tools 目录直载
+            import importlib.util as _iu
+            _sp = _iu.spec_from_file_location("_b12_po", os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate", "policy_override.py"))
+            _m = _iu.module_from_spec(_sp)
+            _sp.loader.exec_module(_m)
+            policy_override_obj = _m.policy_override_obj
+        d = policy_override_obj(p, base)
+        if d is None:
+            d = _ym_load(open(p, encoding="utf-8").read()) or {}   # T5a2b：stdlib mini-YAML
         slug = str((d.get("repo") or {}).get("slug") or "")
         owner = slug.split("/", 1)[0].strip() if "/" in slug else ""
         if owner:
