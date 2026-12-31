@@ -353,7 +353,7 @@
     }
    ],
    "files": {
-    "tools/check_portability_literals.py": "5d1bfadc9872848653cf79d339b2162cd670dd976025afe0d23f94baa36f947e"
+    "tools/check_portability_literals.py": "ddc1ba88288c2d12c2318e94c91e49b618d46480ca0d5243031a6a379802a9dd"
    },
    "jsonable": false,
    "name": "portability_literals"
@@ -412,6 +412,6 @@
  ],
  "regenerate": "python3 tools/ci_contract.py --print-snapshot > tools/gate/expected_ci_snapshot.json (base side only; candidate edits -> control_plane rc=2)",
  "schema": "expected-ci-snapshot-2",
- "sha256": "c79e6351b320757a166303e9192228aa3767ba40a407544988b6804e45c6e122",
+ "sha256": "1c98ab75e36a842f10e91c0b2b8cc7595dd1f8901f6c058eec63ab6c2312ef8b",
  "source": "base control-plane snapshot of ci_entry.STEPS(x jsonable CHECKS) + evidence.ITEM_TABLE"
 }
