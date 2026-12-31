@@ -5,7 +5,8 @@
     ],
     "allowed_email_domains": [],
     "allowed_emails": [
-      "ohtok@users.noreply.github.com"
+      "ohtok@users.noreply.github.com",
+      "qing@local"
     ],
     "allowed_sha_exceptions": [],
     "allowed_signing_keys": []

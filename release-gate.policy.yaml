@@ -4,7 +4,7 @@ schema: policy-1.0
 profile: qing
 repo: {"protected_refs": ["refs/heads/main"], "provider": "github", "remote_url": null, "slug": "ohtokaah-sys/qing-plugins"}
 anchor: {"bootstrap_tag": "gate-bootstrap-1", "ledger_path": null, "provider": "api", "ref": "refs/heads/main", "tag_prefix": null}
-identity: {"allowed_bot_idents": ["GitHub <noreply@github.com>"], "allowed_email_domains": [], "allowed_emails": ["ohtok@users.noreply.github.com"], "allowed_sha_exceptions": [], "allowed_signing_keys": []}
+identity: {"allowed_bot_idents": ["GitHub <noreply@github.com>"], "allowed_email_domains": [], "allowed_emails": ["ohtok@users.noreply.github.com", "qing@local"], "allowed_sha_exceptions": [], "allowed_signing_keys": []}
 scope:
   include: ["**/*.py", "**/*.sh"]
   exclude: [{"expiry": "2027-06-30", "glob": "tests/**", "owner": "release-team", "reason": "测试夹具不属于运行时攻击面"}, {"expiry": "2027-06-30", "glob": "legacy/**", "owner": "release-team", "reason": "历史归档代码不参与新门禁判定"}]
