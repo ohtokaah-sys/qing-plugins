@@ -245,7 +245,7 @@
     }
    ],
    "files": {
-    "tools/gate/manifest.py": "28dccff5293c790cd9781bd95c0ce9fd0e2a31ec31b4ac2917364e2fd2c8619d",
+    "tools/gate/manifest.py": "28f2802fa958f74a884e1ddfadedfe4ecfc7e376e99eb99e14e28aba5068c51d",
     "tools/gate/manifest/__init__.py": null
    },
    "jsonable": false,
@@ -276,7 +276,7 @@
     }
    ],
    "files": {
-    "tools/run_gate_selftests.py": "7003fe7a309dd1e2faa687a2f98f078ac59e4d3ea414f1eb1a83b69fd0368d44"
+    "tools/run_gate_selftests.py": "10c19715dbcc1f84c4f1de7664325b42ca4294ab3195354bc6c29857c5d81f03"
    },
    "jsonable": false,
    "name": "gate_selftests"
@@ -412,6 +412,6 @@
  ],
  "regenerate": "python3 tools/ci_contract.py --print-snapshot > tools/gate/expected_ci_snapshot.json (base side only; candidate edits -> control_plane rc=2)",
  "schema": "expected-ci-snapshot-2",
- "sha256": "a85b021dbad82e8e86e3ec77b752ca4a417d0f370b6cf3b11cd094ddf02b86e1",
+ "sha256": "14da958bcb1f741e51c8f3aad5623459acf97e82522333cccac27bcbef47bfd4",
  "source": "base control-plane snapshot of ci_entry.STEPS(x jsonable CHECKS) + evidence.ITEM_TABLE"
 }
