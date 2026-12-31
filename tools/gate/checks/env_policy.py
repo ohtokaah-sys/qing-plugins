@@ -11,6 +11,7 @@ policy 缺/坏 JSON/schema 不合法 → UNVERIFIED rc2；条目违规 → fail 
 import os
 import re
 
+from .. import checkpolicy
 from .. import policy as policy_mod
 
 _NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
@@ -133,7 +134,8 @@ IMPLEMENTED_REPO_PROVIDERS = ("github", "local")   # T7b：schema 通过但无�
 def run(repo_root="."):
     cid = GATE_CONTRACT["id"]
     root = os.path.abspath(repo_root)
-    path = os.path.join(root, "gate-policy.json")
+    # R15-b9：经统一策略入口解析（gate-policy.json 缺失时回退 release-gate.policy.yaml），不硬读 JSON
+    path = checkpolicy.resolve(root)
     pol, rc, errs = policy_mod.load_status(path)
     if pol is None:
         return {"id": cid, "status": "unverified", "rc": 2,

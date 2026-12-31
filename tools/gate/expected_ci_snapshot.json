@@ -228,7 +228,7 @@
     }
    ],
    "files": {
-    "tools/attack_surface_check.py": "9f20925870124fc1182be2d122daaf0d001dbfadb2241ef3b579bf9e649286bd"
+    "tools/attack_surface_check.py": "e131458bb858b663c9b6bf515773146e1acdfbc48eae98ef30debd47b4924d58"
    },
    "jsonable": false,
    "name": "attack_surface"
@@ -412,6 +412,6 @@
  ],
  "regenerate": "python3 tools/ci_contract.py --print-snapshot > tools/gate/expected_ci_snapshot.json (base side only; candidate edits -> control_plane rc=2)",
  "schema": "expected-ci-snapshot-2",
- "sha256": "a9baf94a307d5c15ec25539be72ff2052a46e4417585bfbf3fbed767f414e55f",
+ "sha256": "a85b021dbad82e8e86e3ec77b752ca4a417d0f370b6cf3b11cd094ddf02b86e1",
  "source": "base control-plane snapshot of ci_entry.STEPS(x jsonable CHECKS) + evidence.ITEM_TABLE"
 }

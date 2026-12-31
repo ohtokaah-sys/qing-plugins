@@ -124,6 +124,47 @@ def _case_policy(td, cases):
     _rec(cases, "kernel_run_yaml_only_policy_ok",
          kr.get("status") == "pass" and kr.get("rc") == 0,
          (kr.get("status"), kr.get("rc"), str(kr.get("detail"))[:120]))
+    # R15-b9：YAML-only 无 gate-policy.json → env_policy / attack_surface 消费者走统一策略入口
+    from .checks import env_policy as EP
+    from tools import attack_surface_check as ASC
+    epd = tempfile.mkdtemp(prefix="r13b3_envpol_")
+    try:
+        epol = _fixture_policy()
+        epol["repo"]["provider"] = "local"
+        epol["anchor"]["provider"] = "event"
+        _write(os.path.join(epd, "release-gate.policy.yaml"), json.dumps(epol, ensure_ascii=False))
+        _files = list(epol["env"]["allow_dynamic"]["files"])
+        _files += [x["file"] for x in epol["env"]["allow_passwd_files"]]
+        _files += [x["file"] for x in epol["env"].get("expanduser_policy", [])]
+        for _f in _files:
+            _write(os.path.join(epd, _f), "")
+        er = EP.run(epd)
+        _rec(cases, "env_policy_yaml_only_rc0",
+             er.get("rc") == 0 and er.get("status") == "pass", (er.get("rc"), str(er.get("detail"))[:140]))
+        _rec(cases, "env_policy_fixture_has_no_json", not os.path.exists(os.path.join(epd, "gate-policy.json")), "")
+    finally:
+        shutil.rmtree(epd, ignore_errors=True)
+    _ed = ASC._policy_env_declared(td)
+    _rec(cases, "attack_surface_env_declared_yaml_only_not_none",
+         isinstance(_ed, tuple) and len(_ed) == 3, type(_ed).__name__)
+    # 反例：JSON 缺 + YAML 坏 → fail-closed（rc2 / None），不放宽
+    bad = tempfile.mkdtemp(prefix="r13b3_badpolicy_")
+    try:
+        _write(os.path.join(bad, "release-gate.policy.yaml"), "schema: [broken\n  env: :::\n")
+        _rec(cases, "env_policy_no_json_bad_yaml_rc2", EP.run(bad).get("rc") == 2,
+             str(EP.run(bad).get("detail"))[:120])
+        _rec(cases, "attack_surface_no_json_bad_yaml_none", ASC._policy_env_declared(bad) is None, "")
+        _rec(cases, "resolve_bad_yaml_points_yaml", CP.resolve(bad).endswith("release-gate.policy.yaml"),
+             CP.resolve(bad))
+    finally:
+        shutil.rmtree(bad, ignore_errors=True)
+    # 反例：JSON 缺 + YAML 也缺 → fail-closed
+    empty = tempfile.mkdtemp(prefix="r13b3_nopolicy_")
+    try:
+        _rec(cases, "env_policy_no_policy_rc2", EP.run(empty).get("rc") == 2, "")
+        _rec(cases, "attack_surface_no_policy_none", ASC._policy_env_declared(empty) is None, "")
+    finally:
+        shutil.rmtree(empty, ignore_errors=True)
 
 
 def _case_manifest(td, cases):
