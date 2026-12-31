@@ -166,6 +166,10 @@ def _policy_override_applies(source, repo_root):
         return None
     if os.path.abspath(repo_root or ".") != os.path.abspath(os.getcwd()):
         return None
+    _bn = os.path.basename(source) if isinstance(source, str) else "gate-policy.json"
+    _default = os.path.abspath(os.path.join(repo_root or ".", _bn if _bn in ("gate-policy.json", "release-gate.policy.yaml") else "gate-policy.json"))
+    if os.path.abspath(ovp) == _default:
+        return None
     if source is None:
         return ovp
     if isinstance(source, str) and os.path.basename(source) in ("gate-policy.json", "release-gate.policy.yaml"):

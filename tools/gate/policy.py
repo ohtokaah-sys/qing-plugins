@@ -65,6 +65,9 @@ def _env_override_path(path):
         return path
     if os.path.abspath(os.path.dirname(os.path.abspath(str(path)))) != os.path.abspath(os.getcwd()):
         return path
+    # 与默认 policy 同一文件时不要接管（否则相对/同路径会丢 overlay；B10 shadow regress）
+    if os.path.abspath(ovp) == os.path.abspath(str(path)):
+        return path
     return ovp
 
 
