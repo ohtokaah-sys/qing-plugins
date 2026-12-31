@@ -197,8 +197,18 @@ def load_snapshot(root=None):
     return doc, digest
 
 
+ALLOW_NO_BASE_ENV = "GATE_ALLOW_NO_BASE_SNAPSHOT"
+
+
+def _no_base_allowed():
+    return (os.environ.get(ALLOW_NO_BASE_ENV) or "").strip().lower() in ("1", "true", "yes")
+
+
 def _base_anchor():
-    """base 锚来源：GATE_ANCHOR_SHA（event 锚）或 GITHUB_EVENT_PATH.pull_request.base.sha。"""
+    """base 锚来源：GATE_ANCHOR_SHA > event.pull_request.base.sha > event.before（push，非全 0）。
+
+    迭代15-B8：push 事件此前未取 before → CI push 无锚。现补上（与 _env_anchor 同口径）。
+    """
     sha = (os.environ.get("GATE_ANCHOR_SHA") or "").strip()
     if sha:
         return sha, "GATE_ANCHOR_SHA"
@@ -206,11 +216,16 @@ def _base_anchor():
     if ev and os.path.isfile(ev):
         try:
             with open(ev, encoding="utf-8") as f:
-                doc = json.load(f)
-            sha = (((doc or {}).get("pull_request") or {}).get("base") or {}).get("sha")
+                doc = json.load(f) or {}
+            sha = (((doc.get("pull_request") or {}).get("base") or {}).get("sha"))
             if isinstance(sha, str) and sha.strip():
                 return sha.strip(), "GITHUB_EVENT_PATH.pull_request.base.sha"
-        except Exception:  # noqa: BLE001  # reason: event 文件损坏 → 视为无 base 锚（本地运行路径）
+            before = doc.get("before")
+            if isinstance(before, str):
+                b = before.strip().lower()
+                if _SHA40.match(b) and b != "0" * 40:
+                    return b, "GITHUB_EVENT_PATH.before"
+        except Exception:  # noqa: BLE001  # reason: event 文件损坏 → 视为无 base 锚（随后 UNVERIFIED 标注）
             return "", ""
     return "", ""
 
@@ -226,14 +241,18 @@ def _git_out(root, *args):
 def base_snapshot_problem(root=None, cand_digest=None):
     """base 侧校验：有 base 锚且 base 已有快照时，候选快照 digest 必须与 base 完全一致。
 
-    无 base 锚（本地/非 PR）→ ("", "base-anchor-absent") 跳过；
+    无 base 锚（本地/非 CI）→ 不跳过、不装 PASS：返回 "base-anchor-absent-UNVERIFIED" 标注
+    （validate_*/CLI OK 行显式带 base-anchor=UNVERIFIED）；只有显式
+    GATE_ALLOW_NO_BASE_SNAPSHOT=1 / --local-dev 才返回 local-dev-skip（自担风险）。
     base 尚无快照（快照首次引入）→ ("", "base-snapshot-absent") 跳过；
     有锚但不可解析 / base 快照坏 / digest 不一致 → 返回 problem（fail-closed）。
     """
     root = root or ROOT
     sha, src = _base_anchor()
     if not sha:
-        return "", "base-anchor-absent"
+        if _no_base_allowed():
+            return "", "base-anchor-absent(local-dev-skip)"
+        return "", "base-anchor-absent-UNVERIFIED"
     bsha = (_git_out(root, "rev-parse", "--verify", "--quiet", sha + "^{commit}") or "").strip()
     if not bsha:
         return "base 锚不可解析（%s=%s）→ 快照来源不可校验（fail-closed）" % (src, sha[:12]), ""
@@ -264,6 +283,16 @@ def base_snapshot_problem(root=None, cand_digest=None):
         return ("候选快照与 base 不一致（候选自改控制面快照被拒）：base=%s cand=%s"
                 % (bdig[:12], cand_digest[:12])), ""
     return "", "base=%s" % bsha[:12]
+
+
+def _note_suffix(note):
+    """base 快照来源的显式标注（迭代15-B8：无锚不得静默当已验证）。"""
+    note = str(note or "")
+    if note == "base-anchor-absent-UNVERIFIED":
+        return " base-anchor=UNVERIFIED(no-anchor)"
+    if note.startswith("base-anchor-absent(local-dev"):
+        return " base-anchor=UNVERIFIED(local-dev-skip)"
+    return ""
 
 
 def _verified_snapshot():
@@ -479,7 +508,7 @@ def validate_ci(doc, proc_rc, key_set):
     if not ok:
         return False, why
     try:
-        snap, _sd, _sn = _verified_snapshot()
+        snap, _sd, sn_note = _verified_snapshot()
         expected = tuple(snap["ci_names"])
     except Exception as exc:
         return False, "期望集合快照失效（fail-closed）：%r" % (exc,)
@@ -512,11 +541,11 @@ def validate_ci(doc, proc_rc, key_set):
     if key_set:
         if proc_rc != 0 or s["unverified"]:
             return False, "key 已设置但仍有 unverified=%d rc=%d（keyed 路径必须全绿）" % (s["unverified"], proc_rc)
-        return True, "KEYED-PASS rc=0"
+        return True, "KEYED-PASS rc=0" + _note_suffix(sn_note)
     if proc_rc == 0:
         if s["unverified"]:
             return False, "rc=0 但 summary.unverified=%d（三态不一致）" % s["unverified"]
-        return True, "PASS rc=0"
+        return True, "PASS rc=0" + _note_suffix(sn_note)
     if proc_rc != 2 or s["unverified"] <= 0:
         return False, "非无 key 契约：rc=%d unverified=%d fail=%d" % (proc_rc, s["unverified"], s["fail"])
     unknown = [n for n in names if n not in DECLARED_CI_UNVERIFIED]
@@ -561,7 +590,7 @@ def validate_evidence(doc, proc_rc, key_set):
     if counts is None:
         return False, statuses
     try:
-        snap, _sd, _sn = _verified_snapshot()
+        snap, _sd, sn_note = _verified_snapshot()
         expected = tuple(snap["evidence_names"])
     except Exception as exc:
         return False, "期望集合快照失效（fail-closed）：%r" % (exc,)
@@ -597,11 +626,11 @@ def validate_evidence(doc, proc_rc, key_set):
     if key_set:
         if proc_rc != 0 or unv:
             return False, "key 已设置但仍有 unverified=%r rc=%d" % (unv, proc_rc)
-        return True, "KEYED-PASS rc=0"
+        return True, "KEYED-PASS rc=0" + _note_suffix(sn_note)
     if proc_rc == 0:
         if unv:
             return False, "rc=0 但存在 unverified=%r" % (unv,)
-        return True, "PASS rc=0"
+        return True, "PASS rc=0" + _note_suffix(sn_note)
     if proc_rc != 2 or not unv:
         return False, "非无 key 契约：rc=%d unverified=%r" % (proc_rc, unv)
     unknown = [n for n in unv if n not in DECLARED_EVIDENCE_UNVERIFIED]
@@ -630,8 +659,12 @@ def main(argv=None):
     if argv == ["--print-snapshot"]:
         print(json.dumps(derive_snapshot(), indent=1, sort_keys=True))
         return 0
+    local_dev_flag = "--local-dev" in argv
+    if local_dev_flag:
+        argv = [a for a in argv if a != "--local-dev"]
+        os.environ[ALLOW_NO_BASE_ENV] = "1"
     if len(argv) != 1 or argv[0] not in ("ci", "evidence"):
-        print("usage: ci_contract.py {ci|evidence|--print-snapshot}", file=sys.stderr)
+        print("usage: ci_contract.py {ci|evidence} [--local-dev] | --print-snapshot", file=sys.stderr)
         return 2
     kind = argv[0]
     p = subprocess.run(_run_cmd(kind), cwd=ROOT, capture_output=True, text=True)
@@ -659,6 +692,13 @@ def main(argv=None):
         snap_dig = "unavailable"
     print("CI-CONTRACT OK %s: %s (proc_rc=%d key=%s snap=%s)" % (
         kind, detail, p.returncode, "set" if key_set else "unset", snap_dig))
+    if "base-anchor=UNVERIFIED(local-dev-skip)" in detail:
+        print("CI-CONTRACT BASE-SKIP(local-dev): 无 base 锚，按显式 "
+              "--local-dev/GATE_ALLOW_NO_BASE_SNAPSHOT=1 跳过 base 快照校验")
+    elif "base-anchor=UNVERIFIED" in detail:
+        print("CI-CONTRACT BASE-UNVERIFIED: 无 base 锚（本地/非 CI）——候选快照仅自摘要，"
+              "来源不可校验（不构成已验证绿灯；请提供 GATE_ANCHOR_SHA/GITHUB_EVENT_PATH，"
+              "或显式 --local-dev / GATE_ALLOW_NO_BASE_SNAPSHOT=1 声明本地开发）")
     return 0
 
 
