@@ -1,0 +1,277 @@
+#!/usr/bin/env python3
+"""gen_third_party_matrix.py — R16-B6：可复现「第三方最小仓」门禁自检矩阵。
+
+背景：B13 披露的第三方矩阵（51 selftests: 15 pass / 0 fail / 36 unverified）是手工在
+/tmp/r15b13/acme_tp 载体上跑出来的，配方只写在报告里，仓内无脚本、无 make 目标。
+本脚本把配方固化：从当前仓库代码（--source，默认本仓根）生成一个最小第三方仓，
+再在其上运行 python3 -B tools/run_gate_selftests.py --timeout N，打印并校验计数。
+
+生成内容（与 B13 配方一致）：
+  tools/、packages/            整份复制（跳过 __pycache__/*.pyc/.pytest_cache）
+  _gate_loader.py             复制
+  gate-policy.json            源 policy 改写：profile=acme、repo.slug=acme/service、
+                               contract 四个字段清空（去掉 ci_packages 等本仓契约）
+  profile/acme/policy_overlay.json   源 overlay 的 identity/scope；allowed_emails 换成
+                              bot@<profile>.example，scope.name_aliases 清空（→ name-key 自检 unverified）
+  profile/acme/deployment_literals.json  源 profile 的字面表原样复制。注意：字面表包含
+                              ohtokaah-sys（t6b1 注入用例需要它作为「命中字面」），所以
+                              该文件带源 profile 的 profile 字段——这是 B13 实测配方的一部分，
+                              不是笔误；不复制它 t6b1 类自检会 fixture-missing。
+  git init + 单 commit（固定 bot 身份，不继承源仓历史）
+  release-gate.policy.yaml    故意不提供（最小第三方仓没有该文件；依赖它的 selftest
+                              按 fixture-missing 披露）。不要默认带上：该 YAML 是源仓
+                              策略，带上等于把源仓口径冒充第三方口径。
+
+用法：
+  python3 tools/gen_third_party_matrix.py [--workdir DIR] [--clean] [--timeout 45]
+      [--profile acme] [--slug acme/service] [--only NAME...] [--no-run] [--allow-fail]
+  make third-party-matrix            # = --timeout 45，临时目录
+  make third-party-matrix WORKDIR=/path/to/wd TIMEOUT=60
+
+退出码：0 = 矩阵跑完且 fail=0 且 timeout=0（unverified 允许，按实测披露）；
+        1 = 有 fail/timeout 或 runner 未产出 SUMMARY；
+        2 = 用法/夹具构建/策略 schema 校验失败。
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", ".pytest_cache")
+DEFAULT_PROFILE = "acme"
+DEFAULT_SLUG = "acme/service"
+DEFAULT_TIMEOUT = 45
+
+SUMMARY_RE = re.compile(
+    r"^SUMMARY\s+selftests\s+total=(\d+)\s+pass=(\d+)\s+fail=(\d+)\s+"
+    r"unverified=(\d+)\s+timeout=(\d+)\s+elapsed=([0-9.]+)s\s+key=(\S+)\s*$"
+)
+LINE_RE = re.compile(r"^(\S+)\s+(pass|fail|timeout|unverified\([^)]*\))\s+rc=(\S+)\s*(.*)$")
+
+
+def _err(msg, rc=2):
+    print("ERROR: %s" % msg, file=sys.stderr)
+    sys.exit(rc)
+
+
+def _resolve_workdir(raw, source, clean):
+    if raw:
+        target = Path(raw).expanduser().resolve()
+        if target == Path("/") or target == source.resolve():
+            _err("拒绝使用 %s 作为工作目录" % target)
+        if target.exists():
+            if not clean:
+                if target.is_file():
+                    _err("工作目录 %s 已存在且是文件（--clean 可删）" % target)
+                if any(target.iterdir()):
+                    _err("工作目录 %s 非空；加 --clean 清空后重建，或换目录" % target)
+            else:
+                if target.is_dir():
+                    shutil.rmtree(target)
+                else:
+                    target.unlink()
+        target.mkdir(parents=True, exist_ok=True)
+        return target
+    return Path(tempfile.mkdtemp(prefix="third_party_matrix_"))
+
+
+def _validate_policy(target):
+    """用生成仓自身的 tools.gate.policy.load_file 校验 schema + overlay。"""
+    code = (
+        "import sys; sys.path.insert(0, '.'); "
+        "from tools.gate import policy; "
+        "p = policy.load_file('gate-policy.json'); "
+        "print('POLICY_VALID version=%s profile=%s' % (p.get('version'), p.get('profile')))"
+    )
+    res = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", code],
+        cwd=str(target), capture_output=True, text=True, timeout=120,
+    )
+    out = (res.stdout or "") + (res.stderr or "")
+    if res.returncode != 0:
+        _err("生成的 policy schema/overlay 校验失败 rc=%s\n%s" % (res.returncode, out.strip()))
+    return out.strip().splitlines()[-1] if out.strip() else ""
+
+
+def build_fixture(source, target, profile, slug):
+    for d in ("tools", "packages"):
+        src_d = source / d
+        if not src_d.is_dir():
+            _err("源仓缺 %s" % src_d)
+        shutil.copytree(src_d, target / d, ignore=IGNORE)
+    loader = source / "_gate_loader.py"
+    if not loader.is_file():
+        _err("源仓缺 _gate_loader.py")
+    shutil.copy2(loader, target / "_gate_loader.py")
+
+    raw = json.loads((source / "gate-policy.json").read_text(encoding="utf-8"))
+    src_profile = raw.get("profile")
+    if not src_profile:
+        _err("源 gate-policy.json 无 profile 字段")
+    overlay_src = source / "profile" / str(src_profile) / "policy_overlay.json"
+    if not overlay_src.is_file():
+        _err("源仓缺 %s" % overlay_src)
+    src_overlay = json.loads(overlay_src.read_text(encoding="utf-8"))
+
+    pol = json.loads(json.dumps(raw))  # deep copy
+    pol["profile"] = profile
+    repo = dict(pol.get("repo") or {})
+    repo["slug"] = slug
+    pol["repo"] = repo
+    pol["contract"] = {
+        "required_ci_jobs": [],
+        "required_make_targets": [],
+        "production_assets": [],
+        "external_contexts": {},
+    }
+    # 与 B13 配方一致：identity/scope 走 profile overlay，不在 gate-policy.json 内联
+    pol.pop("identity", None)
+    pol.pop("scope", None)
+    (target / "gate-policy.json").write_text(
+        json.dumps(pol, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    ident = dict(src_overlay.get("identity") or {})
+    ident["allowed_emails"] = ["bot@%s.example" % profile]
+    ident.setdefault("allowed_email_domains", [])
+    scope = dict(src_overlay.get("scope") or {})
+    scope["name_aliases"] = []
+    ov = {
+        "profile": profile,
+        "note": "R16-B6 生成的最小第三方载体：identity/scope 由 profile.py 合并；"
+                "name_aliases 清空（name-key 相关自检按 unverified 披露）。",
+        "identity": ident,
+        "scope": scope,
+    }
+    prof_dir = target / "profile" / profile
+    prof_dir.mkdir(parents=True, exist_ok=True)
+    (prof_dir / "policy_overlay.json").write_text(
+        json.dumps(ov, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    lit_src = source / "profile" / str(src_profile) / "deployment_literals.json"
+    if not lit_src.is_file():
+        _err("源仓缺 %s" % lit_src)
+    shutil.copy2(lit_src, prof_dir / "deployment_literals.json")
+
+    env = dict(os.environ)
+    env.update({
+        "GIT_AUTHOR_NAME": "acme-bot",
+        "GIT_AUTHOR_EMAIL": "bot@%s.example" % profile,
+        "GIT_COMMITTER_NAME": "acme-bot",
+        "GIT_COMMITTER_EMAIL": "bot@%s.example" % profile,
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_SYSTEM": os.devnull,
+    })
+    for args in (["git", "init", "-q"],
+                 ["git", "add", "-A"],
+                 ["git", "commit", "-q", "-m", "third-party fixture (R16-B6)"]):
+        res = subprocess.run(args, cwd=str(target), env=env,
+                             capture_output=True, text=True, timeout=120)
+        if res.returncode != 0:
+            _err("git 步骤失败 %s rc=%s\n%s" % (args, res.returncode,
+                                               (res.stdout + res.stderr).strip()))
+    return src_profile
+
+
+def run_runner(target, timeout, only):
+    cmd = [sys.executable, "-B", "tools/run_gate_selftests.py", "--timeout", str(timeout)]
+    if only:
+        cmd += ["--only", *only]
+    print("RUN: (cwd=%s) %s" % (target, " ".join(cmd)), flush=True)
+    t0 = time.time()
+    out_lines = []
+    proc = subprocess.Popen(cmd, cwd=str(target), stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, bufsize=1)
+    stream = proc.stdout
+    assert stream is not None
+    for line in stream:
+        line = line.rstrip("\n")
+        out_lines.append(line)
+        print(line, flush=True)
+    runner_rc = proc.wait()
+    elapsed = time.time() - t0
+    return runner_rc, elapsed, out_lines
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="生成最小第三方仓并运行 gate selftests 矩阵")
+    ap.add_argument("--source", default=str(REPO_ROOT), help="源仓库根（默认本仓）")
+    ap.add_argument("--workdir", default=None, help="夹具工作目录（默认临时目录）")
+    ap.add_argument("--clean", action="store_true", help="工作目录已存在时先清空")
+    ap.add_argument("--profile", default=DEFAULT_PROFILE)
+    ap.add_argument("--slug", default=DEFAULT_SLUG)
+    ap.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT,
+                    help="传给 run_gate_selftests.py 的单模块超时秒")
+    ap.add_argument("--only", nargs="*", default=None, help="只跑指定 selftest 模块")
+    ap.add_argument("--no-run", action="store_true", help="只生成+校验夹具，不跑矩阵")
+    ap.add_argument("--allow-fail", action="store_true",
+                    help="调试用：有 fail/timeout 也返回 0")
+    args = ap.parse_args(argv)
+
+    source = Path(args.source).expanduser().resolve()
+    if not (source / "tools" / "run_gate_selftests.py").is_file():
+        _err("源仓根不合法（缺 tools/run_gate_selftests.py）：%s" % source)
+    if not re.match(r"^[a-z0-9][a-z0-9-]*$", args.profile):
+        _err("profile 名不合法：%r" % args.profile)
+
+    target = _resolve_workdir(args.workdir, source, args.clean)
+    print("FIXTURE workdir=%s profile=%s slug=%s" % (target, args.profile, args.slug))
+
+    src_profile = build_fixture(source, target, args.profile, args.slug)
+    print("FIXTURE_BUILT source_profile=%s" % src_profile)
+    print("POLICY_CHECK %s" % _validate_policy(target))
+
+    if args.no_run:
+        print("NO_RUN workdir=%s" % target)
+        return 0
+
+    runner_rc, elapsed, lines = run_runner(target, args.timeout, args.only)
+
+    summary = None
+    breakdown = {}
+    fails = []
+    for line in lines:
+        m = SUMMARY_RE.match(line)
+        if m:
+            summary = {
+                "total": int(m.group(1)), "pass": int(m.group(2)),
+                "fail": int(m.group(3)), "unverified": int(m.group(4)),
+                "timeout": int(m.group(5)), "elapsed": float(m.group(6)),
+                "key": m.group(7),
+            }
+        m2 = LINE_RE.match(line)
+        if m2 and not line.startswith("RUN:") and not line.startswith("SUMMARY"):
+            mod, st, rc, _rest = m2.groups()
+            if st.startswith("unverified("):
+                breakdown[st] = breakdown.get(st, 0) + 1
+            elif st in ("fail", "timeout"):
+                fails.append("%s [%s rc=%s]" % (mod, st, rc))
+
+    if summary is None:
+        print("RESULT FAIL no SUMMARY parsed (runner rc=%s elapsed=%.1fs)" % (runner_rc, elapsed),
+              file=sys.stderr)
+        return 1
+
+    print("THIRD_PARTY_MATRIX_RESULT workdir=%s runner_rc=%s wall=%.1fs "
+          "total=%d pass=%d fail=%d unverified=%d timeout=%d key=%s" % (
+              target, runner_rc, elapsed, summary["total"], summary["pass"],
+              summary["fail"], summary["unverified"], summary["timeout"], summary["key"]))
+    if breakdown:
+        print("UNVERIFIED_BREAKDOWN " + " ".join(
+            "%s=%d" % (k, v) for k, v in sorted(breakdown.items())))
+    if fails:
+        print("FAILED_MODULES " + "; ".join(fails))
+
+    if (summary["fail"] > 0 or summary["timeout"] > 0) and not args.allow_fail:
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

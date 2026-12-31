@@ -2,7 +2,7 @@
 #   make ≥3.81、python3 ≥3.10、git（基线/元数据检查读 git）、
 #   PyYAML（l0-safety-guard 读 rules.yaml；缺它 golden 会走内置兜底规则，
 #   表现为「用例静默不命中」，所以 deps-check 把它当硬依赖）
-.PHONY: test syntax scan ci quality all baseline baseline-check conformance pkgtest golden evidence deps-check ci-degenerate adopt ledger
+.PHONY: test syntax scan ci quality all baseline baseline-check conformance pkgtest golden evidence deps-check ci-degenerate adopt ledger third-party-matrix
 
 ledger:  ## 台账三处一致校验（明细 52 行 / 汇总表 / 口径行），不一致即 RC!=0
 	python3 tools/check_ledger.py
@@ -64,5 +64,8 @@ evidence: deps-check  ## 一条命令验全部证据：四个目标 RC + 退化�
 quality:
 	python3 -I -B tools/quality_checks.py --root . --baseline tools/quality_baseline.json --thresholds tools/quality_thresholds.json --assert-debt
 	python3 tools/threshold_audit.py --file tools/quality_thresholds.json --root .
+
+third-party-matrix:  ## R16-B6 第三方矩阵：生成最小第三方仓并跑 gate selftests（默认临时目录；WORKDIR=dir TIMEOUT=45 可覆盖）
+	python3 tools/gen_third_party_matrix.py --timeout $${TIMEOUT:-45} $${WORKDIR:+--workdir "$$WORKDIR" --clean}
 
 all: syntax scan test
