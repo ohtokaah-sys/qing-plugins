@@ -12,7 +12,9 @@
   - base 锚必须 40-hex commit 字面量、不等于 HEAD、且是 HEAD 祖先（fail-closed）。
   - 合法 PR base / push before 锚与精确绑定 digest 的正控仍放行。
 """
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -33,7 +35,7 @@ def _owner_from_policy():
         owner = slug.split("/", 1)[0].strip()
         if owner:
             return owner
-    except Exception:
+    except Exception:  # reason: policy 缺失/不可读/无 slug → 回退占位 OWNER，夹具不因元数据缺失崩溃
         pass
     return "owner"
 
@@ -110,205 +112,242 @@ def _set_event(path):
     os.environ["GITHUB_EVENT_PATH"] = path
 
 
+def _rec(cases, name, ok, detail=""):
+    cases.append((name, bool(ok), str(detail)[:200]))
+
+
+def _snapshot_digests(ce, snap_doc):
+    digest = ce._snapshot_payload_digest(snap_doc)
+    forged_doc = dict(snap_doc)
+    forged_doc["ci_names"] = list(snap_doc["ci_names"]) + ["__b1_forged__"]
+    other_doc = dict(snap_doc)
+    other_doc["ci_names"] = list(snap_doc["ci_names"]) + ["__b1_other__"]
+    return digest, ce._snapshot_payload_digest(forged_doc), ce._snapshot_payload_digest(other_doc)
+
+
+def _reject_cases(tmp, ce, snap_doc, digest, forged, other, cases):
+    """拒判用例 1-8（blanket/错 digest/自批/自锚/非祖先/非法锚）；返回含 base 仓的 r。"""
+    # 1) 无 target_digest 的旧 blanket 条目（R15-snapshot-b14 同形）→ 拒
+    r = _make_repo(tmp + "/n1", snap_doc, [_entry()])
+    _set_anchor(r["base"])
+    prob, note = ce.base_snapshot_problem(root=r["repo"], cand_digest=forged)
+    _rec(cases, "t16b1_no_target_digest_rejected",
+         bool(prob) and "候选自改控制面快照被拒" in prob and note == "", prob[:140])
+
+    # 2) 错 digest → 拒
+    r = _make_repo(tmp + "/n2", snap_doc, [_entry(target_digest="0" * 64)])
+    _set_anchor(r["base"])
+    prob, _ = ce.base_snapshot_problem(root=r["repo"], cand_digest=forged)
+    _rec(cases, "t16b1_wrong_target_digest_rejected",
+         bool(prob) and "候选自改控制面快照被拒" in prob, prob[:140])
+
+    # 3) 旧 id 前缀但无 kind（R15-snapshot-b14 原形缺 kind 亦无效）→ 拒
+    r = _make_repo(tmp + "/n3", snap_doc,
+                   [{"id": "R15-snapshot-b14", "owner": OWNER, "expires": "2027-01-31",
+                     "reason": "legacy", "target_digest": forged}])
+    _set_anchor(r["base"])
+    prob, _ = ce.base_snapshot_problem(root=r["repo"], cand_digest=forged)
+    _rec(cases, "t16b1_id_prefix_only_rejected", bool(prob), prob[:140])
+
+    # 4) 正控：target_digest 精确匹配候选 digest → 放行（主控 W→F 合法路径）
+    r = _make_repo(tmp + "/p1", snap_doc,
+                   [_entry(id="R16-snapshot-ok", target_digest=forged)])
+    _set_anchor(r["base"])
+    prob, note = ce.base_snapshot_problem(root=r["repo"], cand_digest=forged)
+    _rec(cases, "t16b1_exact_target_digest_allowed",
+         prob == "" and "snapshot-change-approved:R16-snapshot-ok" in note,
+         "prob=%s note=%s" % (prob[:60], note))
+    prob2, _ = ce.base_snapshot_problem(root=r["repo"], cand_digest=other)
+    _rec(cases, "t16b1_exact_target_digest_not_blanket",
+         bool(prob2) and "候选自改控制面快照被拒" in prob2, prob2[:140])
+
+    # 5) 候选 ledger 自批无效（base ledger 无条目；候选提交追加合法绑定条目）
+    r = _make_repo(tmp + "/c1", snap_doc, [],
+                   cand_ledger=[_entry(id="R16-self", target_digest=forged)])
+    _set_anchor(r["base"])
+    prob, _ = ce.base_snapshot_problem(root=r["repo"], cand_digest=forged)
+    _rec(cases, "t16b1_candidate_ledger_self_approval_invalid", bool(prob), prob[:140])
+
+    # 6) 自锚：符号 ref HEAD 与真实 HEAD sha → 拒
+    _set_anchor("HEAD")
+    prob, _ = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
+    _rec(cases, "t16b1_symbolic_head_anchor_rejected", bool(prob) and "锚非法" in prob, prob[:140])
+    _set_anchor(r["head"])
+    prob, _ = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
+    _rec(cases, "t16b1_self_anchor_head_rejected", bool(prob) and "自锚" in prob, prob[:140])
+
+    # 7) 非祖先（side orphan 提交）→ 拒
+    _set_anchor(r["side"])
+    prob, _ = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
+    _rec(cases, "t16b1_non_ancestor_anchor_rejected",
+         bool(prob) and "不是 HEAD 祖先" in prob, prob[:140])
+
+    # 8) 非法锚：短 sha / 乱值 / 分支名 / 全零 40-hex → 拒（fail-closed，不当 absent 跳过）
+    all_bad, det = True, []
+    for a in (r["base"][:12], "not-a-sha", "master", "0" * 40, "g" * 40):
+        _set_anchor(a)
+        prob, note = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
+        ok = bool(prob) and note != "base-snapshot-absent"
+        all_bad = all_bad and ok
+        det.append("%s→%s" % (a[:10], "rej" if prob else "PASS"))
+    _rec(cases, "t16b1_illegal_anchor_rejected_fail_closed", all_bad, " ".join(det))
+    return r
+
+
+def _allow_cases(tmp, ce, snap_doc, digest, forged, r, cases):
+    """放行用例 9-11（合法 PR base / push before 锚 / PR 锚 + 精确绑定 digest）。"""
+    # 9) 合法 PR base 锚（event 文件）→ 快照一致 → 通过
+    ev = os.path.join(tmp, "pr_event.json")
+    with open(ev, "w", encoding="utf-8") as f:
+        json.dump({"pull_request": {"base": {"sha": r["base"]}}}, f)
+    _set_event(ev)
+    prob, note = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
+    _rec(cases, "t16b1_legal_pr_base_anchor_passes",
+         prob == "" and note.startswith("base=%s" % r["base"][:12]),
+         "prob=%s note=%s" % (prob[:60], note))
+
+    # 10) 合法 push before 锚（event 文件）→ 快照一致 → 通过
+    ev2 = os.path.join(tmp, "push_event.json")
+    with open(ev2, "w", encoding="utf-8") as f:
+        json.dump({"before": r["base"]}, f)
+    _set_event(ev2)
+    prob, note = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
+    _rec(cases, "t16b1_legal_push_before_anchor_passes",
+         prob == "" and note.startswith("base=%s" % r["base"][:12]),
+         "prob=%s note=%s" % (prob[:60], note))
+
+    # 11) 正控：合法 PR base 锚 + base ledger 精确绑定 target_digest → 改快照放行
+    r3 = _make_repo(tmp + "/p2", snap_doc,
+                    [_entry(id="R16-snapshot-pr", target_digest=forged)])
+    ev3 = os.path.join(tmp, "pr_event2.json")
+    with open(ev3, "w", encoding="utf-8") as f:
+        json.dump({"pull_request": {"base": {"sha": r3["base"]}}}, f)
+    _set_event(ev3)
+    prob, note = ce.base_snapshot_problem(root=r3["repo"], cand_digest=forged)
+    _rec(cases, "t16b1_legal_pr_anchor_plus_bound_digest_allowed",
+         prob == "" and "snapshot-change-approved:R16-snapshot-pr" in note,
+         "prob=%s note=%s" % (prob[:60], note))
+
+
+class _FakeProc:
+    def __init__(self, docj):
+        self.stdout = json.dumps(docj)
+        self.stderr = ""
+        self.returncode = 0
+
+
+def _evidence_doc(snap_doc):
+    ev_names = list(snap_doc["evidence_names"])
+    return {"rc": 0,
+            "items": [{"name": n, "status": "pass", "evidence": "ok"} for n in ev_names],
+            "summary": {"pass": len(ev_names), "fail": 0, "skip": 0, "unverified": 0,
+                        "total": len(ev_names), "items": len(ev_names),
+                        "min_items": len(ev_names), "ok": True}}
+
+
+def _ci_doc(snap_doc):
+    ci_names = list(snap_doc["ci_names"])
+    return {"rc": 0,
+            "checks": [{"name": n, "status": "pass", "detail": ""} for n in ci_names],
+            "summary": {"pass": len(ci_names), "fail": 0, "skip": 0, "unverified": 0,
+                        "total": len(ci_names)}}
+
+
+def _local_dev_skip_note_case(ce, digest, r, cases):
+    """迭代16-S4（eval8 N-03/N-04）：local-dev skip 备注必须可见（env 路径）。"""
+    prob, note = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
+    _rec(cases, "t16b1_local_dev_skip_note_returned",
+         prob == "" and note == ce.LOCAL_DEV_SKIP_NOTE and "local-dev-skip" in note,
+         "prob=%s note=%s" % (prob[:40], note))
+
+
+def _local_dev_env_cases(ce, cases):
+    """--local-dev CLI 等价 env；两者输出都必须带 local-dev-skip 备注。"""
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc_env = ce.main(["evidence"])
+    out_env = buf.getvalue()
+    _rec(cases, "t16b1_local_dev_env_note_visible_in_ci_contract",
+         rc_env == 0 and "CI-CONTRACT OK evidence" in out_env and "local-dev-skip" in out_env,
+         out_env.strip().splitlines()[-1][:140] if out_env.strip() else "")
+    buf2 = io.StringIO()
+    with contextlib.redirect_stdout(buf2):
+        rc_cli = ce.main(["--local-dev", "evidence"])
+    out_cli = buf2.getvalue()
+    _rec(cases, "t16b1_local_dev_cli_flag_equivalent_env",
+         rc_cli == 0 and "CI-CONTRACT OK evidence" in out_cli and "local-dev-skip" in out_cli
+         and ce._LOCAL_DEV is False,
+         out_cli.strip().splitlines()[-1][:140] if out_cli.strip() else "")
+
+
+def _local_dev_deny_cases(ce, snap_doc, cases):
+    """无 local-dev 仍 fail-closed；且 validate_ci 路径不得丢弃 local-dev-skip note。"""
+    os.environ.pop("GATE_ALLOW_NO_BASE_SNAPSHOT", None)
+    buf3 = io.StringIO()
+    with contextlib.redirect_stdout(buf3):
+        rc_def = ce.main(["evidence"])
+    out_def = buf3.getvalue()
+    _rec(cases, "t16b1_no_local_dev_still_fail_closed",
+         rc_def == 1 and "CI-CONTRACT FAIL evidence" in out_def and "fail-closed" in out_def
+         and "local-dev-skip" not in out_def,
+         out_def.strip().splitlines()[-1][:140] if out_def.strip() else "")
+    # ci 路径同样不得丢弃 note（模拟候选快照与 plan 已对齐）
+    os.environ["GATE_ALLOW_NO_BASE_SNAPSHOT"] = "1"
+    ci_doc = _ci_doc(snap_doc)
+    orig_plan = ce.candidate_plan_problem
+    orig_load = ce._load_repo_tool
+    ce.candidate_plan_problem = lambda entry, snap: ""
+    ce._load_repo_tool = lambda name: object()
+    try:
+        ok_ci, _det_ci = ce.validate_ci(ci_doc, 0, False)
+        ci_note = ce._LAST_SNAPSHOT_NOTE
+    finally:
+        ce.candidate_plan_problem = orig_plan
+        ce._load_repo_tool = orig_load
+    _rec(cases, "t16b1_local_dev_skip_note_after_validate_ci",
+         ok_ci and ci_note == ce.LOCAL_DEV_SKIP_NOTE and "local-dev-skip" in ci_note,
+         "ok=%s note=%s" % (ok_ci, ci_note))
+
+
+def _local_dev_cases(ce, snap_doc, digest, r, cases):
+    """用例 12：local-dev skip note 可见性 + CLI 等价 env + fail-closed 回归。"""
+    ev_doc = _evidence_doc(snap_doc)
+    orig_run = subprocess.run
+    orig_env_flag = os.environ.get("GATE_ALLOW_NO_BASE_SNAPSHOT")
+    _clear_env()
+    try:
+        os.environ["GATE_ALLOW_NO_BASE_SNAPSHOT"] = "1"
+        _local_dev_skip_note_case(ce, digest, r, cases)
+        subprocess.run = lambda *a, **k: _FakeProc(ev_doc)
+        _local_dev_env_cases(ce, cases)
+        _local_dev_deny_cases(ce, snap_doc, cases)
+    except Exception as exc:  # noqa: BLE001  # reason: 夹具异常记为 FAIL 而不是静默通过
+        _rec(cases, "t16b1_fixture_exception", False, repr(exc))
+    finally:
+        subprocess.run = orig_run
+        if orig_env_flag is None:
+            os.environ.pop("GATE_ALLOW_NO_BASE_SNAPSHOT", None)
+        else:
+            os.environ["GATE_ALLOW_NO_BASE_SNAPSHOT"] = orig_env_flag
+
+
 def main():
     if not os.path.isfile(SNAP_FILE):
         print("UNVERIFIED(fixture-missing): tools/gate/expected_ci_snapshot.json 不在")
         return 0
     ce = _load_cc()
     snap_doc = json.load(open(SNAP_FILE, encoding="utf-8"))
-    digest = ce._snapshot_payload_digest(snap_doc)
-    forged_doc = dict(snap_doc)
-    forged_doc["ci_names"] = list(snap_doc["ci_names"]) + ["__b1_forged__"]
-    forged = ce._snapshot_payload_digest(forged_doc)
-    other_doc = dict(snap_doc)
-    other_doc["ci_names"] = list(snap_doc["ci_names"]) + ["__b1_other__"]
-    other = ce._snapshot_payload_digest(other_doc)
+    digest, forged, other = _snapshot_digests(ce, snap_doc)
     cases = []
-
-    def rec(name, ok, detail=""):
-        cases.append((name, bool(ok), str(detail)[:200]))
-
     tmp = tempfile.mkdtemp(prefix="t16b1_")
     saved_anchor = os.environ.get("GATE_ANCHOR_SHA")
     saved_event = os.environ.get("GITHUB_EVENT_PATH")
     try:
-        # 1) 无 target_digest 的旧 blanket 条目（R15-snapshot-b14 同形）→ 拒
-        r = _make_repo(tmp + "/n1", snap_doc, [_entry()])
-        _set_anchor(r["base"])
-        prob, note = ce.base_snapshot_problem(root=r["repo"], cand_digest=forged)
-        rec("t16b1_no_target_digest_rejected",
-            bool(prob) and "候选自改控制面快照被拒" in prob and note == "", prob[:140])
-
-        # 2) 错 digest → 拒
-        r = _make_repo(tmp + "/n2", snap_doc, [_entry(target_digest="0" * 64)])
-        _set_anchor(r["base"])
-        prob, _ = ce.base_snapshot_problem(root=r["repo"], cand_digest=forged)
-        rec("t16b1_wrong_target_digest_rejected",
-            bool(prob) and "候选自改控制面快照被拒" in prob, prob[:140])
-
-        # 3) 旧 id 前缀但无 kind（R15-snapshot-b14 原形缺 kind 亦无效）→ 拒
-        r = _make_repo(tmp + "/n3", snap_doc,
-                       [{"id": "R15-snapshot-b14", "owner": OWNER, "expires": "2027-01-31",
-                         "reason": "legacy", "target_digest": forged}])
-        _set_anchor(r["base"])
-        prob, _ = ce.base_snapshot_problem(root=r["repo"], cand_digest=forged)
-        rec("t16b1_id_prefix_only_rejected", bool(prob), prob[:140])
-
-        # 4) 正控：target_digest 精确匹配候选 digest → 放行（主控 W→F 合法路径）
-        r = _make_repo(tmp + "/p1", snap_doc,
-                       [_entry(id="R16-snapshot-ok", target_digest=forged)])
-        _set_anchor(r["base"])
-        prob, note = ce.base_snapshot_problem(root=r["repo"], cand_digest=forged)
-        rec("t16b1_exact_target_digest_allowed",
-            prob == "" and "snapshot-change-approved:R16-snapshot-ok" in note,
-            "prob=%s note=%s" % (prob[:60], note))
-        prob2, _ = ce.base_snapshot_problem(root=r["repo"], cand_digest=other)
-        rec("t16b1_exact_target_digest_not_blanket",
-            bool(prob2) and "候选自改控制面快照被拒" in prob2, prob2[:140])
-
-        # 5) 候选 ledger 自批无效（base ledger 无条目；候选提交追加合法绑定条目）
-        r = _make_repo(tmp + "/c1", snap_doc, [],
-                       cand_ledger=[_entry(id="R16-self", target_digest=forged)])
-        _set_anchor(r["base"])
-        prob, _ = ce.base_snapshot_problem(root=r["repo"], cand_digest=forged)
-        rec("t16b1_candidate_ledger_self_approval_invalid", bool(prob), prob[:140])
-
-        # 6) 自锚：符号 ref HEAD 与真实 HEAD sha → 拒
-        _set_anchor("HEAD")
-        prob, _ = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
-        rec("t16b1_symbolic_head_anchor_rejected", bool(prob) and "锚非法" in prob, prob[:140])
-        _set_anchor(r["head"])
-        prob, _ = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
-        rec("t16b1_self_anchor_head_rejected", bool(prob) and "自锚" in prob, prob[:140])
-
-        # 7) 非祖先（side orphan 提交）→ 拒
-        _set_anchor(r["side"])
-        prob, _ = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
-        rec("t16b1_non_ancestor_anchor_rejected",
-            bool(prob) and "不是 HEAD 祖先" in prob, prob[:140])
-
-        # 8) 非法锚：短 sha / 乱值 / 分支名 / 全零 40-hex → 拒（fail-closed，不当 absent 跳过）
-        all_bad, det = True, []
-        for a in (r["base"][:12], "not-a-sha", "master", "0" * 40, "g" * 40):
-            _set_anchor(a)
-            prob, note = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
-            ok = bool(prob) and note != "base-snapshot-absent"
-            all_bad = all_bad and ok
-            det.append("%s→%s" % (a[:10], "rej" if prob else "PASS"))
-        rec("t16b1_illegal_anchor_rejected_fail_closed", all_bad, " ".join(det))
-
-        # 9) 合法 PR base 锚（event 文件）→ 快照一致 → 通过
-        ev = os.path.join(tmp, "pr_event.json")
-        with open(ev, "w", encoding="utf-8") as f:
-            json.dump({"pull_request": {"base": {"sha": r["base"]}}}, f)
-        _set_event(ev)
-        prob, note = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
-        rec("t16b1_legal_pr_base_anchor_passes",
-            prob == "" and note.startswith("base=%s" % r["base"][:12]),
-            "prob=%s note=%s" % (prob[:60], note))
-
-        # 10) 合法 push before 锚（event 文件）→ 快照一致 → 通过
-        ev2 = os.path.join(tmp, "push_event.json")
-        with open(ev2, "w", encoding="utf-8") as f:
-            json.dump({"before": r["base"]}, f)
-        _set_event(ev2)
-        prob, note = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
-        rec("t16b1_legal_push_before_anchor_passes",
-            prob == "" and note.startswith("base=%s" % r["base"][:12]),
-            "prob=%s note=%s" % (prob[:60], note))
-
-        # 11) 正控：合法 PR base 锚 + base ledger 精确绑定 target_digest → 改快照放行
-        r3 = _make_repo(tmp + "/p2", snap_doc,
-                        [_entry(id="R16-snapshot-pr", target_digest=forged)])
-        ev3 = os.path.join(tmp, "pr_event2.json")
-        with open(ev3, "w", encoding="utf-8") as f:
-            json.dump({"pull_request": {"base": {"sha": r3["base"]}}}, f)
-        _set_event(ev3)
-        prob, note = ce.base_snapshot_problem(root=r3["repo"], cand_digest=forged)
-        rec("t16b1_legal_pr_anchor_plus_bound_digest_allowed",
-            prob == "" and "snapshot-change-approved:R16-snapshot-pr" in note,
-            "prob=%s note=%s" % (prob[:60], note))
-
-        # 12) 迭代16-S4（eval8 N-03/N-04）：local-dev skip 备注必须可见；--local-dev CLI 等价 env
-        import contextlib
-        import io
-        ev_names = list(snap_doc["evidence_names"])
-        ev_doc = {"rc": 0,
-                  "items": [{"name": n, "status": "pass", "evidence": "ok"} for n in ev_names],
-                  "summary": {"pass": len(ev_names), "fail": 0, "skip": 0, "unverified": 0,
-                              "total": len(ev_names), "items": len(ev_names),
-                              "min_items": len(ev_names), "ok": True}}
-
-        class _FakeProc:
-            def __init__(self, docj):
-                self.stdout = json.dumps(docj)
-                self.stderr = ""
-                self.returncode = 0
-
-        orig_run = subprocess.run
-        orig_env_flag = os.environ.get("GATE_ALLOW_NO_BASE_SNAPSHOT")
-        _clear_env()
-        try:
-            os.environ["GATE_ALLOW_NO_BASE_SNAPSHOT"] = "1"
-            prob, note = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
-            rec("t16b1_local_dev_skip_note_returned",
-                prob == "" and note == ce.LOCAL_DEV_SKIP_NOTE and "local-dev-skip" in note,
-                "prob=%s note=%s" % (prob[:40], note))
-            subprocess.run = lambda *a, **k: _FakeProc(ev_doc)
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                rc_env = ce.main(["evidence"])
-            out_env = buf.getvalue()
-            rec("t16b1_local_dev_env_note_visible_in_ci_contract",
-                rc_env == 0 and "CI-CONTRACT OK evidence" in out_env and "local-dev-skip" in out_env,
-                out_env.strip().splitlines()[-1][:140] if out_env.strip() else "")
-            buf2 = io.StringIO()
-            with contextlib.redirect_stdout(buf2):
-                rc_cli = ce.main(["--local-dev", "evidence"])
-            out_cli = buf2.getvalue()
-            rec("t16b1_local_dev_cli_flag_equivalent_env",
-                rc_cli == 0 and "CI-CONTRACT OK evidence" in out_cli and "local-dev-skip" in out_cli
-                and ce._LOCAL_DEV is False,
-                out_cli.strip().splitlines()[-1][:140] if out_cli.strip() else "")
-            os.environ.pop("GATE_ALLOW_NO_BASE_SNAPSHOT", None)
-            buf3 = io.StringIO()
-            with contextlib.redirect_stdout(buf3):
-                rc_def = ce.main(["evidence"])
-            out_def = buf3.getvalue()
-            rec("t16b1_no_local_dev_still_fail_closed",
-                rc_def == 1 and "CI-CONTRACT FAIL evidence" in out_def and "fail-closed" in out_def
-                and "local-dev-skip" not in out_def,
-                out_def.strip().splitlines()[-1][:140] if out_def.strip() else "")
-            # ci 路径同样不得丢弃 note（模拟候选快照与 plan 已对齐）
-            os.environ["GATE_ALLOW_NO_BASE_SNAPSHOT"] = "1"
-            ci_names = list(snap_doc["ci_names"])
-            ci_doc = {"rc": 0,
-                      "checks": [{"name": n, "status": "pass", "detail": ""} for n in ci_names],
-                      "summary": {"pass": len(ci_names), "fail": 0, "skip": 0, "unverified": 0,
-                                  "total": len(ci_names)}}
-            orig_plan = ce.candidate_plan_problem
-            orig_load = ce._load_repo_tool
-            ce.candidate_plan_problem = lambda entry, snap: ""
-            ce._load_repo_tool = lambda name: object()
-            try:
-                ok_ci, _det_ci = ce.validate_ci(ci_doc, 0, False)
-                ci_note = ce._LAST_SNAPSHOT_NOTE
-            finally:
-                ce.candidate_plan_problem = orig_plan
-                ce._load_repo_tool = orig_load
-            rec("t16b1_local_dev_skip_note_after_validate_ci",
-                ok_ci and ci_note == ce.LOCAL_DEV_SKIP_NOTE and "local-dev-skip" in ci_note,
-                "ok=%s note=%s" % (ok_ci, ci_note))
-
-        finally:
-            subprocess.run = orig_run
-            if orig_env_flag is None:
-                os.environ.pop("GATE_ALLOW_NO_BASE_SNAPSHOT", None)
-            else:
-                os.environ["GATE_ALLOW_NO_BASE_SNAPSHOT"] = orig_env_flag
-
+        r = _reject_cases(tmp, ce, snap_doc, digest, forged, other, cases)
+        _allow_cases(tmp, ce, snap_doc, digest, forged, r, cases)
+        _local_dev_cases(ce, snap_doc, digest, r, cases)
     except Exception as exc:  # noqa: BLE001  # reason: 夹具异常记为 FAIL 而不是静默通过
-        rec("t16b1_fixture_exception", False, repr(exc))
+        _rec(cases, "t16b1_fixture_exception", False, repr(exc))
     finally:
         _clear_env()
         if saved_anchor is not None:

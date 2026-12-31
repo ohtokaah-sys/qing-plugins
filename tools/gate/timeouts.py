@@ -146,6 +146,11 @@ def evidence_cmd_timeout_s(target_name=None):
     return EVIDENCE_TARGET_TIMEOUTS.get(str(target_name), EVIDENCE_CMD_TIMEOUT_S)
 
 
+def _default_or(val, fallback):
+    """None 入参 → 模块常量默认值。"""
+    return fallback if val is None else val
+
+
 def evidence_budget_errors(evidence_make_ci_s=None, ci_step_min=None, ci_job_min=None,
                            measured_make_ci_s=None, runner_default_s=None,
                            generic_cmd_s=None):
@@ -154,11 +159,11 @@ def evidence_budget_errors(evidence_make_ci_s=None, ci_step_min=None, ci_job_min
     入参可覆盖（模拟「只改一处预算」→ 必须返回错误清单，不许静默绿）。
     """
     errs = []
-    ev = EVIDENCE_MAKE_CI_TIMEOUT_S if evidence_make_ci_s is None else evidence_make_ci_s
-    step_min = CI_EVIDENCE_STEP_TIMEOUT_MIN if ci_step_min is None else ci_step_min
-    job_min = CI_EVIDENCE_JOB_TIMEOUT_MIN if ci_job_min is None else ci_job_min
-    measured = MEASURED_MAKE_CI_SLOW_S if measured_make_ci_s is None else measured_make_ci_s
-    runner = GATE_SELFTEST_MODULE_TIMEOUT_S if runner_default_s is None else runner_default_s
+    ev = _default_or(evidence_make_ci_s, EVIDENCE_MAKE_CI_TIMEOUT_S)
+    step_min = _default_or(ci_step_min, CI_EVIDENCE_STEP_TIMEOUT_MIN)
+    job_min = _default_or(ci_job_min, CI_EVIDENCE_JOB_TIMEOUT_MIN)
+    measured = _default_or(measured_make_ci_s, MEASURED_MAKE_CI_SLOW_S)
+    runner = _default_or(runner_default_s, GATE_SELFTEST_MODULE_TIMEOUT_S)
     if ev < measured:
         errs.append("evidence make-ci budget %ss < measured slow %ss" % (ev, measured))
     if ev < MEASURED_GATE_SELFTESTS_SLOW_S:
@@ -172,7 +177,7 @@ def evidence_budget_errors(evidence_make_ci_s=None, ci_step_min=None, ci_job_min
         errs.append("runner default %ss != GATE_SELFTEST_MODULE_TIMEOUT_S %ss (must derive)" %
                     (runner, GATE_SELFTEST_MODULE_TIMEOUT_S))
     # 迭代16-S4（eval3 N4）：未命名目标回退预算必须由 make-ci 预算派生（//2），且 < CI 步骤预算。
-    generic = EVIDENCE_CMD_TIMEOUT_S if generic_cmd_s is None else generic_cmd_s
+    generic = _default_or(generic_cmd_s, EVIDENCE_CMD_TIMEOUT_S)
     if generic <= 0:
         errs.append("evidence generic fallback budget %ss <= 0" % generic)
     if generic != ev // 2:
