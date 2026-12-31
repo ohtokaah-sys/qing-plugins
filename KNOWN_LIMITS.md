@@ -539,7 +539,7 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
 - **B6 CI 闭合 + FAIL 分类**：`ci_contract` 期望集合由 `ci_entry.STEPS`/`evidence.ITEM_TABLE` 单一推导并做多重集闭合（缺项/重复拒绝）；runner 分类：真实 FAIL 行或 rc=1 → fail，仅整行 `UNVERIFIED(name-key)` 且无 key → unverified；`ci.yml` full/evidence step 加 `timeout-minutes`（R15-B6 起数值由 `tools/gate/timeouts.py` 单源 `CI_*_TIMEOUT_MIN` 给出：full step 35/job 40、evidence step 40/job 45，`t13b1_selftest` 读 ci.yml 逐值比对；evidence `make-ci` 子项预算 `EVIDENCE_MAKE_CI_TIMEOUT_S=1800` 覆盖实测 1455s 且 < evidence step 2400s；runner `DEFAULT_TIMEOUT` 从 `GATE_SELFTEST_MODULE_TIMEOUT_S` 派生，不再独立字面量）。
 - **残余（如实披露）**：legacy `tools/release_gate_policy.py` 自有解析路径与 `gen_declarations`/`check_name_hygiene`/`pr_gate_checks` 文本直读 `release-gate.policy.yaml` 保留；`kernel_shape_neutral` 保留 test/selftest/fixture 文件豁免；平台残余 F01/F04/F06/F10 不变；无 key 环境 5 个 selftest 仍为 `UNVERIFIED(name-key)` rc=2（fail-closed）。
 
-## 2026-12-30 迭代14（B1–B6 合并 + CI 修复提交；B5/B5fix 为中途口径，docsfinal 定稿）· 当前事实账本（**最终代码/CI 基线 `e9e93e5`**）
+## 2026-12-30 迭代14（B1–B6 合并 + CI 修复提交；B5/B5fix 为中途口径，docsfinal 定稿；**历史口径，已被迭代15 取代**）· 事实账本（当时基线 `e9e93e5`）
 
 - **口径区分（重要）**：本节之前的 `965b6a4`/`deb357b`/`3e056e5`/`246a2e6`/CI run `52694833897`/`52694833791`/105/123/139 条/50-45-0-5/388.9s/504/496 等均为迭代11–13 或迭代14 中途（B5/B5fix）的历史记录，**不是当前发布事实**。**代码/CI 基线 `e9e93e5`（短 SHA）**；本文件为后续 docs-only 更新，不复述自身 commit SHA；HEAD 以 `git rev-parse` 现读。
 - **当前计数（最终基线 `e9e93e5`）**：`git rev-list --count 6774267..e9e93e5` = 148；`git ls-files | wc -l` = 505；门禁自测模块 `ls tools/gate/*_selftest.py | wc -l` = 50（runner 另显式纳入聚合入口 `tools/gate/selftest.py` → **total=51**；runner 自带 selftest 19/19）；B6 已并入（expected_ci_snapshot / base 快照）。
@@ -569,3 +569,23 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
 - **未放宽的本仓字面**：ohtokaah-sys/qing-plugins 的完整串、owner、repo、profile 全部照旧拦红；混搭反例 acme/qing-plugins、ohtokaah-sys/widget 也仍红（已入 selftest）。
 - **夹具**：`tools/gate/t12fix6b_selftest.py` 新增 9 例（5 个通用 slug 绿 + 全通用占位串绿 + 通用 profile 绿 + 2 个混搭反例红）→ 28/28 变 37/37。
 - **残余**：若真仓 slug 本身就是纯通用词（如 myorg/tools 的 repo 分量 tools（示例 slug，非仓内路径）），该分量不再单独扫，但完整 slug 与 owner 分量仍扫；通用词表见检查器内 `GENERIC_SHAPE_TOKENS`，新增通用词需改表并补夹具。
+
+## 2026-12-31 迭代15（B1–B6 合并完成 + B5b；**最终代码/CI 基线 `ebbcfad`**）· 当前事实账本（预审 v1.22 必改项：P1-A/P2-3/P2-new）
+
+- **口径区分**：本节之前所有基线/计数（`e9e93e5`/148、`246a2e6`/139、`123`/`504`/`496`/`498`、t12_5 66/66、t5c6 7/7、t12fix6b 28/28、`965b6a4`/`3e056e5`、CI run `52782097212`/`52694833897` 等）均为历史记录，不作当前口径。**代码/CI 基线 `ebbcfad`（短 SHA；`ebbcfade3780c8dd84d079716741797f3aad1c8d`）**；本文件为后续 docs-only 更新，不复述自身 commit SHA；HEAD 以 `git rev-parse` 现读。
+- **当前计数（实测 2026-12-31，基线 `ebbcfad`）**：`git rev-list --count 6774267..ebbcfad` = **180**（其中 `e9e93e5..ebbcfad` = **32**）；`git ls-files | wc -l` = **505**；门禁自测模块 `ls tools/gate/*_selftest.py | wc -l` = **50**（runner 另显式纳入聚合 `tools/gate/selftest.py` → runner **total=51**；runner 自带 selftest 19/19）。
+- **CI / shadow（gh run view 回读，仓 ohtokaah-sys/qing-plugins）**：CI run **`52900402159`**（headSha `ebbcfad`）回读时 **in_progress**——portable 3.10/3.11/3.12 与 secrets 已 success，full/evidence 未完成 → **未宣称 6/6，待主控确认**；gate-shadow run **`52900402093`**（headSha `ebbcfad`）**completed success**（gate-shadow / gate-keyed success）。
+- **runner（clean-env，`TMPDIR=/tmp`，基线 `ebbcfad`）**：`SUMMARY selftests total=51 pass=46 fail=0 unverified=5 timeout=0`（5 UNVERIFIED 为无 `GATE_NAME_ALIAS_KEY` 预期）；耗时以 SUMMARY 现读为准，不写单值。
+- **批次 selftest（预审 v1.22 实测 R3–R7）**：t12_5 **82/82**；t5c6 **total=11 pass=8 unverified=3 fail=0**；t12fix6b **37/37**；t13b1 **32/32**；t12fix4f 16/16；t4dfix4c 13/13；t4b3e 6/6；t7c2 15/15；meta **64/64**（`pending=1` 为 H13 跨仓声明数字，另一线 D2，不在本仓关闭范围）。
+- **命令回显（基线 `ebbcfad`）**：`manifest --check` → `MANIFEST-CHECK OK`（rc0，items=33 / checks 模块 10）；`quality_checks --assert-debt` → `files=205 grandfathered=0 hard_fail=0`（rc0，`DEBT now=0 baseline=0`）；`ci_checks` → **15/15**（rc0；fresh clone 需**非自锚 base 锚**，如 `--anchor-sha e9e93e5…`，自带锚自锚不成立）；`privacy_scan` → `TOTAL 0 / SCANNED 497`（`person_rule=off tracked=505 human_names=off`；不存在根 rc=2 `UNVERIFIED ROOT_NOT_FOUND`、空目录 rc=2 `EMPTY_COVERAGE`）。
+- **B1–B6 新事实**：B6 已并入（expected_ci_snapshot/base 快照）；B5b `kernel.shape_neutral` 通用英文 slug 分量不作部署形状（GENERIC_SHAPE_TOKENS 只列通用词；真仓 slug/owner/profile 与混搭反例仍红 → t12fix6b 37/37）。
+- **预审 v1.22 结果**：P0=0；R15-01…06 实证关闭；R15-07（文档事实账本/KB）本文件与 KB 侧修正中；`ci_entry` 整链本地未跑完（>500s 两次超时 RC=124；子项已单跑如上；ci_entry 5/5 本轮未复跑确认）。
+- **必加披露（P2-3 / P2-new，本次入发布面）**：
+  - **required 判定器 = 候选代码（eval8 F-03）**：`tools/ci_contract.py` 本身是候选代码（判定器与被审对象同源，无法自证）；平台残余 **F01/F04（及 F06/F10）不可消除**；enforce 未启用（shadow-only）；列 backlog（此前只在 handoff 报告披露，现入发布面）。
+  - **runner TMPDIR 不得位于 git 工作树内**：Hermes 默认 `~/.hermes/cache/scratch` 位于 `~/.hermes` git 工作树内 → runner 4 项假红（`t12fix8`、`t4b4a`、`t4dfix5`、`t7b`，`total=51 pass=42 fail=4 unverified=5`）；验收/CI 用 `TMPDIR=/tmp`；本轮只披露未改代码（P2）。
+- **既有披露保留**：YAML-only **不能端到端**（`env_policy` / `attack_surface_check` 仍直读 `gate-policy.json` → rc=2 UNVERIFIED；B3 只覆盖 policy/context/waiver/manifest/kernel shape）；`ci_entry --profile DIR` 仅 blackbox 分支（主链静默忽略，backlog）；第三方 selftest 仅框架（40–51 口径）；B6 base 快照在无 base 锚（本地/push）不强制、候选可重算自摘要（P2-1）；全量 runner 51 套不含 `tests/ci/test_t12_5_ci_boundary.py`（现 82 例走 `ci_entry` ci_boundary 步，P2-3）；第三方/平台残余如上。
+- **KB 路由文章**：KB `knowledge-base@7643c33`（intent-routing 文章加数字锚）为 KB 侧历史记录；KB 新 master 变化不在 qing docs 复述。
+- **密钥矩阵 / trustroot（保持正确）**：`ci.yml` 不引用 `GATE_NAME_ALIAS_KEY`（full/evidence 设 `GATE_CI_TRUSTED` 环境变量为 1 授信）；key 只在 `gate.yml` 两个基控制面 step 注入；`GITHUB_ACTIONS` 不授信（只认显式 `ci_trusted`/`--ci-trusted`/`GATE_CI_TRUSTED` 字面 1）；`GATE_CHECK_TIMEOUT` 非法值 fail-closed 不回落 30；`tools/gate/run.py:10` = 1260s。
+- **隐私**：旧家目录字面已改 `~/<home>`，历史提交曾含该字面，不 rewrite 历史。
+- **其余残余**：8-F-05（profile README/AUDIT SHA pin）与 PR body 字段由主控更新；TEST_BASELINE 未复跑；CI/shadow artifact 字节未回读（未核对）。
+- **本轮改动范围（docs-only）**：`README.md`、`README.en.md`、`KNOWN_LIMITS.md`、`KNOWN_LIMITS.en.md`；不动 code/tests/policy/manifest。
