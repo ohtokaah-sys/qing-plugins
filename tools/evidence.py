@@ -210,6 +210,45 @@ def _ci_summary(out):
     return {"pass": p, "fail": f, "unverified": u, "skip": s, "total": t}
 
 
+_SHA40 = re.compile(r"^[0-9a-f]{40}$")
+
+
+def _report_anchor():
+    """迭代15-B2：evidence 报告的锚字段（与 ci_contract._env_anchor 同口径）。
+    GATE_ANCHOR_SHA > event pull_request.base.sha > event.before(非全0)；无则哨兵（契约侧 fail-closed）。"""
+    sha = (os.environ.get("GATE_ANCHOR_SHA") or "").strip().lower()
+    if _SHA40.match(sha):
+        return sha
+    ev = (os.environ.get("GITHUB_EVENT_PATH") or "").strip()
+    if ev and os.path.isfile(ev):
+        try:
+            with open(ev, encoding="utf-8") as f:
+                data = json.load(f) or {}
+        except Exception:  # noqa: BLE001  # reason: event 坏 → 哨兵（契约侧 fail-closed）
+            return "no-event-anchor"
+        base = (((data.get("pull_request") or {}).get("base") or {}).get("sha"))
+        if isinstance(base, str) and _SHA40.match(base.strip().lower()):
+            return base.strip().lower()
+        before = data.get("before")
+        if isinstance(before, str):
+            b = before.strip().lower()
+            if _SHA40.match(b) and b != "0" * 40:
+                return b
+    return "no-env-anchor"
+
+
+def _report_head():
+    """迭代15-B2：本仓 HEAD sha（锚/head 绑定用）；无 git/失败 → 非 40hex 哨兵。"""
+    try:
+        p = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+                           capture_output=True, text=True, timeout=30)
+    except Exception:  # noqa: BLE001  # reason: 无 git → 哨兵（契约侧按非 40hex 拒）
+        return "unknown-head"
+    if p.returncode != 0:
+        return "unknown-head"
+    return p.stdout.strip().lower()
+
+
 def _target_verdict(name, marker, p, line, sec):
     """→ (ok, evidence, unverified)。make-ci 无 key 的 rc=2/fail=0/unverified>0 是 T12-3 声明式 UNVERIFIED。"""
     if p.returncode == 0 and line:
@@ -217,7 +256,11 @@ def _target_verdict(name, marker, p, line, sec):
     if name == "make-ci" and p.returncode == 2:
         s = _ci_summary(p.stdout)
         if s and s["fail"] == 0 and s["unverified"] > 0:
-            ev = (f"rc=2 {sec:.1f}s fail=0 unverified={s['unverified']} "
+            # 迭代15-B2：把 no-key 契约的机读 reason 标记写进 evidence（ci_contract 只认 name-key 允许集）
+            key_unset = not (os.environ.get("GATE_NAME_ALIAS_KEY") or "").strip()
+            reason = ("UNVERIFIED(name-key)" if key_unset
+                      else "UNVERIFIED(make-ci-unverified)")
+            ev = (f"{reason}：rc=2 {sec:.1f}s fail=0 unverified={s['unverified']} "
                   f"(T12-3 no-key contract，不装绿) | {line}")
             return False, ev, True
     why = "rc=0" if p.returncode == 0 else f"rc={p.returncode}"
@@ -941,7 +984,8 @@ def main():
                                       "items": len(RESULTS), "min_items": MIN_ITEMS,
                                       "ok": nfail == 0 and not short and nunver == 0,
                                       "unverified_items": unv_items},
-                          "items": RESULTS, "rc": rc, "root": str(ROOT)}, ensure_ascii=False))
+                          "items": RESULTS, "rc": rc, "root": str(ROOT),
+                          "anchor": _report_anchor(), "head": _report_head()}, ensure_ascii=False))
     return rc
 
 

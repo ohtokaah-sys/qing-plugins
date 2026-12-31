@@ -284,25 +284,63 @@ def _load_tool(name):
     return mod
 
 
-def _ci_doc(statuses, rc):
-    checks = [{"name": n, "status": s, "detail": ""} for n, s in statuses]
+def _ci_doc(statuses, rc, details=None, anchor=None, head=None):
+    details = details or {}
+    checks = [{"name": n, "status": s, "detail": details.get(n, "")} for n, s in statuses]
     summary = {k: sum(1 for _n, s in statuses if s == k)
                for k in ("pass", "fail", "skip", "unverified")}
     summary["total"] = len(checks)
-    return {"checks": checks, "summary": summary, "rc": rc, "partial": False}
+    doc = {"checks": checks, "summary": summary, "rc": rc, "partial": False}
+    if anchor is not None:
+        doc["anchor"] = anchor
+    if head is not None:
+        doc["head"] = head
+    return doc
 
 
-def _ev_doc(statuses, rc):
-    items = [{"name": n, "status": s, "ok": s == "pass", "evidence": "", "sec": 0.1}
+def _ev_doc(statuses, rc, details=None, anchor=None, head=None):
+    details = details or {}
+    items = [{"name": n, "status": s, "ok": s == "pass",
+              "evidence": details.get(n, ""), "sec": 0.1}
              for n, s in statuses]
     counts = {k: sum(1 for _n, s in statuses if s == k)
               for k in ("pass", "fail", "skip", "unverified")}
-    return {"summary": {"pass": counts["pass"], "fail": counts["fail"],
-                        "unverified": counts["unverified"], "skip": counts["skip"],
-                        "total": len(items), "items": len(items),
-                        "min_items": len(items),
-                        "ok": counts["fail"] == 0 and not counts["unverified"] and not counts["skip"]},
-            "items": items, "rc": rc}
+    doc = {"summary": {"pass": counts["pass"], "fail": counts["fail"],
+                       "unverified": counts["unverified"], "skip": counts["skip"],
+                       "total": len(items), "items": len(items),
+                       "min_items": len(items),
+                       "ok": counts["fail"] == 0 and not counts["unverified"] and not counts["skip"]},
+           "items": items, "rc": rc}
+    if anchor is not None:
+        doc["anchor"] = anchor
+    if head is not None:
+        doc["head"] = head
+    return doc
+
+
+def _binding_fixture():
+    """迭代15-B2：从本仓现取真实 (anchor, head)——anchor=HEAD~1（真祖先、非自锚），head=当前 HEAD。"""
+    def _g(*args):
+        return subprocess.run(["git", "-C", str(ROOT), *args],
+                              capture_output=True, text=True, timeout=30).stdout.strip()
+    return _g("rev-parse", "HEAD~1"), _g("rev-parse", "HEAD")
+
+
+# 迭代15-B2：正常 no-key 报告的真实明细形态（与 tools/* 无 key 输出一致）
+_CI_UNV_DETAILS = {
+    "name_hygiene": ("tools/check_name_hygiene.py rc=2（期望 0） | "
+                     "UNVERIFIED(name-key)：hmac-sha256 别名需要 GATE_NAME_ALIAS_KEY"),
+    "declarations": ("tools/gen_declarations.py --check rc=2（期望 0） | "
+                     "UNVERIFIED UNVERIFIED(name-key)：名称别名 HMAC key 缺失或不匹配"),
+    "gate_selftests": ("tools/run_gate_selftests.py rc=2（期望 0） | "
+                       "SUMMARY selftests total=51 pass=46 fail=0 unverified=5 timeout=0 "
+                       "elapsed=10.0s key=unset"),
+}
+_EV_UNV_DETAILS = {
+    "make-ci": ("UNVERIFIED(name-key)：rc=2 0.1s fail=0 unverified=3 "
+                "(T12-3 no-key contract，不装绿) | SUMMARY pass=0 fail=0 unverified=3 skip=0 of 3 checks"),
+}
+_BAD_REASON_DETAIL = "UNVERIFIED(no-base-anchor): ARBITRARY NON-KEY REASON WITHOUT ANCHOR"
 
 
 def _full_ci_statuses(overrides=None):
@@ -321,8 +359,54 @@ def _ci_contract_cases(rec):
     ce = _load_tool("ci_contract")
     unv = _full_ci_statuses({"name_hygiene": "unverified", "declarations": "unverified",
                              "gate_selftests": "unverified"})
-    ok, det = ce.validate_ci(_ci_doc(unv, 2), 2, key_set=False)
+    anc, head = _binding_fixture()
+    ok, det = ce.validate_ci(_ci_doc(unv, 2, details=_CI_UNV_DETAILS, anchor=anc, head=head),
+                             2, key_set=False)
     rec("ci_contract_no_key_declared_unverified_ok", ok, det)
+    # 迭代15-B2（eval3 F3 / eval4 F-03 / eval7 N14-02）：声明式 unverified 凭据化——name × reason × 锚/head 绑定
+    ok_r, det_r = ce.validate_ci(_ci_doc(unv, 2, details=dict(_CI_UNV_DETAILS, gate_selftests=_BAD_REASON_DETAIL),
+                                         anchor=anc, head=head), 2, key_set=False)
+    rec("ci_contract_declared_unverified_arbitrary_reason_red",
+        (not ok_r) and "reason" in det_r, det_r)
+    ok_g, det_g = ce.validate_ci(_ci_doc(unv, 2, details=dict(_CI_UNV_DETAILS, name_hygiene="boom: disk error"),
+                                         anchor=anc, head=head), 2, key_set=False)
+    rec("ci_contract_declared_unverified_garbage_detail_red",
+        (not ok_g) and "reason" in det_g, det_g)
+    ok_na, det_na = ce.validate_ci(_ci_doc(unv, 2, details=_CI_UNV_DETAILS), 2, key_set=False)
+    rec("ci_contract_declared_unverified_missing_anchor_red",
+        (not ok_na) and ("锚" in det_na or "head" in det_na), det_na)
+    ok_nh, det_nh = ce.validate_ci(_ci_doc(unv, 2, details=_CI_UNV_DETAILS, anchor=anc),
+                                   2, key_set=False)
+    rec("ci_contract_declared_unverified_missing_head_red",
+        (not ok_nh) and "head" in det_nh, det_nh)
+    ok_wh, det_wh = ce.validate_ci(_ci_doc(unv, 2, details=_CI_UNV_DETAILS, anchor=anc, head="0" * 40),
+                                   2, key_set=False)
+    rec("ci_contract_declared_unverified_wrong_head_red",
+        (not ok_wh) and "head" in det_wh, det_wh)
+    ok_fa, det_fa = ce.validate_ci(_ci_doc(unv, 2, details=_CI_UNV_DETAILS, anchor="1" * 40, head=head),
+                                   2, key_set=False)
+    rec("ci_contract_declared_unverified_forged_anchor_red",
+        (not ok_fa) and "锚" in det_fa, det_fa)
+    ok_sa, det_sa = ce.validate_ci(_ci_doc(unv, 2, details=_CI_UNV_DETAILS, anchor=head, head=head),
+                                   2, key_set=False)
+    rec("ci_contract_declared_unverified_self_anchor_red",
+        (not ok_sa) and "自锚" in det_sa, det_sa)
+    old_env_anchor = os.environ.get("GATE_ANCHOR_SHA")
+    os.environ["GATE_ANCHOR_SHA"] = head
+    try:
+        ok_ea, det_ea = ce.validate_ci(_ci_doc(unv, 2, details=_CI_UNV_DETAILS, anchor=anc, head=head),
+                                       2, key_set=False)
+        rec("ci_contract_declared_unverified_env_anchor_mismatch_red",
+            (not ok_ea) and "平台" in det_ea, det_ea)
+        os.environ["GATE_ANCHOR_SHA"] = anc
+        ok_em, det_em = ce.validate_ci(_ci_doc(unv, 2, details=_CI_UNV_DETAILS, anchor=anc, head=head),
+                                       2, key_set=False)
+        rec("ci_contract_declared_unverified_env_anchor_match_ok", ok_em, det_em)
+    finally:
+        if old_env_anchor is None:
+            os.environ.pop("GATE_ANCHOR_SHA", None)
+        else:
+            os.environ["GATE_ANCHOR_SHA"] = old_env_anchor
     bad = _full_ci_statuses({"meta_r3": "unverified"})
     ok2, det2 = ce.validate_ci(_ci_doc(bad, 2), 2, key_set=False)
     rec("ci_contract_undeclared_unverified_red",
@@ -388,8 +472,33 @@ def _ci_contract_cases(rec):
 def _evidence_contract_cases(rec):
     ce = _load_tool("ci_contract")
     statuses = _full_evidence_statuses({"make-ci": "unverified"})
-    ok, det = ce.validate_evidence(_ev_doc(statuses, 2), 2, key_set=False)
+    anc, head = _binding_fixture()
+    ok, det = ce.validate_evidence(_ev_doc(statuses, 2, details=_EV_UNV_DETAILS, anchor=anc, head=head),
+                                   2, key_set=False)
     rec("evidence_contract_no_key_make_ci_unverified_ok", ok, det)
+    # 迭代15-B2：evidence 侧同构凭据化（make-ci × UNVERIFIED(name-key) × 锚/head 绑定）
+    ok_er, det_er = ce.validate_evidence(
+        _ev_doc(statuses, 2, details=dict(_EV_UNV_DETAILS, **{"make-ci": _BAD_REASON_DETAIL}),
+                anchor=anc, head=head), 2, key_set=False)
+    rec("evidence_contract_declared_unverified_arbitrary_reason_red",
+        (not ok_er) and "reason" in det_er, det_er)
+    ok_eg, det_eg = ce.validate_evidence(
+        _ev_doc(statuses, 2, details=dict(_EV_UNV_DETAILS, **{"make-ci": "boom: disk error"}),
+                anchor=anc, head=head), 2, key_set=False)
+    rec("evidence_contract_declared_unverified_garbage_detail_red",
+        (not ok_eg) and "reason" in det_eg, det_eg)
+    ok_ena, det_ena = ce.validate_evidence(_ev_doc(statuses, 2, details=_EV_UNV_DETAILS),
+                                           2, key_set=False)
+    rec("evidence_contract_declared_unverified_missing_anchor_red",
+        (not ok_ena) and ("锚" in det_ena or "head" in det_ena), det_ena)
+    ok_ewh, det_ewh = ce.validate_evidence(
+        _ev_doc(statuses, 2, details=_EV_UNV_DETAILS, anchor=anc, head="0" * 40), 2, key_set=False)
+    rec("evidence_contract_declared_unverified_wrong_head_red",
+        (not ok_ewh) and "head" in det_ewh, det_ewh)
+    ok_efa, det_efa = ce.validate_evidence(
+        _ev_doc(statuses, 2, details=_EV_UNV_DETAILS, anchor="1" * 40, head=head), 2, key_set=False)
+    rec("evidence_contract_declared_unverified_forged_anchor_red",
+        (not ok_efa) and "锚" in det_efa, det_efa)
     bad = _full_evidence_statuses({"git-meta-identity": "unverified"})
     ok2, det2 = ce.validate_evidence(_ev_doc(bad, 2), 2, key_set=False)
     rec("evidence_contract_undeclared_unverified_red",

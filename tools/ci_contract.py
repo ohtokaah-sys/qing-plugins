@@ -23,6 +23,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from collections import Counter
@@ -35,6 +36,23 @@ DECLARED_CI_UNVERIFIED = ("name_hygiene", "declarations", "gate_selftests")
 DECLARED_EVIDENCE_UNVERIFIED = ("make-ci",)
 LEGAL = ("pass", "fail", "skip", "unverified")
 OPTIONAL_CI_NAMES = ("anchor",)
+# 迭代15-B2（eval3 F3 / eval4 F-03 / eval7 N14-02）：声明式 UNVERIFIED 凭据。
+# 白名单不再「只按名字放行」：明细必须带该步允许的机读 reason（name × reason），且报告必须携带
+# anchor/head 并与本仓 HEAD/平台锚绑定（缺 reason、任意 reason、缺锚、伪造锚、错 head → 红）。
+_RE_UNV_CODE = re.compile(r"UNVERIFIED\(([A-Za-z0-9][A-Za-z0-9_-]*)\)")
+_RE_SELFTESTS_SUMMARY = re.compile(
+    r"SUMMARY selftests total=\d+ pass=\d+ fail=0 unverified=[1-9]\d* timeout=0 elapsed=[\d.]+s key=unset\b")
+_SHA40 = re.compile(r"^[0-9a-f]{40}$")
+# gate_selftests 的 ci_entry 明细只留最后一行 SUMMARY（不带 UNVERIFIED(name-key) 文本），故允许
+# 「fail=0 + unverified>0 + key=unset」的 runner 机读摘要作为其 no-key reason 凭据。
+DECLARED_CI_REASON = {
+    "name_hygiene": (("marker", "name-key"),),
+    "declarations": (("marker", "name-key"),),
+    "gate_selftests": (("marker", "name-key"), ("selftests-summary-no-key", _RE_SELFTESTS_SUMMARY)),
+}
+DECLARED_EVIDENCE_REASON = {
+    "make-ci": (("marker", "name-key"),),
+}
 
 
 def _load_repo_tool(relname):
@@ -280,6 +298,78 @@ def _unverified_names(checks):
     return [c.get("name") for c in checks if isinstance(c, dict) and c.get("status") == "unverified"]
 
 
+def _declared_reason_problem(name, text, table):
+    """白名单项的 unverified 必须带该步允许的机读 reason（name × reason），否则返回 problem。"""
+    text = text if isinstance(text, str) else ""
+    for kind, rule in table.get(name, ()):
+        if kind == "marker" and rule in _RE_UNV_CODE.findall(text):
+            return ""
+        if kind == "selftests-summary-no-key" and rule.search(text):
+            return ""
+    allowed = [r if k == "marker" else k for k, r in table.get(name, ())]
+    return "unverified 明细缺/伪造允许的 reason（%s 允许集=%r）：%r" % (name, allowed, text[:120])
+
+
+def _env_anchor():
+    """平台锚（契约进程可见，不由候选报告自证）：GATE_ANCHOR_SHA > event PR base > event.before(非全0)。"""
+    sha = (os.environ.get("GATE_ANCHOR_SHA") or "").strip().lower()
+    if _SHA40.match(sha):
+        return sha, "GATE_ANCHOR_SHA"
+    ev = (os.environ.get("GITHUB_EVENT_PATH") or "").strip()
+    if ev and os.path.isfile(ev):
+        try:
+            with open(ev, encoding="utf-8") as f:
+                data = json.load(f) or {}
+        except Exception:  # noqa: BLE001  # reason: event 坏 → 视为无平台锚（本地路径）
+            return "", ""
+        base = (((data.get("pull_request") or {}).get("base") or {}).get("sha"))
+        if isinstance(base, str) and _SHA40.match(base.strip().lower()):
+            return base.strip().lower(), "event.pull_request.base.sha"
+        before = data.get("before")
+        if isinstance(before, str):
+            b = before.strip().lower()
+            if _SHA40.match(b) and b != "0" * 40:
+                return b, "event.before"
+    return "", ""
+
+
+def _binding_problem(doc):
+    """声明式 unverified 的锚/head 绑定（fail-closed）。
+
+    报告须带 40hex anchor+head；head == 本仓 HEAD；anchor 可解析、非自锚、为 HEAD 祖先；
+    有平台锚时 anchor 必须等于平台锚。缺锚/伪造锚/错 head → 返回 problem。
+    """
+    if not isinstance(doc, dict):
+        return "声明式 unverified 报告非对象"
+    head = doc.get("head")
+    anchor = doc.get("anchor")
+    if not isinstance(head, str) or not _SHA40.match(head.strip().lower()):
+        return "声明式 unverified 缺 head/非法 head（%r）" % (head,)
+    if not isinstance(anchor, str) or not _SHA40.match(anchor.strip().lower()):
+        return "声明式 unverified 缺锚/非法锚（%r）" % (anchor,)
+    head, anchor = head.strip().lower(), anchor.strip().lower()
+    env_sha, env_src = _env_anchor()
+    if env_sha and anchor != env_sha:
+        return "锚与平台 base 不一致（伪造锚？doc=%s env=%s/%s）" % (anchor[:12], env_sha[:12], env_src)
+    real_head = (_git_out(ROOT, "rev-parse", "HEAD") or "").strip().lower()
+    if not _SHA40.match(real_head):
+        return "无法解析本仓 HEAD → 锚/head 绑定不可核（fail-closed）"
+    if head != real_head:
+        return "报告 head=%s 与本仓 HEAD=%s 不一致（错 head）" % (head[:12], real_head[:12])
+    if anchor == head:
+        return "锚 == head（自锚被拒）"
+    if not (_git_out(ROOT, "rev-parse", "--verify", "--quiet", anchor + "^{commit}") or "").strip():
+        return "锚不可解析（伪造锚：%s）" % anchor[:12]
+    try:
+        anc = subprocess.run(["git", "-C", ROOT, "merge-base", "--is-ancestor", anchor, head],
+                             capture_output=True, text=True, timeout=30)
+    except Exception:  # noqa: BLE001  # reason: 不可执行 → fail-closed
+        return "锚祖先校验不可执行（fail-closed）"
+    if anc.returncode != 0:
+        return "锚不是 head 的祖先（%s ⊄ %s）" % (anchor[:12], head[:12])
+    return ""
+
+
 def validate_ci(doc, proc_rc, key_set):
     """校验 ci_entry --json 报告 → (ok, detail)。ok=该 job 可继续（含声明式 UNVERIFIED）。"""
     ok, why = _check_ci_envelope(doc, proc_rc)
@@ -317,7 +407,16 @@ def validate_ci(doc, proc_rc, key_set):
     unknown = [n for n in names if n not in DECLARED_CI_UNVERIFIED]
     if unknown:
         return False, "未声明的 unverified 步骤：%r" % (unknown[:8],)
-    return True, "UNVERIFIED rc=2 fail=0 unverified=%d declared=%r" % (s["unverified"], names)
+    by_name = {str(c.get("name")): c for c in doc["checks"] if isinstance(c, dict)}
+    for n in names:
+        prob = _declared_reason_problem(n, (by_name.get(n) or {}).get("detail"), DECLARED_CI_REASON)
+        if prob:
+            return False, prob
+    bind = _binding_problem(doc)
+    if bind:
+        return False, bind
+    return True, "UNVERIFIED rc=2 fail=0 unverified=%d declared=%r anchor=%s head=%s" % (
+        s["unverified"], names, str(doc.get("anchor"))[:12], str(doc.get("head"))[:12])
 
 
 def _check_evidence_items(items):
@@ -393,7 +492,16 @@ def validate_evidence(doc, proc_rc, key_set):
     unknown = [n for n in unv if n not in DECLARED_EVIDENCE_UNVERIFIED]
     if unknown:
         return False, "未声明的 unverified 项：%r" % (unknown[:8],)
-    return True, "UNVERIFIED rc=2 fail=0 unverified=%r declared keyed" % (unv,)
+    by_name = {str(it.get("name")): it for it in items if isinstance(it, dict)}
+    for n in unv:
+        prob = _declared_reason_problem(n, (by_name.get(n) or {}).get("evidence"), DECLARED_EVIDENCE_REASON)
+        if prob:
+            return False, prob
+    bind = _binding_problem(doc)
+    if bind:
+        return False, bind
+    return True, "UNVERIFIED rc=2 fail=0 unverified=%r declared keyed anchor=%s head=%s" % (
+        unv, str(doc.get("anchor"))[:12], str(doc.get("head"))[:12])
 
 
 def _run_cmd(kind):
