@@ -172,12 +172,18 @@ def ci_entry_partial_skip():
     assert statuses <= {"pass", "fail", "skip", "unverified"}, f"出现集合外 status：{sorted(statuses - {'pass','fail','skip','unverified'})}"
     n_skip = sum(1 for c in data["checks"] if c["status"] == "skip")
     n_unv = sum(1 for c in data["checks"] if c["status"] == "unverified")
-    # 迭代14-B4：anchor 未授信/自锚时 --only 也会记 anchor-unverified → 未选步骤全 skip = total-1-1。
-    assert n_skip == len(data["checks"]) - 1 - n_unv, \
-        f"未选步骤没全记 skip：skip={n_skip} unverified={n_unv} total={len(data['checks'])}"
+    # 迭代14-B4：anchor 未授信/自锚时 --only 也会记 anchor-unverified → 未选步骤全 skip。
+    # 迭代16-B4：privacy_scan 人名维度 off 时「被选中的那一步」自己就是 unverified（不再是 pass）——
+    # 口径改为 skip = total - unverified - (pass|fail)。
+    n_pf = sum(1 for c in data["checks"] if c["status"] in ("pass", "fail"))
+    assert n_skip == len(data["checks"]) - n_unv - n_pf, \
+        f"未选步骤没全记 skip：skip={n_skip} unverified={n_unv} passfail={n_pf} total={len(data['checks'])}"
     if n_unv:
-        assert any(c.get("name") == "anchor" for c in data["checks"]), "unverified 必须来自 anchor 记录"
-        assert rc == 2, f"anchor-unverified 存在时顶层必须 rc=2；rc={rc}"
+        # 迭代16-B4：privacy_scan 人名维度 off ⇒ 顶层 rc2 unverified（不再折成 pass），unverified 可来自 privacy_scan
+        names = {c.get("name") for c in data["checks"] if c.get("status") == "unverified"}
+        assert names <= {"anchor", "privacy_scan"}, \
+            f"unverified 必须来自 anchor 或 privacy_scan：{sorted(names)}"
+        assert rc == 2, f"unverified 存在时顶层必须 rc=2；rc={rc}"
     else:
         assert rc == 0, f"只有 skip 不该非 0；rc={rc}"
     return f"partial=true skip={n_skip} unverified={n_unv} rc={rc}（{data['summary']}）"

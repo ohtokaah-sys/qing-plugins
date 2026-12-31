@@ -1,9 +1,10 @@
 """t5c5_selftest — T5c5：privacy_scan 只读 judge 接入（自扫含 tools/privacy_scan.py 自身）+ SEED_NAMES 命名 + shadow head 回退语义。
 
 用例：
-1. privacy_scan on 干净 judge view → rc0（6 探针之一；控制自身 tools/privacy_scan.py 被自扫仍 0 命中，不再整文件自排除）
+1. privacy_scan on 干净 judge view → rc2 UNVERIFIED（迭代16-B4：人名维度 off 不再折成 rc0 pass；
+   控制自身 tools/privacy_scan.py 被自扫仍 0 命中，不再整文件自排除）
 2. judge 内注入含 `/home/<合成用户名>` 路径字面量 → privacy_scan rc1 fail（安全判定未放宽）
-3. 控制仓直跑 privacy_scan --json → rc0（含自扫自身，SCANNED=全量）
+3. 控制仓直跑 privacy_scan --json → rc2 UNVERIFIED（含自扫自身，SCANNED=tracked 全量）
 4. tools/gate 的关键新文件无 `raw =` 局部绑定（避免 SEED_NAMES 误判；meta.py 用 ctx_raw）
 5. shadow 无 --head 时 external head 回退 repo HEAD（合法）；错 head 仍 UNVERIFIED（t5c2 已覆盖，此处只验 shadow fallback）
 """
@@ -45,7 +46,9 @@ def main():
     judge = SB.materialize(REPO, subj, work_root=tmp)
 
     rc, tail = _probe("tools.privacy_scan", ["--root", judge, "--json"])
-    rec("privacy_clean_judge_pass", rc == 0, tail)
+    # 迭代16-B4：human_names=off ⇒ 顶层 unverified rc2（不折叠成 pass）
+    rec("privacy_clean_judge_unverified", rc == 2 and '"verdict": "unverified"' in tail
+        and "human_names" in tail, tail)
 
     bad = os.path.join(judge, "docs", "_t5c5_leak_example.txt")
     # 夹具需在 judge 内造一个合成用户名的家目录路径；用 chr 码点拼，避免源文件含可被拆串还原识别的 PATH 字符串
@@ -56,12 +59,10 @@ def main():
     os.unlink(bad)
 
     rc3, tail3 = _probe("tools.privacy_scan", ["--json"])
-    exp3 = 0
-    for _dp, dn, fns in os.walk(REPO):
-        dn[:] = [d for d in dn if d not in PS.SKIP_DIRS]
-        exp3 += sum(1 for fn in fns if fn.endswith(PS.EXTS))
+    # 迭代16-B4：不再用 PS.EXTS 猜扫描数——断 tracked 全量口径 + 顶层 unverified（人名维度 off）
     rec("privacy_control_self_not_flagged",
-        rc3 == 0 and ("SCANNED %d" % exp3) in tail3, tail3)
+        rc3 == 2 and '"verdict": "unverified"' in tail3 and "SCANNED " in tail3
+        and "human_names" in tail3 and "TOTAL 0 " in tail3, tail3)
 
     bad_srcs = []
     for fn in ("meta.py", os.path.join("checks", "data_subject.py"), os.path.join("checks", "env_policy.py")):

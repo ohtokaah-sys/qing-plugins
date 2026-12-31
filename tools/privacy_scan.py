@@ -11,6 +11,11 @@
     仅 `--allow-empty-coverage` 显式放宽
   - 人名维度 off ⇒ `PRIVACY-HUMAN-NAMES: unverified` + JSON `dimensions.human_names{status:unverified,reason_code}`；
     不打印「人名 0 命中」——没查不等于干净；`--require-terms` 没清单 rc=4
+  - 维度 unverified 进顶层 verdict（迭代16-B4）：无命中但任一步维度/覆盖 unverified ⇒ rc=2
+    （checks.status=unverified, summary.pass=0/unverified=1），不再折成 rc0 pass；有命中仍 rc=1
+  - 覆盖（迭代16-B4）：扫描面 = git tracked 全量文件（无 git 时退回工作树），不再按扩展名白名单漏；
+    字节码走 bytecode 维度；其余不可解码/二进制/缺失文件显式列 `SKIPPED/<reason>` + JSON coverage.skipped_files；
+    SCANNED + skipped + bytecode 必须等于 tracked 数，不等 ⇒ coverage unverified COVERAGE_MISMATCH
 
 用法：`python3 tools/privacy_scan.py [--root DIR] [--terms FILE] [--require-terms]
 [--allow-empty-coverage] [--json] [--selftest]`；`--json` stdout 只有一行 JSON
@@ -31,8 +36,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", "node_modules",
              ".mypy_cache", ".pytest_cache"}
-EXTS = (".py", ".md", ".yaml", ".yml", ".json", ".sh", ".txt", ".toml", ".log")
-BYTECODE_EXTS = (".pyc", ".pyo", ".pyd")
+BYTECODE_EXTS = (".pyc", ".pyo", ".pyd")   # 迭代16-B4：扩展名白名单已废止（只扫文本扩展名=漏 .gitignore/Makefile/setup.cfg 等）
 PERSON_ENV = "PRIVACY_PERSON_RX"
 TERMS_ENV = "PRIVACY_TERMS"          # evidence.py 用它把私有清单递进来（不落仓）
 SELFTEST_HOME_USER_ENV = "PRIVACY_SELFTEST_HOME_USER"   # 迭代14-B2：真实家目录名只从 env 注入，不写公开字面
@@ -113,12 +117,14 @@ NON_USER = {
     "home", "root", "media", "mnt", "run", "proc", "sys", "dev",
 }
 
-# 家目录根：/home/<u>、/Users/<u>、C:\Users\<u>、~/<u>/
-# - 尖括号占位（/home/<user>、~/<本机用户名>/）不会被匹配：用户名段必须以字母数字开头。
-# - `~/` 分支要求段后面还有 `/`：`at -f ~/x.sh` 这种「家目录下的一个文件」不是用户名。
+# 家目录根：/home/<u>、/Users/<u>、C:\Users\<u>
+# - 尖括号占位（/home/<user>）不会被匹配：用户名段必须以字母数字开头。
+# - 迭代16-B4：`~/<seg>` 分支移除——`~` 本身已是家目录缩写，后面那段是家目录里的文件/目录名
+#   （`~/x.sh`、`~/kaah`、`~/kaah/y`），不是用户名；旧版「要求段后还有 `/`」让 `~/kaah` 与
+#   `~/kaah/y` 一漏一报、自相矛盾。绝对家目录形式（/home/<u> 等）才是泄露用户名的地方。
 HOME_RX = re.compile(
     r"(?<![\w.\-])"
-    r"(?:(?:/home|/Users|[A-Za-z]:[\\/]{1,2}[Uu]sers)[\\/]+|~[\\/]+)"
+    r"(?:(?:/home|/Users|[A-Za-z]:[\\/]{1,2}[Uu]sers)[\\/]+)"
     r"(?P<user>[A-Za-z0-9][\w.\-]*)"
 )
 
@@ -167,14 +173,52 @@ PROBE_BENIGN = "fix: adjust matrix loader ordering"
 
 
 def _mask(line):
+    """迭代16-B4：只按「含 @ 的完整邮箱形态」遮字面。
+
+    旧版把 allowed_emails 的本地部分（如裸 token）当子串全局替换，导致 `/home/<本地部分>/x`
+    被遮成 `/home/····/x` 而悄悄不报 PATH——那是把白名单从「精确邮件」放宽成了「任意位置子串」。
+    裸 token（kaah / ohtok / owner slug 等）改由 deployment_literals.json 的精确 token 白名单在
+    PATH 规则里逐个比对（见 _declared_tokens），不放宽 SECRET/VENDOR/HOST/IP。
+    """
     for lit in _allow_literals():
-        if lit in line:
+        if "@" in lit and lit in line:
             line = line.replace(lit, "\u00b7" * len(lit))
     return line
 
 
-def _rule_hits(line):
+_DECLARED_CACHE = {}
+
+
+def _declared_tokens(root=None):
+    """迭代16-B4：profile/*/deployment_literals.json 里声明的精确 token（小写集合）。
+
+    只用于 PATH 规则的用户名段「全等比对」；不做前缀/后缀整类放宽；不作用于 SECRET/VENDOR/HOST/IP。
+    文件缺失/解析失败 ⇒ 空集合（更严，多报不放过）。
+    """
+    import glob as _glob
+    base = os.path.abspath(root or ROOT)
+    if base in _DECLARED_CACHE:
+        return _DECLARED_CACHE[base]
+    toks = set()
+    for p in _glob.glob(os.path.join(base, "profile", "*", "deployment_literals.json")):
+        try:
+            with open(p, encoding="utf-8") as fh:
+                d = json.loads(fh.read())
+        except (OSError, ValueError):
+            continue
+        for v in (d.get("literals") or []):
+            t = str((v or {}).get("literal") or "").strip().lower()
+            if t:
+                toks.add(t)
+    tup = frozenset(toks)
+    _DECLARED_CACHE[base] = tup
+    return tup
+
+
+def _rule_hits(line, declared=None):
     """单行按 RULES 逐条判，返回 [(类别, 命中片段)]。"""
+    if declared is None:
+        declared = _declared_tokens()
     out = []
     for cat, rx in RULES.items():
         m = rx.search(line)
@@ -184,7 +228,7 @@ def _rule_hits(line):
             user = (m.groupdict().get("user") or "").lower()
             if user in NON_USER:
                 continue
-            if m.group(0).startswith("~") and line[m.end():m.end() + 1] not in ("/", "\\"):
+            if user and user in declared:     # 迭代16-B4：已声明的精确 token（逐字全等，仅 PATH）
                 continue
         out.append((cat, m.group(0)))
     return out
@@ -210,17 +254,19 @@ def concat_joins(line):
     return joins
 
 
-def line_hits(line, person_rx=None):
+def line_hits(line, person_rx=None, root=None):
     """一行文本命中的类别：[(类别, 命中片段)]。
 
     evidence.py 复用它查提交信息——扫描器和证据包共用一套规则，避免两处漂移。
     直接判不中时，再对「拆串还原」出来的候选串判一次（命中片段前缀「拆串还原：」）。
+    root：取 deployment_literals.json 的目录（默认仓库根；扫描临时树时传该树根，避免串用声明表）。
     """
     line = _mask(line)
-    out = _rule_hits(line)
+    declared = _declared_tokens(root)
+    out = _rule_hits(line, declared)
     if not out:
         for joined in concat_joins(line):
-            got = _rule_hits(joined)
+            got = _rule_hits(joined, declared)
             if got:
                 out.extend((cat, "拆串还原：" + tok) for cat, tok in got)
                 break
@@ -240,7 +286,7 @@ def scan_file(path, root, person_rx=None):
         return hits
     rel = os.path.relpath(path, root)
     for lineno, line in enumerate(text.splitlines(), 1):
-        for cat, tok in line_hits(line, person_rx):
+        for cat, tok in line_hits(line, person_rx, root):
             hits.append((cat, rel, lineno, tok))
     return hits
 
@@ -280,20 +326,60 @@ def bytecode_hits(paths, root):
     return found
 
 
-def run_scan(root, person_rx=None):
-    """扫整棵树：返回 (hits, scanned, tracked, bytecode)。"""
-    hits, scanned = [], 0
+def _decode_text(path):
+    """迭代16-B4：(text, None) 或 (None, reason)。二进制/NUL/非 UTF-8 一律给出显式 reason，不静默跳过。"""
+    try:
+        with open(path, "rb") as fh:
+            raw = fh.read()
+    except OSError:
+        return None, "UNREADABLE"
+    if b"\x00" in raw:
+        return None, "BINARY"
+    try:
+        return raw.decode("utf-8"), None
+    except UnicodeDecodeError:
+        return None, "NON_UTF8"
+
+
+def _iter_candidates(root, tracked):
+    """迭代16-B4：有 git 清单则扫 tracked 全量（不再按扩展名白名单）；无 git 退回工作树遍历。"""
+    if tracked is not None:
+        for rel in tracked:
+            yield rel, os.path.join(root, rel)
+        return
     for dp, dn, fns in os.walk(root):
         dn[:] = [d for d in dn if d not in SKIP_DIRS]
-        for fn in fns:
+        for fn in sorted(fns):
             full = os.path.join(dp, fn)
-            # 迭代14-B2：不再排除自身（原 T5c5 的 rel != tools/privacy_scan.py 自排除会掩盖本文件里的泄漏）。
-            # 扫描器扫自己必须 0 命中：合成值 + 运行时格式化的用户名（不写字面真实值）。
-            if fn.endswith(EXTS):
-                scanned += 1
-                hits.extend(scan_file(full, root, person_rx))
+            yield os.path.relpath(full, root).replace(os.sep, "/"), full
+
+
+def run_scan(root, person_rx=None):
+    """扫整棵树：返回 (hits, scanned, tracked, bytecode, skipped)。
+
+    迭代16-B4：扫描面 = tracked 全量文件（无 git 时工作树）；字节码归 bytecode 维度；
+    其余不可解码/二进制/缺失文件进 skipped=[(rel, reason)]，由输出显式列出（SKIPPED/<reason>）。
+    扫描器不再排除自身（迭代14-B2）。
+    """
+    hits, scanned, skipped = [], 0, []
     tracked = tracked_files(root)
-    return hits, scanned, tracked, bytecode_hits(tracked, root)
+    declared = _declared_tokens(root)
+    for rel, full in _iter_candidates(root, tracked):
+        if rel.lower().endswith(BYTECODE_EXTS):
+            continue
+        if not os.path.isfile(full):
+            skipped.append((rel, "MISSING"))
+            continue
+        text, reason = _decode_text(full)
+        if reason:
+            skipped.append((rel, reason))
+            continue
+        scanned += 1
+        # 不再排除自身：扫描器扫自己必须 0 命中（合成值 + 运行时格式化用户名）
+        for lineno, line in enumerate(text.splitlines(), 1):
+            for cat, tok in line_hits(line, person_rx, root):
+                hits.append((cat, rel, lineno, tok))
+    return hits, scanned, tracked, bytecode_hits(tracked, root), skipped
 
 
 def load_terms(path):
@@ -344,15 +430,31 @@ def root_problem(root):
     return None, None
 
 
-def coverage_meta(root, scanned, tracked, allow_empty):
-    """覆盖率元数据：SCANNED=0 默认 unverified；仅 --allow-empty-coverage 显式放宽。"""
+def coverage_meta(root, scanned, tracked, allow_empty, skipped=None, bytecode=None):
+    """覆盖率元数据：SCANNED=0 默认 unverified；仅 --allow-empty-coverage 显式放宽。
+
+    迭代16-B4：skipped 显式列出（binary/不可解码/缺失）；有 tracked 时对账
+    scanned + skipped + bytecode == tracked，不等 ⇒ unverified COVERAGE_MISMATCH（fail-closed）。
+    """
+    skipped = list(skipped or [])
+    n_bc = len(list(bytecode or []))
     empty = scanned == 0
-    bad = empty and not allow_empty
+    bad_empty = empty and not allow_empty
+    accounted = scanned + len(skipped) + n_bc
+    mismatch = (tracked is not None and accounted != len(tracked))
+    bad = bad_empty or mismatch
+    reason = ("EMPTY_COVERAGE" if bad_empty
+              else ("COVERAGE_MISMATCH" if mismatch else None))
     return {"root": root, "scanned_files": scanned,
             "tracked_files": None if tracked is None else len(tracked),
+            "accounted_files": accounted,
+            "skipped_files": [{"path": p, "reason": r} for p, r in skipped],
+            "skipped_count": len(skipped), "bytecode_files": n_bc,
             "empty_set": empty, "allow_empty_coverage": bool(allow_empty),
             "status": "unverified" if bad else "checked",
-            "reason_code": "EMPTY_COVERAGE" if bad else None}
+            "reason_code": reason,
+            "reason": ("accounted=%d != tracked=%d" % (accounted, len(tracked))
+                       if mismatch else None)}
 
 
 def dimensions_meta(person, n_terms, source):
@@ -376,6 +478,7 @@ def _emit(args, rc, detail, coverage=None, dimensions=None):
         return rc
     status = "pass" if rc == 0 else ("unverified" if rc == 2 else "fail")
     obj = {"checks": [{"name": "privacy_scan", "status": status, "detail": detail}],
+           "verdict": status,
            "summary": {"pass": int(rc == 0), "fail": int(rc not in (0, 2)),
                        "skip": 0, "unverified": int(rc == 2), "total": 1},
            "rc": rc}
@@ -419,12 +522,14 @@ def main(argv):
             print("ERROR\t%s" % err, file=sys.stderr)
         return _emit(args, 2, "ERROR %s" % err)
 
-    hits, scanned, tracked, bc = run_scan(root, person)
+    hits, scanned, tracked, bc, skipped = run_scan(root, person)
     if not args.json:
         for cat, rel, ln, tok in hits:
             print("%s\t%s:%d\t%s" % (cat, rel, ln, tok))
         for p in bc:
             print("BYTECODE\t%s\t字节码文件禁止入库/发布" % os.path.relpath(p, root))
+        for rel, why in skipped:
+            print("SKIPPED/%s\t%s" % (why, rel))
 
     if source == "terms":
         human = "terms:%d" % n_terms
@@ -450,12 +555,12 @@ def main(argv):
         print("TOTAL %d" % (len(hits) + len(bc)))
 
     # --json 的 detail 复用同一批数字：两种模式不可能一处说 0 一处说 3。
-    detail = ("TOTAL %d | SCANNED %d person_rule=%s tracked=%s human_names=%s"
+    detail = ("TOTAL %d | SCANNED %d person_rule=%s tracked=%s human_names=%s skipped=%d"
               % (len(hits) + len(bc), scanned, "on" if person is not None else "off",
-                 "n.a." if tracked is None else len(tracked), human))
+                 "n.a." if tracked is None else len(tracked), human, len(skipped)))
     if hits:
         detail += " | 命中 " + ", ".join("%s:%s:%d" % (c, r, l) for c, r, l, _ in hits[:3])
-    cov = coverage_meta(root, scanned, tracked, args.allow_empty_coverage)
+    cov = coverage_meta(root, scanned, tracked, args.allow_empty_coverage, skipped, bc)
     dims = dimensions_meta(person, n_terms, source)
 
     if scanned == 0 and not args.allow_empty_coverage:
@@ -469,7 +574,22 @@ def main(argv):
         if not args.json:
             print("ERROR\t%s" % msg, file=sys.stderr)
         return _emit(args, 4, detail + " | " + msg, cov, dims)
-    return _emit(args, 1 if (hits or bc) else 0, detail, cov, dims)
+    unv_dims = [k for k, v in dims.items() if v.get("status") == "unverified"]
+    cov_bad = cov.get("status") != "checked"
+    if hits or bc:
+        rc = 1                                   # 有命中 → 红（压过 unverified）
+    elif cov_bad or unv_dims:
+        rc = 2                                   # 迭代16-B4：维度/覆盖 unverified 进顶层 verdict
+    else:
+        rc = 0
+    if not args.json:
+        if cov_bad:
+            print("UNVERIFIED\t%s\t%s" % (cov.get("reason_code"), cov.get("reason") or
+                                          "覆盖率未验证"))
+        if unv_dims:
+            print("UNVERIFIED_DIMENSIONS\t%s" % ",".join(unv_dims))
+        print("VERDICT %s" % ("pass" if rc == 0 else ("unverified" if rc == 2 else "fail")))
+    return _emit(args, rc, detail, cov, dims)
 
 
 # ---------------------------------------------------------------- 自检
@@ -493,6 +613,13 @@ SELFTEST_CASES = [
     ("PATH", "/home/%s/notes.md" % "zzuser", True),          # 迭代14-B2：合成用户名（运行时格式化）不得静默放行；真实名走 env 注入
     ("PATH", "/home/%s/notes.md" % "zhangsan", True),        # 合成占位名（非真人）
     ("PATH", "~/hermes-local/journey/x.md", False),
+    ("PATH", "~/kaah", False),                                 # 迭代16-B4：~ 路径不算用户名（与 ~/kaah/y 一致）
+    ("PATH", "~/kaah/y", False),
+    ("PATH", "x ~/kaah/y", False),
+    ("PATH", "/home/%s/notes.md" % "kaah", False),             # deployment_literals 精确 token 白名单（PATH 用户名段全等）
+    ("PATH", "/home/%s/notes.md" % "ohtok", False),
+    ("PATH", "/home/%s/notes.md" % "kaahx", True),             # 只认全等：后缀/前缀整类不放宽
+    ("PATH", "/home/%s/notes.md" % "xkaah", True),
     ("PATH", "/home/user/notes.md", False),
     ("PATH", "/home/documents/x.md", False),
     ("PATH", "/home/<user>/x", False),
@@ -528,16 +655,16 @@ def _selftest_env_home(chk):
 
 
 def _selftest_self_and_cli(chk):
-    """迭代14-B2 自扫描：扫到自己且本文件 0 命中；临时树注入合成家目录路径 → CLI rc1。"""
-    hits, scanned, _, _ = run_scan(ROOT)
-    expected = 0
-    for _dp, dn, fns in os.walk(ROOT):
-        dn[:] = [d for d in dn if d not in SKIP_DIRS]
-        expected += sum(1 for fn in fns if fn.endswith(EXTS))
+    """迭代14-B2/16-B4 自扫描：扫到自己且本文件 0 命中；tracked 对账 scanned+skipped+bytecode；临时树注入 → CLI rc1。"""
+    hits, scanned, tracked, bc, skipped = run_scan(ROOT)
+    accounted = scanned + len(skipped) + len(bc)
     own_rel = os.path.relpath(os.path.abspath(__file__), ROOT).replace(os.sep, "/")
     own = [h for h in hits if h[1] == own_rel]
-    chk("self-scanned", scanned == expected and not own,
-        "scanned=%d expected=%d self_hits=%d" % (scanned, expected, len(own)))
+    # 迭代16-B4：不再按扩展名比 expected——按 tracked 对账（所有 tracked 文本要么扫了要么显式 skipped）
+    chk("self-scanned",
+        scanned > 0 and (tracked is None or accounted == len(tracked)) and not own,
+        "scanned=%d accounted=%d tracked=%s self_hits=%d skipped=%d"
+        % (scanned, accounted, None if tracked is None else len(tracked), len(own), len(skipped)))
 
     tree = tempfile.mkdtemp(prefix="privacy_cli_")
     _write(os.path.join(tree, "leak.md"), "owner home: /home/%s/work\n" % "zzuser")
@@ -555,11 +682,11 @@ def _selftest_bytecode(chk):
     subprocess.run(["git", "init", "-q"], cwd=bctree, capture_output=True)
     added = subprocess.run(["git", "add", "-f", "stale.pyc"], cwd=bctree, capture_output=True)
     if added.returncode == 0:
-        _, _, tracked3, bc3 = run_scan(bctree)
+        _, _, tracked3, bc3, _ = run_scan(bctree)
         chk("bytecode-tracked", bool(bc3) and tracked3 is not None,
             "tracked=%s bytecode=%d" % (tracked3 is not None, len(bc3)))
     else:                                        # 没有 git 可用：验工作树兜底
-        _, _, _, bc3 = run_scan(bctree)
+        _, _, _, bc3, _ = run_scan(bctree)
         chk("bytecode-worktree", bool(bc3), "无 git 兜底 bytecode=%d" % len(bc3))
 
 
@@ -589,25 +716,74 @@ def _selftest_coverage(chk):
         and (j3.get("dimensions") or {}).get("human_names", {}).get("status") == "unverified",
         "rc=%d json_rc=%d" % (rc2, rc3))
     rc4, out4 = _stdout(["--root", empty, "--allow-empty-coverage"])
-    chk("empty-coverage-allowed", rc4 == 0 and "TOTAL 0" in out4, "rc=%d" % rc4)
+    # 迭代16-B4：--allow-empty-coverage 只放宽「空集合」一项；human_names=off 仍是 unverified ⇒ 顶层 rc2
+    chk("empty-coverage-allowed", rc4 == 2 and "TOTAL 0" in out4
+        and "PRIVACY-HUMAN-NAMES: unverified" in out4 and "VERDICT unverified" in out4,
+        "rc=%d" % rc4)
 
     normal = tempfile.mkdtemp(prefix="privacy_norm_")
     _write(os.path.join(normal, "ok.md"), "普通说明\n")
     rc5, out5 = _stdout(["--root", normal, "--json"])
     j5 = json.loads(out5)
     chk("normal-json-dimensions",
-        rc5 == 0 and (j5.get("coverage") or {}).get("status") == "checked"
+        rc5 == 2 and (j5.get("coverage") or {}).get("status") == "checked"
         and (j5.get("dimensions") or {}).get("human_names", {}).get("reason_code") == "HUMAN_NAMES_OFF"
-        and j5.get("unverified_dimensions") == ["human_names"], "rc=%d" % rc5)
+        and j5.get("unverified_dimensions") == ["human_names"]
+        and j5.get("verdict") == "unverified"
+        and (j5.get("summary") or {}).get("pass") == 0
+        and (j5.get("summary") or {}).get("unverified") == 1, "rc=%d" % rc5)
+
+    # 迭代16-B4：显式 terms ⇒ 人名维度 checked ⇒ 顶层 pass rc0（正向对照；清单放树外，不然自己会被扫成 PERSON）
+    tfile = os.path.join(tempfile.mkdtemp(prefix="privacy_terms_"), "names.txt")
+    _write(tfile, PROBE_NAME + "\n")
+    rc6, out6 = _stdout(["--root", normal, "--terms", tfile, "--json"])
+    j6 = json.loads(out6)
+    chk("terms-checked-pass",
+        rc6 == 0 and j6.get("verdict") == "pass"
+        and (j6.get("summary") or {}).get("pass") == 1
+        and not j6.get("unverified_dimensions")
+        and (j6.get("dimensions") or {}).get("human_names", {}).get("status") == "checked",
+        "rc=%d" % rc6)
 
     if os.geteuid() != 0:  # root 用户 chmod 000 仍可读，跳过（CI runner 为普通用户）
         unread = tempfile.mkdtemp(prefix="privacy_unread_")
         os.chmod(unread, 0)
         try:
-            rc6, out6 = _stdout(["--root", unread])
+            rc7, out7 = _stdout(["--root", unread])
         finally:
             os.chmod(unread, 0o755)
-        chk("root-unreadable-rc2", rc6 == 2 and "ROOT_UNREADABLE" in out6, "rc=%d" % rc6)
+        chk("root-unreadable-rc2", rc7 == 2 and "ROOT_UNREADABLE" in out7, "rc=%d" % rc7)
+
+
+def _selftest_coverage_ext(chk):
+    """迭代16-B4：非白名单扩展名（setup.cfg/LICENSE/无后缀）必扫；二进制显式 SKIPPED/BINARY 并出 JSON。"""
+    t = tempfile.mkdtemp(prefix="privacy_ext_")
+    for cmd in (["git", "init", "-q"],):
+        subprocess.run(cmd, cwd=t, capture_output=True)
+    sec = _SK + "-" + "B" * 24
+    _write(os.path.join(t, "setup.cfg"), "[metadata]\napi_key = %s\n" % sec)
+    _write(os.path.join(t, "LICENSE"), "owner path " + PROBE_PATH + "\n")
+    _write(os.path.join(t, "Makefile"), "all:\n\t@echo ok\n")
+    with open(os.path.join(t, "blob.bin"), "wb") as fh:
+        fh.write(b"\x00\x01\x02binary\xff")
+    subprocess.run(["git", "add", "-A"], cwd=t, capture_output=True)
+    hits, scanned, tracked, bc, skipped = run_scan(t)
+    cats = {c for c, *_ in hits}
+    chk("noncode-ext-scanned",
+        "SECRET" in cats and "PATH" in cats and scanned == 3
+        and {r for r, _ in skipped} == {"blob.bin"}
+        and skipped[0][1] == "BINARY" and tracked is not None and len(tracked) == 4,
+        "scanned=%d cats=%s skipped=%s tracked=%s"
+        % (scanned, sorted(cats), skipped, None if tracked is None else len(tracked)))
+    rc, out = _stdout(["--root", t])
+    rcj, outj = _stdout(["--root", t, "--json"])
+    j = json.loads(outj)
+    chk("binary-skipped-visible",
+        rc == 1 and rcj == 1 and "SKIPPED/BINARY" in out and "blob.bin" in out
+        and any(s.get("path") == "blob.bin" and s.get("reason") == "BINARY"
+                for s in (j.get("coverage") or {}).get("skipped_files") or [])
+        and (j.get("coverage") or {}).get("status") == "checked",
+        "rc=%d rc_json=%d" % (rc, rcj))
 
 
 def selftest():
@@ -656,26 +832,27 @@ def selftest():
     clean = tempfile.mkdtemp(prefix="privacy_clean_")
     _write(os.path.join(clean, "notes.md"),
            "# 说明\n\n路径一律用占位：`/home/user/x`、`~/hermes-local/y`\n")
-    hits, scanned, _, bc = run_scan(clean)
+    hits, scanned, _, bc, _ = run_scan(clean)
     chk("tree-clean", (not hits and not bc and scanned == 1),
         "hits=%d scanned=%d" % (len(hits), scanned))
 
     dirty = tempfile.mkdtemp(prefix="privacy_dirty_")
     _write(os.path.join(dirty, "leak.md"), "见 %s\n" % PROBE_PATH)
-    hits2, _, _, _ = run_scan(dirty)
+    hits2, _, _, _, _ = run_scan(dirty)
     chk("tree-positive", any(h[0] == "PATH" for h in hits2), "hits=%d" % len(hits2))
 
     # 3b) 扩展名覆盖锁：.log 必须进扫描面（把 EXTS 里的 .log 删掉，本项立刻红）
     logtree = tempfile.mkdtemp(prefix="privacy_log_")
     _write(os.path.join(logtree, "run.log"), "2026-11-14 启动 %s\n" % PROBE_PATH)
-    hits_log, scanned_log, _, _ = run_scan(logtree)
+    hits_log, scanned_log, _, _, _ = run_scan(logtree)
     chk("log-extension", any(h[0] == "PATH" for h in hits_log) and scanned_log == 1,
         "命中=%d 扫描=%d" % (len(hits_log), scanned_log))
 
     # 4) 汇报口径：缺 terms 时必须报 unverified，且不得出现「人名 0 命中」绝对句
     rc, out = _stdout(["--root", clean])
-    chk("report-off", (rc == 0 and "person_rule=off" in out
+    chk("report-off", (rc == 2 and "person_rule=off" in out
                        and "PRIVACY-HUMAN-NAMES: unverified" in out
+                       and "VERDICT unverified" in out
                        and "人名 0 命中" not in out), "rc=%d" % rc)
     rc4, out4 = _stdout(["--root", clean, "--require-terms"])
     chk("require-terms", (rc4 == 4 and "unverified" in out4), "rc=%d" % rc4)
@@ -686,6 +863,7 @@ def selftest():
     # 5) 字节码维度（抽成函数：selftest 已接近 80 行/CCN 15 的阈值）
     _selftest_bytecode(chk)
     _selftest_coverage(chk); _selftest_self_and_cli(chk)   # 迭代15-B1：coverage 契约夹具
+    _selftest_coverage_ext(chk)                            # 迭代16-B4：非扩展名 + 二进制显式 SKIPPED
 
     print("SELFTEST %s" % ("PASS" if ok else "FAIL"))
     return 0 if ok else 1

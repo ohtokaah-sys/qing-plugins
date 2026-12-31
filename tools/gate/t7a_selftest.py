@@ -61,8 +61,8 @@ def _shell_cases(rec):
         ("backtick", "echo `date $Z`", [], 1, 0),
         ("brace_assign", "D=${VAR:=x}", ["VAR"], 0, 0),
         ("brace_nested", 'echo "${A:-$B}"', ["A", "B"], 0, 0),
-        ("home_outside", "cd ~/x; ls /home/y", [], 0, 2),
-        ("home_inside_sq", "echo '~/x /home/y /root'", [], 0, 0),
+        ("home_outside", "cd ~/x; ls /home/user/y", [], 0, 2),
+        ("home_inside_sq", "echo '~/x /home/user/y /root'", [], 0, 0),
         ("double_nested", 'echo "a \\" $V"', ["V"], 0, 0),
     ]
     for nm, src, env, dyn, home in cases:
