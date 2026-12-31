@@ -145,13 +145,52 @@ def _lower_tool_cases(rec):
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     head = _g(root, "rev-parse", "HEAD")
     rr = subprocess.run([sys.executable, "-B", os.path.join(root, "tools", "attack_surface_check.py"),
-                         "--check", "--root", root, "--anchor-sha", head], capture_output=True, text=True, cwd=root)
+                         "--check", "--root", root, "--anchor-sha", head], capture_output=True, text=True,
+                        cwd=root, env=dict(os.environ, PYTHONPATH=root))
     rec("attack_surface_self_anchor_rc2", rr.returncode == 2 and "自锚" in (rr.stdout + rr.stderr), rr.returncode)
     spec = importlib.util.spec_from_file_location("cdc_t12", os.path.join(root, "tools", "check_declaration_consistency.py"))
     cdc = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cdc)
     rec("check_decl_self_anchor_rejected", cdc._valid_anchor_hint(head) == "" and cdc._valid_anchor_hint(head + "0") == "")
     rec("check_decl_ancestor_ok", cdc._valid_anchor_hint(_g(root, "rev-parse", "HEAD~1")) != "")
+
+
+def _r16b5_anchor_context_cases(rec):
+    """迭代16-B5：attack_surface 显式 --anchor-sha 的不变量锚定「被审根」（--root），不再拿模块 ROOT.HEAD 比。
+    judge view（.git/GATE_JUDGE_VIEW）走 anchor_provider provider-view：控制面 control HEAD 作锚不再误判锚自锚；
+    普通仓自锚/非祖先/伪造 sha、judge view 自锚 仍必须拒。"""
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    head = _g(root, "rev-parse", "HEAD")
+    par = _g(root, "rev-parse", "HEAD~1")
+    env = dict(os.environ, PYTHONPATH=root)
+    tool = os.path.join(root, "tools", "attack_surface_check.py")
+
+    def _run(args):
+        rr = subprocess.run([sys.executable, "-B", tool, "--check"] + args, capture_output=True,
+                            text=True, cwd=root, env=env)
+        return rr.returncode, (rr.stdout + rr.stderr).strip()
+
+    sib = subprocess.run(["git", "-C", root, "commit-tree", head + "^{tree}", "-p", par, "-m", "r16b5-sib"],
+                         capture_output=True, text=True).stdout.strip()
+    rc, out = _run(["--root", root, "--anchor-sha", sib])
+    rec("attack_surface_non_ancestor_rc2", rc == 2 and "非祖先" in out, rc)
+    rc, out = _run(["--root", root, "--anchor-sha", "f" * 40])
+    rec("attack_surface_forged_anchor_rc2", rc == 2 and "UNVERIFIED" in out, rc)
+
+    from tools.gate import subject as _subject
+    subj = tempfile.mkdtemp(prefix="r16b5-subj-")
+    try:
+        arc = subprocess.run(["git", "-C", root, "archive", "HEAD"], capture_output=True)
+        subprocess.run(["tar", "-x", "-C", subj], input=arc.stdout)
+        judge = _subject.materialize(root, subj, head_sha=head)
+        jh = _g(judge, "rev-parse", "HEAD")
+        rc, out = _run(["--root", judge, "--anchor-sha", head])
+        rec("attack_surface_judge_view_control_anchor_not_self", rc == 0, (rc, out[:80]))
+        rc, out = _run(["--root", judge, "--anchor-sha", jh])
+        rec("attack_surface_judge_view_self_anchor_rc2", rc == 2 and "自锚" in out, rc)
+    finally:
+        import shutil
+        shutil.rmtree(subj, ignore_errors=True)
 
 
 def main():
@@ -182,6 +221,7 @@ def main():
     _release_local_cases(rec, d, a1, a2)
     _provider_cases(rec, d, a1, a2)
     _lower_tool_cases(rec)
+    _r16b5_anchor_context_cases(rec)
     failed = [c for c in cases if not c[1]]
     for n, ok, det in cases:
         print("CASE %-38s %s %s" % (n, "PASS" if ok else "FAIL", det))
