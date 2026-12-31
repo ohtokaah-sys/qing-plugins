@@ -31,6 +31,9 @@
 退出码：0 = 矩阵跑完且 fail=0 且 timeout=0（unverified 允许，按实测披露）；
         1 = 有 fail/timeout 或 runner 未产出 SUMMARY；
         2 = 用法/夹具构建/策略 schema 校验失败。
+备注（R16-S6）：runner 自身 rc=2 表示「无 fail 但有 unverified」——不算失败，本脚本仍返回 0；
+        SUMMARY 解析兼容旧格式与 R16-S2 起末尾追加 unverified_name_key / unverified_fixture_missing
+        字段的新格式（字段顺序不限，未知附加字段忽略）。
 """
 import argparse
 import json
@@ -49,11 +52,53 @@ DEFAULT_PROFILE = "acme"
 DEFAULT_SLUG = "acme/service"
 DEFAULT_TIMEOUT = 45
 
-SUMMARY_RE = re.compile(
-    r"^SUMMARY\s+selftests\s+total=(\d+)\s+pass=(\d+)\s+fail=(\d+)\s+"
-    r"unverified=(\d+)\s+timeout=(\d+)\s+elapsed=([0-9.]+)s\s+key=(\S+)\s*$"
-)
+SUMMARY_RE = re.compile(r"^SUMMARY\s+selftests\s+(\S.*?)\s*$")
+_KV_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=(\S+)")
 LINE_RE = re.compile(r"^(\S+)\s+(pass|fail|timeout|unverified\([^)]*\))\s+rc=(\S+)\s*(.*)$")
+SUMMARY_REQUIRED = ("total", "pass", "fail", "unverified", "timeout", "elapsed", "key")
+# R16-S2 起 runner 在 SUMMARY 末尾追加分类计数；旧格式没有这两个字段 → 回退按模块行统计
+UNVERIFIED_LABELS = {
+    "unverified_name_key": "unverified(name-key)",
+    "unverified_fixture_missing": "unverified(fixture-missing)",
+}
+
+
+def _parse_summary(line):
+    """解析 SUMMARY 行（兼容旧格式与末尾追加 unverified_* 字段的新格式）。"""
+    m = SUMMARY_RE.match(line)
+    if not m:
+        return None
+    kv = dict(_KV_RE.findall(m.group(1)))
+    if any(k not in kv for k in SUMMARY_REQUIRED):
+        return None
+    try:
+        summary = {
+            "total": int(kv["total"]), "pass": int(kv["pass"]),
+            "fail": int(kv["fail"]), "unverified": int(kv["unverified"]),
+            "timeout": int(kv["timeout"]), "elapsed": float(kv["elapsed"].rstrip("s")),
+            "key": kv["key"],
+        }
+        for field in UNVERIFIED_LABELS:
+            if field in kv:
+                summary[field] = int(kv[field])
+    except ValueError:
+        return None
+    return summary
+
+
+def _resolve_breakdown(summary, line_breakdown):
+    """SUMMARY 自带分类计数优先；旧格式无该字段时回退按模块行统计。
+
+    返回 (展示用 breakdown, 告警行 or None)。"""
+    structured = {label: summary[field] for field, label in UNVERIFIED_LABELS.items()
+                  if field in summary}
+    if not structured:
+        return line_breakdown, None
+    if line_breakdown and structured != line_breakdown:
+        return structured, "UNVERIFIED_BREAKDOWN_MISMATCH summary=%s lines=%s" % (
+            " ".join("%s=%d" % kv for kv in sorted(structured.items())),
+            " ".join("%s=%d" % kv for kv in sorted(line_breakdown.items())))
+    return structured, None
 
 
 def _err(msg, rc=2):
@@ -237,14 +282,9 @@ def main(argv=None):
     breakdown = {}
     fails = []
     for line in lines:
-        m = SUMMARY_RE.match(line)
-        if m:
-            summary = {
-                "total": int(m.group(1)), "pass": int(m.group(2)),
-                "fail": int(m.group(3)), "unverified": int(m.group(4)),
-                "timeout": int(m.group(5)), "elapsed": float(m.group(6)),
-                "key": m.group(7),
-            }
+        parsed = _parse_summary(line)
+        if parsed is not None:
+            summary = parsed
         m2 = LINE_RE.match(line)
         if m2 and not line.startswith("RUN:") and not line.startswith("SUMMARY"):
             mod, st, rc, _rest = m2.groups()
@@ -262,9 +302,12 @@ def main(argv=None):
           "total=%d pass=%d fail=%d unverified=%d timeout=%d key=%s" % (
               target, runner_rc, elapsed, summary["total"], summary["pass"],
               summary["fail"], summary["unverified"], summary["timeout"], summary["key"]))
+    breakdown, mismatch = _resolve_breakdown(summary, breakdown)
     if breakdown:
         print("UNVERIFIED_BREAKDOWN " + " ".join(
             "%s=%d" % (k, v) for k, v in sorted(breakdown.items())))
+    if mismatch:
+        print(mismatch)
     if fails:
         print("FAILED_MODULES " + "; ".join(fails))
 
