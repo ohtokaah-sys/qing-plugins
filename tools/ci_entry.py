@@ -122,8 +122,30 @@ LEGAL_STATUS = ("pass", "fail", "skip", "unverified")
 _RUN_ENV = None   # B10：--profile 物化 override 后传给认得 profile 的消费者子进程（其余步骤不注入）
 
 
-def _run(argv):
-    return subprocess.run([PY] + argv, cwd=str(ROOT), capture_output=True, text=True, env=_RUN_ENV)
+def _gate_tools_dir():
+    """迭代16-B3：把 tools/ 挂上 sys.path（复用既有 anchor_provider 的注入方式）。"""
+    td = str(ROOT / "tools")
+    if td not in sys.path:
+        sys.path.append(td)
+    return td
+
+
+def _step_timeout(step_name):
+    """迭代16-B3：步级超时预算只从 tools/gate/timeouts.py 单源取（本文件不写字面量）。"""
+    _gate_tools_dir()
+    from gate import timeouts as _TO
+    return _TO.ci_step_timeout_s(step_name)
+
+
+def _run(argv, timeout_s):
+    """迭代16-B3：外层步级超时 + 独立进程组回收（孙子进程一起 killpg）。
+
+    预算来自 timeouts.ci_step_timeout_s（单源）；返回 run_with_group_kill 的结构化结果
+    {rc,out,err,timed_out,spawn_error}，超时/起不来由调用方按三态契约落 status/rc。
+    """
+    _gate_tools_dir()
+    from gate.proc import run_with_group_kill
+    return run_with_group_kill([PY] + argv, str(ROOT), _RUN_ENV, timeout_s)
 
 
 # B10/B12：主链步骤分档（只列与 policy 有关步骤）
@@ -131,10 +153,30 @@ def _run(argv):
 #      portability_literals/meta_r3 + 原 3 步）。generalization/attack_battery 是夹具仓 test runner，
 #      不读被审仓 policy（无消费点），不属于 profile-dependent，不应用 --profile 覆盖、也不应记
 #      profile-unconsumed；保留在 PROFILE_DEPENDENT 会造成假残余（R15-b12 主控修正）。
-PROFILE_AWARE = ("ci_checks", "name_hygiene", "manifest_check", "privacy_scan", "declarations",
-                 "attack_surface", "trustroot_gate", "gate_selftests", "portability_literals", "meta_r3")
-PROFILE_DEPENDENT = ("ci_checks", "privacy_scan", "name_hygiene", "declarations", "attack_surface",
-                     "manifest_check", "trustroot_gate", "gate_selftests", "portability_literals", "meta_r3")
+# 迭代16-B3：原来 PROFILE_AWARE / PROFILE_DEPENDENT 是手抄两份同一组 10 个名字 → 「读 policy 却没接
+# override」的差值恒为空，profile-unconsumed 分支不可达。改为从「实际消费点」派生：每步登记它读
+# policy 的消费点文件（测试核对文件在仓），PROFILE_DEPENDENT 取其键；PROFILE_AWARE 是已接
+# GATE_POLICY_OVERRIDE 注入（_RUN_ENV）的子集，差值由 _profile_unconsumed() 现算（B10 语义不变：
+# --profile 生效时差值步骤记 unverified → 顶层 rc=2，不静默）。
+PROFILE_CONSUMPTION_POINTS = {
+    "ci_checks": "tools/ci_checks.py",
+    "name_hygiene": "tools/check_name_hygiene.py",
+    "manifest_check": "tools/gate/manifest.py",
+    "privacy_scan": "tools/privacy_scan.py",
+    "declarations": "tools/gen_declarations.py",
+    "attack_surface": "tools/attack_surface_check.py",
+    "trustroot_gate": "tools/trustroot_gate.py",
+    "gate_selftests": "tools/gate/compiled_policy.py",
+    "portability_literals": "tools/check_portability_literals.py",
+    "meta_r3": "tests/meta/test_r3_invariants.py",
+}
+PROFILE_DEPENDENT = tuple(PROFILE_CONSUMPTION_POINTS)
+PROFILE_AWARE = PROFILE_DEPENDENT  # 10 步全部经 _RUN_ENV 注入 override（消费点见上表）
+
+
+def _profile_unconsumed(name):
+    """B10：--profile 生效时「读 policy 却没接 override」的步骤 → unverified（rc→2），不静默。"""
+    return name in PROFILE_DEPENDENT and name not in PROFILE_AWARE
 
 
 def _prepare_profile_override(profile):
@@ -195,20 +237,26 @@ def _head_sha():
     return p.stdout.strip().lower()
 
 
-def _jsonable(name, argv):
+def _jsonable(name, argv, timeout_s):
     """跑支持 --json 的检查器，把它的 checks 抬进来；它吐不出合法 JSON 就是红，不许当通过。
 
     status 只认小写 pass|fail|skip：集合外的值（含大写 "PASS"）记一条 fail 并让整步 rc=2，
     同时往 stderr 报「非法 status」——不认识的状态原样抬进 JSON，下游按 status 计数时会静默吞掉。
     """
-    p = _run(argv + ["--json"])
-    try:
-        data = json.loads(_tail(p.stdout))
-    except ValueError:
-        why = _tail(p.stderr) or "stdout 最后一行不是 JSON"
+    p = _run(argv + ["--json"], timeout_s)
+    if p["spawn_error"]:
         return ([{"name": name, "status": "fail",
-                  "detail": "子检查器没吐可解析 JSON（rc=%d）：%s" % (p.returncode, why[:200])}],
-                p.returncode or 1)
+                  "detail": "起不来：%s" % str(p["spawn_error"])[:200]}], 1)
+    if p["timed_out"]:
+        return ([{"name": name, "status": "unverified",
+                  "detail": "外层步级超时 >%ds（进程组已回收；按 UNVERIFIED 记，不折绿）" % timeout_s}], 2)
+    try:
+        data = json.loads(_tail(p["out"]))
+    except ValueError:
+        why = _tail(p["err"]) or "stdout 最后一行不是 JSON"
+        return ([{"name": name, "status": "fail",
+                  "detail": "子检查器没吐可解析 JSON（rc=%d）：%s" % (p["rc"], why[:200])}],
+                p["rc"] or 1)
     records, illegal = [], []
     for c in data.get("checks") or []:
         item = str(c.get("name") or name)
@@ -224,14 +272,14 @@ def _jsonable(name, argv):
     if not records:
         records = [{"name": name, "status": "fail",
                     "detail": "子检查器给了空 checks：0 项检查不算通过"}]
-    if data.get("rc") != p.returncode:
+    if data.get("rc") != p["rc"]:
         records.append({"name": name + ".rc-mismatch", "status": "fail",
-                        "detail": "JSON rc=%s 与进程 rc=%d 不一致" % (data.get("rc"), p.returncode)})
+                        "detail": "JSON rc=%s 与进程 rc=%d 不一致" % (data.get("rc"), p["rc"])})
     if illegal:
         print("ERROR 非法 status：%s（只允许小写 %s，大小写敏感）"
               % (", ".join(illegal), "|".join(LEGAL_STATUS)), file=sys.stderr)
         return records, 2
-    return records, p.returncode
+    return records, p["rc"]
 
 
 def _cmds(step_argv):
@@ -247,26 +295,34 @@ def _fmt(step_argv):
                       for a, w in _cmds(step_argv))
 
 
-def _plain(name, argv, echo):
+def _plain(name, argv, echo, timeout_s):
     """不吐 JSON 的步骤：文本原样转出，整步算一条，detail 取最后一行。
 
     命令表按 _cmds 规范化后逐条跑：任何一条实际 rc ≠ 期望 rc ⇒ 整步 fail。
     期望 rc≠0 的命令（demo 的变异体）在实际 rc 符合时补一行「符合」进输出——
-    否则读日志的人只看到「rc=1」会以为步骤挂了。
+    否则读日志的人只看到「rc=1」会以为步骤挂了。外层步级超时（迭代16-B3）⇒ 整步 unverified rc=2。
     """
     chunks, bad = [], None
     for one, want in _cmds(argv):
-        p = _run(one)
-        out = (p.stdout or "") + (p.stderr or "")
+        p = _run(one, timeout_s)
+        if p["spawn_error"]:
+            if bad is None:
+                bad = ("%s 起不来：%s" % (" ".join(one), str(p["spawn_error"])[:150]), 1)
+            continue
+        if p["timed_out"]:
+            bad = ("%s 外层步级超时 >%ds（进程组已回收）" % (" ".join(one), timeout_s), 2)
+            chunks.append("TIMEOUT >%ds %s" % (timeout_s, " ".join(one)))
+            break
+        out = (p["out"] or "") + (p["err"] or "")
         if out:
             chunks.append(out.rstrip())
-        if p.returncode != want:
+        if p["rc"] != want:
             if bad is None:
-                bad = ("%s rc=%d（期望 %d）" % (" ".join(one), p.returncode, want),
-                       p.returncode or 1)
+                bad = ("%s rc=%d（期望 %d）" % (" ".join(one), p["rc"], want),
+                       p["rc"] or 1)
         elif want != 0:
             chunks.append("（%s 期望 rc=%d，实际 %d：符合预期）"
-                          % (" ".join(one), want, p.returncode))
+                          % (" ".join(one), want, p["rc"]))
     text = "\n".join(chunks)
     if echo and text:
         print(text)
@@ -448,13 +504,15 @@ def main(argv):
                                             _fmt(step_argv)))
         step_argv = _inject_anchor(name, step_argv, anchor_sha)
         _RUN_ENV = dict(os.environ, GATE_POLICY_OVERRIDE=profile_override) if (profile_override and name in PROFILE_AWARE) else None
+        _step_timeout_s = _step_timeout(name)   # 迭代16-B3：步级预算 from timeouts.py 单源
         try:
-            got, step_rc = _jsonable(name, step_argv) if jsonable else _plain(name, step_argv, text)
+            got, step_rc = (_jsonable(name, step_argv, _step_timeout_s) if jsonable
+                            else _plain(name, step_argv, text, _step_timeout_s))
         except OSError as exc:
             got, step_rc = [{"name": name, "status": "fail", "detail": "起不来：%s" % exc}], 2
         finally:
             _RUN_ENV = None
-        if profile_override and name in PROFILE_DEPENDENT and name not in PROFILE_AWARE:
+        if profile_override and _profile_unconsumed(name):
             got.append({"name": name + ".profile-unconsumed", "status": "unverified",
                         "detail": "B10 残余：该步骤读 policy 但未接 GATE_POLICY_OVERRIDE 统一入口，--profile 覆盖对它未生效"})
         if step_rc != 0 and not any(c["status"] in ("fail", "unverified") for c in got):

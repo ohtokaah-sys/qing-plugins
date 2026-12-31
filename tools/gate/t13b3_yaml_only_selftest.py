@@ -99,7 +99,12 @@ def _make_fixture():
 
 
 def _cli(args, cwd=None):
-    r = subprocess.run([sys.executable, "-B"] + args, cwd=cwd or ROOT, capture_output=True, text=True)
+    # 迭代16-B3：selftest 自己造 fixture 仓（cwd=fixture）时，ambient GATE_POLICY_OVERRIDE 会替换
+    # 夹具仓的 YAML-only/坏 YAML/缺 policy（override 按 cwd==repo_root 命中），断言全部失真 → 显式清掉
+    env = dict(os.environ)
+    env.pop("GATE_POLICY_OVERRIDE", None)
+    r = subprocess.run([sys.executable, "-B"] + args, cwd=cwd or ROOT, capture_output=True, text=True,
+                       env=env)
     return r.returncode, (r.stdout or "") + (r.stderr or "")
 
 
@@ -269,6 +274,9 @@ def _case_profile(td, cases):
 
 
 def main():
+    # 迭代16-B3：本 selftest 全部断言基于自造夹具仓的 YAML-only/坏 YAML/缺 policy；
+    # ambient GATE_POLICY_OVERRIDE 会进程级替换夹具 policy（子进程 cwd=夹具也命中）→ 自清。
+    os.environ.pop("GATE_POLICY_OVERRIDE", None)
     from tools.gate import _fixture_guard as FG
     FG.require(["release-gate.policy.yaml"], "T13B3 需要 release-gate.policy.yaml 夹具")
     cases = []

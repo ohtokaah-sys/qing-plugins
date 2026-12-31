@@ -38,6 +38,45 @@ EVIDENCE_TARGET_TIMEOUTS = {"make-ci": EVIDENCE_MAKE_CI_TIMEOUT_S}
 # run_gate_selftests.py 每模块默认预算（原独立字面量 300，迁到此处单源；runner 直接 import）
 GATE_SELFTEST_MODULE_TIMEOUT_S = 300
 
+# ---- 迭代16-B3：ci_entry 外层步级超时预算（单源；_run 消费，ci_entry 内不得写字面量）----
+# 普通步骤实测秒级；默认 300s 给足余量（慢步骤在下面按实测推导）。
+CI_STEP_DEFAULT_TIMEOUT_S = 300
+# 已知慢步骤：gate_selftests 实测慢机 1060s → 外层 = ceil(实测 × SAFETY_FACTOR) = 1590s（< CI full step 2100s）
+CI_STEP_TIMEOUT_OVERRIDES = {
+    "gate_selftests": int(math.ceil(MEASURED_GATE_SELFTESTS_SLOW_S * SAFETY_FACTOR)),
+}
+
+
+def ci_step_timeout_s(step_name):
+    """ci_entry 步骤级超时（秒）：按步名查表，未声明走 CI_STEP_DEFAULT_TIMEOUT_S。"""
+    return int(CI_STEP_TIMEOUT_OVERRIDES.get(str(step_name or ""), CI_STEP_DEFAULT_TIMEOUT_S))
+
+
+def ci_step_budget_errors(step_overrides=None, default_s=None, full_step_min=None,
+                          measured_selftests_s=None):
+    """元测试不变量：步级预算覆盖实测慢机、单步预算 < CI full 步骤预算、默认值 > 0。
+
+    入参可覆盖（模拟「只改一处预算」→ 必须返回错误清单，不许静默绿）。
+    """
+    errs = []
+    ov = dict(CI_STEP_TIMEOUT_OVERRIDES if step_overrides is None else step_overrides)
+    d = CI_STEP_DEFAULT_TIMEOUT_S if default_s is None else default_s
+    full_s = (CI_FULL_STEP_TIMEOUT_MIN if full_step_min is None else full_step_min) * 60
+    measured = MEASURED_GATE_SELFTESTS_SLOW_S if measured_selftests_s is None else measured_selftests_s
+    if d <= 0:
+        errs.append("ci step default budget %ss <= 0" % d)
+    if d >= full_s:
+        errs.append("ci step default budget %ss >= CI full step budget %ss" % (d, full_s))
+    gs = ov.get("gate_selftests")
+    if gs is None or gs < measured:
+        errs.append("ci step gate_selftests budget %r < measured selftests slow %ss" % (gs, measured))
+    for k, v in ov.items():
+        if v <= 0:
+            errs.append("ci step %s budget %ss <= 0" % (k, v))
+        if v >= full_s:
+            errs.append("ci step %s budget %ss >= CI full step budget %ss" % (k, v, full_s))
+    return errs
+
 # .github/workflows/ci.yml 的 timeout-minutes（分钟）——两处必须逐值一致（t13b1_selftest 读 ci.yml 比对）
 CI_FULL_STEP_TIMEOUT_MIN = 35
 CI_FULL_JOB_TIMEOUT_MIN = 40

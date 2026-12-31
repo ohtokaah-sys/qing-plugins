@@ -76,6 +76,22 @@ def _classify(rc, out, key_set):
     return "fail"
 
 
+# 迭代16-B3：ci_entry --profile 注入的 GATE_POLICY_OVERRIDE 经 gate_selftests runner 下传后，
+# 会污染「自己造 fixture 仓 + cwd=fixture」的 selftest（override 只对 cwd==repo_root 的默认
+# policy 生效，夹具仓恰命中）：t13b3_yaml_only_selftest 的 YAML-only/坏 YAML/缺 policy 断言
+# 全被换成主仓合并 policy（18/27 fail）。runner 默认给每个 selftest 子进程清掉该 env；
+# 确需 ambient override 的模块在 PROFILE_OVERRIDE_OPT_IN 显式登记（模块名，无 .py）。
+_PROFILE_OVERRIDE_ENV = "GATE_POLICY_OVERRIDE"
+PROFILE_OVERRIDE_OPT_IN = ()
+
+
+def _child_env(mod_name):
+    env = dict(os.environ)
+    if mod_name not in PROFILE_OVERRIDE_OPT_IN:
+        env.pop(_PROFILE_OVERRIDE_ENV, None)
+    return env
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="每模块超时秒（默认 %d）" % DEFAULT_TIMEOUT)
@@ -88,8 +104,8 @@ def main(argv=None):
     for m in _mods(args.only):
         # R14-B1 2-F-06/7-N02：统一进程组回收（超时/失败/正常退出都不留 PPID=1 孙进程），并记录真实 rc
         try:
-            res = run_with_group_kill([sys.executable, "-B", "-m", "tools.gate." + m], ROOT, None,
-                                      args.timeout)
+            res = run_with_group_kill([sys.executable, "-B", "-m", "tools.gate." + m], ROOT,
+                                      _child_env(m), args.timeout)
             if res["timed_out"]:
                 st, rc_s, tail = "timeout", "timeout", ["timeout>%ds" % args.timeout]
             elif res["spawn_error"]:

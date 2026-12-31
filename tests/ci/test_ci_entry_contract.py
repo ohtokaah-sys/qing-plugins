@@ -11,6 +11,9 @@
 
 只在临时副本里改坏代码，绝不碰当前工作树。
 """
+import contextlib
+import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -19,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ENTRY = ROOT / "tools" / "ci_entry.py"
@@ -124,11 +128,124 @@ def t_illegal_status_rejected():
     return "变异 PASS ⇒ rc=2 + stderr 点名 + stdout 空"
 
 
+def _load_entry():
+    sp = importlib.util.spec_from_file_location("ci_entry_r16b3", str(ENTRY))
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    return m
+
+
+def t_outer_step_timeout_unverified_group_killed():
+    """迭代16-B3：外层步级超时 ⇒ unverified rc=2（不折绿）+ 独立进程组整组回收（含孙进程）。"""
+    m = _load_entry()
+    marker = "r16b3_slow_%d" % os.getpid()
+    slow = ("import subprocess, time; "
+            "subprocess.Popen(['sh', '-c', 'sleep 60 # %s']); time.sleep(60)" % marker)
+    m.STEPS = (("slow1", ["-c", slow], False),)
+    m.EXTRA_STEPS = ()
+    m.ALL_STEPS = m.STEPS
+    m._step_timeout = lambda _n: 1
+    buf = io.StringIO()
+    t0 = time.time()
+    with contextlib.redirect_stdout(buf):
+        rc = m.main(["--json"])
+    el = time.time() - t0
+    data = json.loads(buf.getvalue().strip().splitlines()[-1])
+    chk = data["checks"][0]
+    assert rc == 2 and data["rc"] == 2, "超时应 rc=2，实际 rc=%s data.rc=%s" % (rc, data["rc"])
+    assert chk["status"] == "unverified", "超时 status=%r 应为 unverified（不假绿/不折 pass）" % chk["status"]
+    assert "超时" in chk["detail"], "detail 没写超时：%r" % chk["detail"]
+    assert el < 15, "步级超时没生效，跑了 %.1fs" % el
+    left = "?"
+    for _ in range(25):
+        pg = subprocess.run(["pgrep", "-f", marker], capture_output=True, text=True)
+        left = pg.stdout.strip()
+        if not left:
+            break
+        time.sleep(0.2)
+    assert not left, "超时后仍有孙进程残留：%r" % left
+    return "rc=2 unverified elapsed=%.1fs 无残留" % el
+
+
+def t_outer_spawn_error_is_fail():
+    """迭代16-B3：子进程起不来（spawn_error）⇒ fail rc=1，不许静默/假绿。"""
+    m = _load_entry()
+    m.STEPS = (("bad1", ["-c", "pass"], False),)
+    m.EXTRA_STEPS = ()
+    m.ALL_STEPS = m.STEPS
+    m.PY = str(ROOT / "tools" / "no-such-python-r16b3")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = m.main(["--json"])
+    data = json.loads(buf.getvalue().strip().splitlines()[-1])
+    chk = data["checks"][0]
+    assert rc == 1, "spawn_error 应 rc=1，实际 %d" % rc
+    assert chk["status"] == "fail" and "起不来" in chk["detail"], "detail=%r" % chk["detail"]
+    return "spawn_error ⇒ fail rc=1"
+
+
+def t_profile_unconsumed_branch_reachable():
+    """迭代16-B3：PROFILE_AWARE 从消费点派生；差值非空时 profile-unconsumed 分支真可达（B10 语义）。"""
+    m = _load_entry()
+    assert not any(m._profile_unconsumed(n) for n in m.PROFILE_DEPENDENT), \
+        "当前应有 0 个 unconsumed"
+    assert set(m.PROFILE_DEPENDENT) == set(m.PROFILE_AWARE) and len(m.PROFILE_DEPENDENT) == 10
+    missing = [p for p in m.PROFILE_CONSUMPTION_POINTS.values()
+               if not os.path.exists(os.path.join(str(m.ROOT), p))]
+    assert not missing, "消费点文件不在仓：%r" % missing
+    old = m.PROFILE_AWARE
+    m.PROFILE_AWARE = tuple(n for n in old if n != "privacy_scan")
+    try:
+        assert m._profile_unconsumed("privacy_scan") is True, "摘掉 wiring 后 helper 应报 unconsumed"
+        assert m._profile_unconsumed("ci_checks") is False
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = m.main(["--only", "privacy_scan", "--profile", "profile/qing", "--json"])
+        data = json.loads(buf.getvalue().strip().splitlines()[-1])
+        names = {c["name"]: c["status"] for c in data["checks"]}
+        assert names.get("privacy_scan.profile-unconsumed") == "unverified", \
+            "profile-unconsumed 记录缺失：%r" % names
+        assert rc == 2, "有 unconsumed 时顶层应 rc=2，实际 %d" % rc
+    finally:
+        m.PROFILE_AWARE = old
+    return "派生 10 项 + 差值分支 main 级可达（rc=2）"
+
+
+def t_runner_strips_ambient_override():
+    """迭代16-B3：gate_selftests runner 默认给 selftest 子进程清 GATE_POLICY_OVERRIDE，opt-in 才保留。"""
+    sp = importlib.util.spec_from_file_location("rgs_r16b3", str(ROOT / "tools" / "run_gate_selftests.py"))
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    old = os.environ.get("GATE_POLICY_OVERRIDE")
+    os.environ["GATE_POLICY_OVERRIDE"] = "/tmp/fake-override-r16b3.json"
+    try:
+        env = m._child_env("t13b3_yaml_only_selftest")
+        assert "GATE_POLICY_OVERRIDE" not in env, "默认应清掉 ambient override"
+        old_opt = m.PROFILE_OVERRIDE_OPT_IN
+        m.PROFILE_OVERRIDE_OPT_IN = ("opt_in_mod",)
+        try:
+            env2 = m._child_env("opt_in_mod")
+            assert env2.get("GATE_POLICY_OVERRIDE") == "/tmp/fake-override-r16b3.json", \
+                "opt-in 模块应保留 override"
+        finally:
+            m.PROFILE_OVERRIDE_OPT_IN = old_opt
+    finally:
+        if old is None:
+            os.environ.pop("GATE_POLICY_OVERRIDE", None)
+        else:
+            os.environ["GATE_POLICY_OVERRIDE"] = old
+    return "默认清 / opt-in 保留"
+
+
 case("list_bare_names", t_list_bare)
 case("help_maps_steps", t_help_maps_steps)
 case("only_accepts_all", t_only_accepts_all)
 case("json_clean_stderr", t_json_clean_stderr)
 case("illegal_status_rejected", t_illegal_status_rejected)
+case("outer_step_timeout_unverified_group_killed", t_outer_step_timeout_unverified_group_killed)
+case("outer_spawn_error_is_fail", t_outer_spawn_error_is_fail)
+case("profile_unconsumed_branch_reachable", t_profile_unconsumed_branch_reachable)
+case("runner_strips_ambient_override", t_runner_strips_ambient_override)
 
 print("SUMMARY pass=%d fail=%d total=%d" % (len(passed), len(failed), len(passed) + len(failed)))
 sys.exit(1 if failed else 0)
