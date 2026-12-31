@@ -590,7 +590,7 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
 - **其余残余**：8-F-05（profile README/AUDIT SHA pin）与 PR body 字段由主控更新；TEST_BASELINE 未复跑；CI/shadow artifact 字节未回读（未核对）。
 - **本轮改动范围（docs-only）**：`README.md`、`README.en.md`、`KNOWN_LIMITS.md`、`KNOWN_LIMITS.en.md`；不动 code/tests/policy/manifest。
 
-## 2026-12-31 迭代15 docs2（残合并 B7/B9/B10/B11；**B8 回退**；当前代码基线 `c8e40fa`）· 当前事实账本
+## 2026-12-31 迭代15 docs2（历史，已被 4be15e7 取代；基线 `c8e40fa`）· 事实账本
 
 - **口径区分**：本节之前基线/计数（`ebbcfad`/180、`e9e93e5`/148、`246a2e6`/139、123/504/496/498、t12_5 66/66、t5c6 7/7、t12fix6b 28/28、CI run `52900402159`/`52782097212` 等）均为历史记录。**当前代码基线 `c8e40fa`（短 SHA）**；本文件为后续 docs-only 更新，不复述自身 commit SHA；HEAD 以 `git rev-parse` 现读。
 - **当前计数（实测 2026-12-31，基线 `c8e40fa`）**：`git rev-list --count 6774267..c8e40fa` = **208**；`git ls-files | wc -l` = **506**（本轮实测；此前 505 口径差 1 未定位）；门禁自测模块 `ls tools/gate/*_selftest.py | wc -l` = **50**（+ 聚合 `tools/gate/selftest.py` → runner **total=51**）。
@@ -606,3 +606,13 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
 - **保留披露**：required 判定器 = 候选代码（`tools/ci_contract.py`，eval8 F-03；平台残余 F01/F04 及 F06/F10 不可消除）；enforce 未启用（shadow-only）；全量 runner 51 不含 `tests/ci/test_t12_5_ci_boundary.py`（82 例走 `ci_entry` ci_boundary 步，P2-3）；KB `knowledge-base@7643c33` 路由文章为 KB 侧历史；密钥矩阵/trustroot 保持正确（ci.yml 不引用 `GATE_NAME_ALIAS_KEY`，只在 gate.yml 两个基控制面 step 注入；`GITHUB_ACTIONS` 不授信；`GATE_CHECK_TIMEOUT` fail-closed；`run.py:10`=1260s）；旧家目录字面改 `~/<home>`，不 rewrite 历史。
 - **其余残余**：8-F-05（profile README/AUDIT SHA pin）与 PR body 由主控更新；TEST_BASELINE 未复跑；CI/shadow artifact 字节未回读（未核对）。
 - **本轮改动范围（docs-only）**：`README.md`、`README.en.md`、`KNOWN_LIMITS.md`、`KNOWN_LIMITS.en.md`；不动 code/tests/policy/manifest。
+
+
+## 2026-12-31 迭代15 残余清零 docs3（当前代码基线 `4be15e7`）· 当前事实账本
+
+- **口径**：之前所有 c8e40fa/208、ebbcfad/180、e9e93e5/148、246a2e6/139 及旧计数均为历史。**当前代码基线 `4be15e7`（短 SHA；`git rev-list --count 6774267..4be15e7`=243；`git ls-files | wc -l`=508）**；本文件是 docs-only 更新，不复述自身 commit SHA；HEAD 现读。CI `52951325187` 6/6 success（headSha 4be15e7；portable 3.10/3.11/3.12、secrets、full、evidence）；gate-shadow `52951325214` success；KB master `d98d704`；profile `9da4e3c`；PR fork `850c6e4e`；PR #173487 title/body/comment 已更新 4be15e7。
+- **本轮修复/关闭**：B7 TMPDIR（默认 TMPDIR 全量 51/46/0/5，P2-new 关闭）；B9 YAML-only（env_policy/attack_surface 走统一 policy 入口，无 JSON 端到端 rc0；坏 YAML fail-closed）；B10 `--profile`（主链 10 步消费：ci_checks/name_hygiene/manifest_check/privacy_scan/declarations/attack_surface/trustroot_gate/gate_selftests/portability_literals/meta_r3；无 profile-unconsumed；generalization/attack_battery 为非 policy runner，不适用）；B11/B13 第三方矩阵（51 selftests：pass=15 fail=0 unverified=36，其中 5 name-key + 31 fixture-missing；主仓断言未放宽）；B14/B8（base 快照权威；push before/PR base 锚；snapshot 更新须 **base** ledger `snapshot-change` 且 owner∈governance.owners/未过期/带 reason，候选自批无效；无锚默认不可自改，仅 `--local-dev`/`GATE_ALLOW_NO_BASE_SNAPSHOT=1` 显式豁免；W `fd7a1ed`/F `34509ca`）。
+- **工具/策略**：`tools/trustroot_env_policy.yaml` 与 policy `allow_dynamic.files` 登记 `tools/gate/policy_override.py`、`tools/ci_contract.py`；`run.py` 忽略 ignored `.bak`/`.pytest_cache`（修 t4b2/t4c2 夹具假红）；`qing@local` 加入 allowed_emails（B11 两 commit 身份；evidence identity 通过），`check_portability_literals` 不从 `@local` 身份派生部署字面量；trustroot 与 override env 合并（保留 `GATE_NAME_ALIAS_KEY` 等 19 项）；policy `allow_dynamic` 保留 override 登记。
+- **验证**：t12_5 82/82；t5c6 11（8/3/0）；t12fix6b 37/37；t12fix9 12/12；t13b1 32/32；t12fix4f 16/16；t4b2 16/16；t4c2 22/22；t7c2 15/15；t12fix8 15/15；t4b4a 22/22；ci_checks 15/15；quality files=207 grandfathered=0 hard_fail=0；manifest 33/10；portability hits=0；clean-env 默认 TMPDIR runner verify18 为 51/45/1/5（该次唯一 fail t12fix8 因 trustroot_env_policy 少登记 policy_override/ci_contract，已修；最终 CI full/evidence 6/6 通过）。
+- **保留的平台/外部残余**：required `ci_contract` 判定器是候选代码（eval8 F-03；F01/F04/F06/F10 平台残余）；enforce 未启用（shadow-only）；第三方 31 fixture-missing 为结构化 unverified（0 fail）；`ci_boundary` 82 例不在 51 runner；TEST_BASELINE 未复跑；CI artifact 字节未回读。旧家目录字面已从工作树移除、不 rewrite 历史；「公开仓只保留干净历史」表述已改为 worktree/history 区分。
+- **NAS（另线，非本仓）**：root/kaah 句柄 stale 为 NAS 侧；`assert_mountpoint`/`nas_guard`/`heartbeat` 已按业务路径判定并区分 actual/attempt；有界非惰性 `umount /mnt/nas` + automount 刷新后 root/kaah/hermes 可读、S2 手动复跑 RC=0；echo_interval=10 降低 reconnects 但未彻底消除 root stale；详见 `~/.hermes/handoff/NAS修复_3清单_20261231.md`。
