@@ -233,7 +233,18 @@ def load_policy(path):
                     data["env_policy"] = list(by.values())
                     for _k in ("allow_dynamic", "allow_passwd_files", "expanduser_policy"):
                         _v = _env.get(_k)
-                        if isinstance(_v, list) and _v:
+                        if _k == "allow_dynamic" and isinstance(_v, dict):
+                            # dict 结构（files/reason/validation）：合并 files，不能因不是 list 而丢弃 override 登记
+                            _base_ad = data.get("allow_dynamic")
+                            if isinstance(_base_ad, dict):
+                                _files = list(_base_ad.get("files") or [])
+                                for _f in (_v.get("files") or []):
+                                    if _f not in _files:
+                                        _files.append(_f)
+                                _merged = dict(_base_ad)
+                                _merged["files"] = _files
+                                data["allow_dynamic"] = _merged
+                        elif isinstance(_v, list) and _v:
                             data[_k] = _v
                     data.setdefault("version", 1)
                 else:
