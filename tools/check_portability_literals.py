@@ -67,7 +67,7 @@ def _deploy_literals(root):
                 out.add(owner)
         for e in ((d.get("identity") or {}).get("allowed_emails") or []):
             e = str(e).strip()
-            if "@" in e and not e.endswith("@users.noreply.github.com"):
+            if "@" in e and not e.endswith("@users.noreply.github.com") and not e.endswith("@local"):
                 out.add(e.split("@", 1)[0])
         for a in (((d.get("scope") or {}).get("name_aliases")) or []):
             a = str(a).strip()
