@@ -291,7 +291,7 @@
     }
    ],
    "files": {
-    "tests/ci/test_t12_5_ci_boundary.py": "37785dfe4cdcb20f829412c1f395c90e525c7f3c9f8cca084d4ed704665e4f83"
+    "tests/ci/test_t12_5_ci_boundary.py": "6619e706655320d5b1f5510a71fceacd3474ed0814e4a41e1d0dceec93ede493"
    },
    "jsonable": false,
    "name": "ci_boundary"
@@ -412,6 +412,6 @@
  ],
  "regenerate": "python3 tools/ci_contract.py --print-snapshot > tools/gate/expected_ci_snapshot.json (base side only; candidate edits -> control_plane rc=2)",
  "schema": "expected-ci-snapshot-2",
- "sha256": "2edb19f965760af7d615e7255a36256365fce808065f889857802f1070596b04",
+ "sha256": "a9baf94a307d5c15ec25539be72ff2052a46e4417585bfbf3fbed767f414e55f",
  "source": "base control-plane snapshot of ci_entry.STEPS(x jsonable CHECKS) + evidence.ITEM_TABLE"
 }

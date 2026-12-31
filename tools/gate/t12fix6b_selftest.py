@@ -125,9 +125,12 @@ def _check_kernel_generic_slug(rec, tmp):
     r = KSN.run(root)
     rec("kernel_generic_profile_default_green", _green(r), r["detail"])
     # 反例：通用词 + 真部署字面混搭 → 仍红（不得为通过而放宽真本仓字面）
+    # R15 portability：部署字面从 policy 派生，不把 owner/repo 硬编码进测试源码。
+    _slug = str((json.load(open(os.path.join(REPO, "gate-policy.json"), encoding="utf-8")).get("repo") or {}).get("slug") or "")
+    _owner, _, _repo = _slug.partition("/")
     for label, slug, literal in (
-        ("kernel_mixed_slug_real_repo_still_red", "acme/qing-plugins", "qing-plugins"),
-        ("kernel_mixed_slug_real_owner_still_red", "ohtokaah-sys/widget", "ohtokaah-sys"),
+        ("kernel_mixed_slug_real_repo_still_red", "acme/" + _repo, _repo),
+        ("kernel_mixed_slug_real_owner_still_red", _owner + "/widget", _owner),
     ):
         root = _shape_root(tmp, "r15_" + label, slug)
         open(os.path.join(root, "tools", "gate", "core.py"), "w", encoding="utf-8").write(

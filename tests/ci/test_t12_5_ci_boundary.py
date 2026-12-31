@@ -1086,6 +1086,10 @@ def _b6_snapshot_cases(rec):
 
 
 def main():
+    # R15 hermetic：CI push 下会带 GATE_ANCHOR_SHA/GITHUB_EVENT_PATH（平台锚 a05d86e），
+    # 与 B2 用例自造的绑定 fixture 不一致；单测在本地口径跑，先清掉平台锚（用例自己会设/还原）。
+    for _k in ("GATE_ANCHOR_SHA", "GITHUB_EVENT_PATH"):
+        os.environ.pop(_k, None)
     cases = []
 
     def rec(name, ok, detail=""):
