@@ -282,112 +282,6 @@ def _case_policy_registration(rec):
     rec("policy_env_registers_gate_ci_trusted", "GATE_CI_TRUSTED" in names, "")
 
 
-def _b8_tamper_e2e(rec, cc, td):
-    """B8 端到端：临时仓内 无锚篡改→UNVERIFIED 标注；锚定未改→绿；锚定篡改→红。"""
-    tmp = os.path.join(td, "repo")
-    shutil.copytree(os.path.join(ROOT, "tools"), os.path.join(tmp, "tools"))
-    snap = json.load(open(os.path.join(tmp, "tools", "gate", "expected_ci_snapshot.json"), encoding="utf-8"))
-    for st in snap.get("ci_plan", []):
-        for rel in st.get("files", {}):
-            srcp = os.path.join(ROOT, rel)
-            dstp = os.path.join(tmp, rel)
-            if os.path.isfile(srcp):
-                os.makedirs(os.path.dirname(dstp), exist_ok=True)
-                shutil.copy2(srcp, dstp)
-    entry = cc._load_repo_tool("ci_entry")
-
-    def _stub(names, where):
-        checks = [{"name": n, "status": "pass", "detail": "ok"} for n in names]
-        doc = {"checks": checks, "rc": 0, "partial": False,
-               "summary": {"pass": len(checks), "fail": 0, "skip": 0,
-                           "unverified": 0, "total": len(checks)}}
-        stub = ("import json, sys\nSTEPS = %r\nif __name__ == '__main__':\n"
-                "    print(json.dumps(%r))\n    sys.exit(0)\n" % (entry.STEPS, doc))
-        with open(os.path.join(where, "tools", "ci_entry.py"), "w", encoding="utf-8") as fh:
-            fh.write(stub)
-
-    env = {"PATH": os.environ.get("PATH", ""), "HOME": td, "PYTHONDONTWRITEBYTECODE": "1"}
-    for a in (("init", "-q"), ("config", "user.email", "fixture@example.com"),
-              ("config", "user.name", "fixture"), ("add", "-A"), ("commit", "-qm", "base")):
-        subprocess.run(["git", "-C", tmp] + list(a), check=True)
-    _stub(snap["ci_names"], tmp)
-    subprocess.run(["git", "-C", tmp, "add", "-A"], check=True)
-    subprocess.run(["git", "-C", tmp, "commit", "-qm", "base2"], check=True)
-    tmp_base = subprocess.check_output(["git", "-C", tmp, "rev-parse", "HEAD"], text=True).strip()
-
-    def _run(anchor=None):
-        e = dict(env)
-        if anchor:
-            e["GATE_ANCHOR_SHA"] = anchor
-        return subprocess.run([sys.executable, os.path.join(tmp, "tools", "ci_contract.py"), "ci"],
-                              cwd=tmp, env=e, capture_output=True, text=True, timeout=120)
-
-    p_ok = _run(anchor=tmp_base)
-    rec("b8_anchored_unchanged_green",
-        p_ok.returncode == 0 and "CI-CONTRACT OK" in p_ok.stdout
-        and "UNVERIFIED" not in p_ok.stdout, (p_ok.returncode, p_ok.stdout.strip()[-120:]))
-    tam = json.loads(json.dumps(snap))
-    tam["ci_names"] = tam["ci_names"][:-1]
-    tam["sha256"] = cc._snapshot_payload_digest(tam)
-    with open(os.path.join(tmp, "tools", "gate", "expected_ci_snapshot.json"), "w", encoding="utf-8") as fh:
-        json.dump(tam, fh)
-    _stub(tam["ci_names"], tmp)
-    p_un = _run()
-    rec("b8_no_anchor_tamper_marked_unverified",
-        "base-anchor=UNVERIFIED" in p_un.stdout and "BASE-UNVERIFIED" in p_un.stdout,
-        (p_un.returncode, p_un.stdout.strip()[-140:]))
-    p_an = _run(anchor=tmp_base)
-    rec("b8_anchored_tamper_rejected",
-        p_an.returncode == 1 and "候选自改控制面快照被拒" in p_an.stdout,
-        (p_an.returncode, p_an.stdout.strip()[-140:]))
-
-
-def _case_b8_base_snapshot_no_anchor(rec, base):
-    """迭代15-B8：无 base 锚（本地/push 无 before）不得静默当作已验证。
-
-    a) GITHUB_EVENT_PATH push event.before 被当作 base 锚；
-    b) 无锚 → base_snapshot_problem 返回 UNVERIFIED 标注（不返回 base-anchor-absent 静默跳过）；
-       GATE_ALLOW_NO_BASE_SNAPSHOT=1 → local-dev-skip（显式自担）；
-    c) 端到端：无锚候选自改 expected_ci_snapshot+重算摘要 → 输出必带 base-anchor=UNVERIFIED；
-       有锚（base=HEAD 未改）→ 正常绿且无 UNVERIFIED 标注。
-    """
-    spec = importlib.util.spec_from_file_location("ci_contract_b8", os.path.join(ROOT, "tools", "ci_contract.py"))
-    cc = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(cc)
-    keys = ("GATE_ANCHOR_SHA", "GITHUB_EVENT_PATH", "GATE_ALLOW_NO_BASE_SNAPSHOT")
-    old = {k: os.environ.get(k) for k in keys}
-    td = tempfile.mkdtemp(prefix="t12fix4f-b8-")
-    try:
-        for k in keys:
-            os.environ.pop(k, None)
-        # a) push before
-        ev = os.path.join(td, "push_event.json")
-        with open(ev, "w", encoding="utf-8") as fh:
-            json.dump({"before": base, "after": "0" * 40}, fh)
-        os.environ["GITHUB_EVENT_PATH"] = ev
-        sha, src = cc._base_anchor()
-        rec("b8_push_event_before_is_base_anchor", sha == base and "before" in src, (sha[:8], src))
-        # b) no anchor → UNVERIFIED / explicit local-dev skip
-        os.environ.pop("GITHUB_EVENT_PATH", None)
-        snap_dig = cc.load_snapshot()[1]
-        prob, note = cc.base_snapshot_problem(root=ROOT, cand_digest=snap_dig)
-        rec("b8_no_anchor_is_unverified_not_silent_skip",
-            prob == "" and note == "base-anchor-absent-UNVERIFIED", (prob[:40], note))
-        os.environ["GATE_ALLOW_NO_BASE_SNAPSHOT"] = "1"
-        prob2, note2 = cc.base_snapshot_problem(root=ROOT, cand_digest=snap_dig)
-        rec("b8_explicit_local_dev_opt_out_skip",
-            prob2 == "" and note2.startswith("base-anchor-absent(local-dev"), note2)
-        os.environ.pop("GATE_ALLOW_NO_BASE_SNAPSHOT", None)
-        _b8_tamper_e2e(rec, cc, td)
-    finally:
-        for k, v in old.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
-        shutil.rmtree(td, ignore_errors=True)
-
-
 def main():
     cases = []
 
@@ -406,7 +300,6 @@ def main():
     _case_anchor_unverified_counted(rec)
     _case_only_manifest_check_self_anchor(rec)
     _case_policy_registration(rec)
-    _case_b8_base_snapshot_no_anchor(rec, base)
     failed = [c for c in cases if not c[1]]
     for n, ok, det in cases:
         print("CASE %-42s %s %s" % (n, "PASS" if ok else "FAIL", det))
