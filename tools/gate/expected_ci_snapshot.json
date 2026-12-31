@@ -61,7 +61,7 @@
     }
    ],
    "files": {
-    "tools/privacy_scan.py": "aa9aebcfd3fe4d8fde736ef7f7bd6e2ce8ea473ad0e9ab8963cca12963ffebd5"
+    "tools/privacy_scan.py": "0a9f21070a1a0d71d83cd678378f9ebffc9329e858b6f4f5a30d6f9e9801f2b5"
    },
    "jsonable": true,
    "name": "privacy_scan"
@@ -181,7 +181,7 @@
     }
    ],
    "files": {
-    "tests/meta/test_r3_invariants.py": "d723f1e0c8088993ee5cdac2304569ebff76a9cab6715e3f98b7fc49e29f889a"
+    "tests/meta/test_r3_invariants.py": "76e047a66701be07394fe7158158f3c98f051118af8ef7d7c829c849904b7c0f"
    },
    "jsonable": false,
    "name": "meta_r3"
@@ -212,7 +212,7 @@
     }
    ],
    "files": {
-    "tools/gen_declarations.py": "b422b8bf483a7e462187b3eb2c4264c724414490624f2d1bc69bf2add5ca1feb"
+    "tools/gen_declarations.py": "ac9f8da3965b2e67f2bd823c9bc7f27af121de1543c75057d5f68ddd9df1144a"
    },
    "jsonable": false,
    "name": "declarations"
@@ -228,7 +228,7 @@
     }
    ],
    "files": {
-    "tools/attack_surface_check.py": "e131458bb858b663c9b6bf515773146e1acdfbc48eae98ef30debd47b4924d58"
+    "tools/attack_surface_check.py": "4bcd731e64a543a74f04d57e36f41730e12384733b1e218c7d7b5fce777f0302"
    },
    "jsonable": false,
    "name": "attack_surface"
@@ -261,7 +261,7 @@
     }
    ],
    "files": {
-    "tools/trustroot_gate.py": "64757d494605dbbfeda76c2d3bc629e5b3be91215cfc0531b9e4ab9197d80322"
+    "tools/trustroot_gate.py": "a39a5b9773b861baefaa52a644ea4cf3665c41420ec1d66df117c05f81e74d31"
    },
    "jsonable": false,
    "name": "trustroot_gate"
@@ -353,7 +353,7 @@
     }
    ],
    "files": {
-    "tools/check_portability_literals.py": "3c9f0737823eacf0bf8d97c09b792b36aa2f1e721137dbd02401982db6e6d91f"
+    "tools/check_portability_literals.py": "5d1bfadc9872848653cf79d339b2162cd670dd976025afe0d23f94baa36f947e"
    },
    "jsonable": false,
    "name": "portability_literals"
@@ -412,6 +412,6 @@
  ],
  "regenerate": "python3 tools/ci_contract.py --print-snapshot > tools/gate/expected_ci_snapshot.json (base side only; candidate edits -> control_plane rc=2)",
  "schema": "expected-ci-snapshot-2",
- "sha256": "14da958bcb1f741e51c8f3aad5623459acf97e82522333cccac27bcbef47bfd4",
+ "sha256": "fa4faa077b6e0b36dd5858f1746767ab3ea165be80bda4e0d57b5e27611ceb38",
  "source": "base control-plane snapshot of ci_entry.STEPS(x jsonable CHECKS) + evidence.ITEM_TABLE"
 }

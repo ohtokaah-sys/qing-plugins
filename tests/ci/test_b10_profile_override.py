@@ -89,14 +89,90 @@ def test_slug_asset_threshold_via_unified_env_override():
         shutil.rmtree(td, ignore_errors=True)
 
 
-def test_unconsumed_policy_step_alarms_unverified():
-    td = _fixture_overlay()
+def _fixture_rich_overlay():
+    """B12：最小 profile 覆盖 slug/name_aliases/scope/asset/verdicts + env 段（供 trustroot_gate 消费）。"""
+    q = json.load(open(os.path.join(ROOT, "profile", "qing", "policy_overlay.json"), encoding="utf-8"))
+    q.update(repo={"slug": "acme/widget"},
+             contract={"production_assets": ["fixture_asset.txt"]},
+             verdicts={"unverified_exit_code": 1})
+    q["scope"] = dict(q.get("scope") or {})
+    q["scope"]["name_aliases"] = ["fixture-alias-xyz"]
+    q["scope"]["include"] = ["fixture_inc/**"]
+    q["scope"]["exclude"] = [
+        {"glob": "tests/**", "owner": "o", "reason": "r", "expiry": "2027-06-30"},
+        {"glob": "fixture_excl/**", "owner": "o", "reason": "r", "expiry": "2027-06-30"},
+    ]
+    q["env"] = {
+        "allow_passwd_files": [],
+        "allow_dynamic": {"reason": "fixture", "validation": "fixture", "files": ["fixture_dyn.py"]},
+        "env_policy": [{"name": "GATE_POLICY_OVERRIDE", "reason": "fixture", "validation": "fixture"}],
+        "expanduser_policy": [],
+    }
+    td = tempfile.mkdtemp(prefix="b12-prof-")
+    with open(os.path.join(td, "policy_overlay.json"), "w", encoding="utf-8") as f:
+        json.dump(q, f, ensure_ascii=False)
+    return td
+
+
+def test_b12_policy_readers_consume_profile_override():
+    """B12：6 个独立 policy 读取点（privacy_scan/declarations/attack_surface/portability_literals/
+    trustroot_gate/meta_r3）在合法 --profile 下读物化 override，不再走默认 policy 文件。"""
+    td = _fixture_rich_overlay()
     try:
-        r = _run(["--only", "privacy_scan", "--profile", td, "--json"])
-        d = json.loads(r.stdout)
-        assert r.returncode == 2 and d["rc"] == 2
-        recs = [c for c in d["checks"] if c["name"] == "privacy_scan.profile-unconsumed"]
-        assert recs and recs[0]["status"] == "unverified"
+        sys.path.append(ROOT)
+        from tools import ci_entry
+        path, err = ci_entry._prepare_profile_override(td)
+        assert path and not err, err
+        _ov = json.load(open(path, encoding="utf-8"))
+        _ov["env"]["env_policy"].append({"name": "B12_FIXTURE_GUARD",
+                                          "reason": "profile override reader test fixture",
+                                          "validation": "unit-test only"})
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(_ov, f, ensure_ascii=False)
+        code = (
+            "import sys, os, json, importlib.util\n"
+            "ROOT=os.getcwd(); sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT,'tools'))\n"
+            "import privacy_scan, gen_declarations, attack_surface_check, check_portability_literals, trustroot_gate\n"
+            "sp=importlib.util.spec_from_file_location('r3m', os.path.join(ROOT,'tests/meta/test_r3_invariants.py'))\n"
+            "m=importlib.util.module_from_spec(sp); sp.loader.exec_module(m)\n"
+            "sc,err=attack_surface_check._load_scope_policy(ROOT)\n"
+            "lits,_=check_portability_literals._deploy_literals(ROOT)\n"
+            "tr=trustroot_gate.load_policy(os.path.join(ROOT,'tools','trustroot_env_policy.yaml'))\n"
+            "print(json.dumps({'priv':'acme' in privacy_scan._allow_literals(),\n"
+            " 'decl':gen_declarations._policy_aliases(), 'att_inc':(sc or {}).get('include'),\n"
+            " 'port':'acme' in (lits or []), 'tr_reg':sorted(tr[0].keys()), 'tr_rc':tr[3],\n"
+            " 'r3':sorted(m._excluded_dirs(ROOT))}))\n")
+        r = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True,
+                           env=_env(GATE_POLICY_OVERRIDE=path), timeout=90)
+        assert r.returncode == 0, r.stderr[-600:]
+        got = json.loads(r.stdout.strip().splitlines()[-1])
+        assert got["priv"] is True, got
+        assert got["decl"] == ["fixture-alias-xyz"], got
+        assert got["att_inc"] == ["fixture_inc/**"], got
+        assert got["port"] is True, got
+        assert got["tr_reg"] and got["tr_rc"] == 0 and "B12_FIXTURE_GUARD" in got["tr_reg"], got
+        assert "fixture_excl" in got["r3"], got
+        os.unlink(path)
+        os.rmdir(os.path.dirname(path))
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+
+
+def test_b12_ci_steps_no_longer_profile_unconsumed():
+    """B12：PROFILE_AWARE 扩到 10 步；合法 profile 下不再出现 *.profile-unconsumed。
+    (generalization/attack_battery 为夹具仓 runner，留作残余并在 R15-b12 报告列明)"""
+    sys.path.append(ROOT)
+    from tools import ci_entry
+    assert set(ci_entry.PROFILE_AWARE) == {
+        "ci_checks", "name_hygiene", "manifest_check", "privacy_scan", "declarations",
+        "attack_surface", "trustroot_gate", "gate_selftests", "portability_literals", "meta_r3"}
+    td = _fixture_rich_overlay()
+    try:
+        for step in ("privacy_scan", "declarations", "portability_literals"):
+            r = _run(["--only", step, "--profile", td, "--json"], timeout=240)
+            d = json.loads(r.stdout)
+            assert not [c for c in d["checks"] if c["name"].endswith(".profile-unconsumed")], (step, d["checks"][:4])
+            assert "profile" in d, (step, d.get("profile"))
     finally:
         shutil.rmtree(td, ignore_errors=True)
 

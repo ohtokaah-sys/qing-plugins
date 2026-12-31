@@ -39,16 +39,26 @@ def _rgp_mod():
 def _deploy_literals(root):
     """从 policy 推导本部署字面 → (list|None, err)。"""
     p = os.path.join(root, "release-gate.policy.yaml")
-    if not os.path.isfile(p):
-        return None, "no-policy"
     try:
-        mod = _rgp_mod()
-        if mod is None:
-            return None, "policy-loader-missing"
-        chk = mod.check_file(p, repo_root=root)
-        if chk.get("rc") != 0:
-            return None, "policy-invalid:%s" % "; ".join(chk.get("errors") or [])[:150]
-        d, _c, _m = mod._load_yaml(p)
+        try:
+            from tools.gate.policy_override import policy_override_obj
+        except Exception:  # noqa: BLE001  # reason: 顶层包不可见时按 tools 目录直载
+            import importlib.util as _iu0
+            _sp0 = _iu0.spec_from_file_location("_b12_po", os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate", "policy_override.py"))
+            _m0 = _iu0.module_from_spec(_sp0)
+            _sp0.loader.exec_module(_m0)
+            policy_override_obj = _m0.policy_override_obj
+        d = policy_override_obj(p, root)
+        if d is None:
+            if not os.path.isfile(p):
+                return None, "no-policy"
+            mod = _rgp_mod()
+            if mod is None:
+                return None, "policy-loader-missing"
+            chk = mod.check_file(p, repo_root=root)
+            if chk.get("rc") != 0:
+                return None, "policy-invalid:%s" % "; ".join(chk.get("errors") or [])[:150]
+            d, _c, _m = mod._load_yaml(p)
         out = set()
         slug = str((d.get("repo") or {}).get("slug") or "")
         if "/" in slug:

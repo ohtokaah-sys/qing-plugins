@@ -58,6 +58,9 @@ def _compile_pair():
         ok = b.fmt == "json" and CP.compile_policy(repo_root=ROOT) == b
         return b, b, ok, str(b.fmt)
     a = CP.compile_policy(yp)
+    if a.fmt == "json" and CP._policy_override_applies(yp, ROOT):
+        # B12：GATE_POLICY_OVERRIDE（--profile 物化）生效时，两种入口都读同一份 override（fmt=json）
+        return a, b, (a == b and b.fmt == "json"), (a.fmt, b.fmt)
     return a, b, (a == b and a.fmt == "yaml" and b.fmt == "json"), (a.fmt, b.fmt)
 
 
