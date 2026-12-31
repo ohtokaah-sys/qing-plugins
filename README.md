@@ -4,16 +4,24 @@
 
 一组**网关层（hook 层）机械门禁插件**：规则不在提示词里，在 hook 里——模型读不到、改不了；每条插件对应一条已经出过事的规则，用代码而不是嘱咐来执法。
 
-## 当前发布状态（迭代14，2026-12-30）
+## 当前发布状态（迭代16，2026-12-31/2027-01-01）
 
 - **shadow-only（enforce 未启用）**：发布门禁真实执行并产出 artifact，但**不是 required check、不阻断合并**。`--shadow` 是同一内核的开关（`--mode pr|push-main --shadow` 在 artifact 里附 `shadow` 块；`--mode shadow` 为本地 report-only 模式，自锚单 run、不追加 context item）；workflow 在 `pull_request` 与 `push(main)` 上跑。平台残余 F01、F04、F06、F10 单列，不宣称强制门禁。
-- 公开仓为**干净历史**（全部 noreply 提交；条数以 `git rev-list --count HEAD` 现读为准；`git rev-list --count 6774267..4be15e7` = 243；**当前代码基线 `4be15e7`（短 SHA）**；本文件为后续 docs-only 更新，不复述自身 commit SHA；HEAD 以 `git rev-parse` 现读）；旧历史保存在 private archive，不提供公开访问；当前树/历史无真名/gmail/旧例外。更早基线（`ebbcfad` 等）与迭代13 历史引用只属 KNOWN_LIMITS 历史节（不作当前口径）。
+- 公开仓 **当前代码基线 `ef0bdde`（完整 SHA `ef0bddede44113d57b18710ef67d339e044bc79d`；`git rev-list --count 6774267..ef0bdde`=265（HEAD 含 docs-only=266）；`git ls-files | wc -l`=511，本轮 clone 实测）**；本文件为后续 docs-only 更新，不复述自身 commit SHA；HEAD 以 `git rev-parse` 现读（docs-only 后续提交属 normal double-anchor）。
+- 身份口径（本轮 clone 实测 `git log --format='%an <%ae>' | sort | uniq -c`，基线 `ef0bdde` 共 272 条）：187 条 `ohtokaah-sys <ohtok@users.noreply.github.com>`、83 条 `ohtok <ohtok@users.noreply.github.com>`、2 条 `qing <qing@local>`（policy `allowed_emails` 已声明）——**不再声称「全部 noreply 提交」**。旧家目录：文档路径用 `~/<home>`；代码/测试仍含部署字面 `kaah`/`ohtok`（`profile/qing/deployment_literals.json` 声明，非密钥；公开 owner 含 `kaah`；privacy PATH 仍捕获 `/home/<user>`，`~/kaah` 段不算用户名）；**历史**含 `/home/<user>/DSH_kaah/...`（a71fd39/22944fc/a545705）与 174fba4 的 `/tmp/r15b11b/acme_tp`，不 rewrite、如实披露。更早基线（`4be15e7`/`ebbcfad` 等）只属 KNOWN_LIMITS 历史节（不作当前口径）。
 - 保护：6 个 required contexts（`portable (3.10/3.11/3.12)`、`secrets`、`full`、`evidence`）；strict、enforce_admins、reviews=1。
 - `tools/check_name_hygiene.py` 的别名是 policy 中的 **HMAC** 条目（`hmac-sha256:<len>:<hex>`）+ canary；密钥 `GATE_NAME_ALIAS_KEY` 仅在 CI secret/本地 env，不在仓库；无 key/错 key/轮换 key fail-closed。`.github/workflows/ci.yml` **不引用** `GATE_NAME_ALIAS_KEY`（full/evidence job 显式设 `GATE_CI_TRUSTED` 环境变量为 1 授信）；`GATE_NAME_ALIAS_KEY` 只在 `.github/workflows/gate.yml` 两个基控制面 step 注入：`Run shadow gate (BASE control code, isolated python, head as data)` 与 `Run base-controlled keyed checks (name-hygiene + declarations; candidate is read-only data)`。
-- 证据（2026-12-31 迭代15 残合并 B7/B9/B10/B11，**当前代码基线 `4be15e7`**；B8 已关闭（base 快照权威 + base ledger snapshot-change 批准）；B1–B6 已并入）：`git rev-list --count 6774267..4be15e7`=243；`git ls-files | wc -l`=508（本轮实测；此前 505 口径差 1 未定位）；门禁自测模块 50（`ls tools/gate/*_selftest.py | wc -l`=50）+ 聚合入口 `tools/gate/selftest.py` = runner total=51；runner clean-env **默认 TMPDIR**（B7 修后）回显 `total=51 pass=46 fail=0 unverified=5 timeout=0 elapsed=450.4s`（5 个 UNVERIFIED 为无 `GATE_NAME_ALIAS_KEY` 预期；耗时以 SUMMARY 现读为准）；`manifest --check` → `MANIFEST-CHECK OK`（rc0，items=33 / checks 模块 10）；`quality_checks --assert-debt` → `files=207 grandfathered=0 hard_fail=0`（rc0）；`ci_checks` → 15/15（rc0；fresh clone 需非自锚 base 锚如 `--anchor-sha e9e93e5…`）；`privacy_scan` → `TOTAL 0 / SCANNED 497`；批次 selftest：t12_5 82/82、t5c6 11（8 pass/3 unverified/0 fail）、t12fix6b 37/37、t13b1 32/32、t12fix4f 16/16、t4b2 16/16、t4c2 22/22、t7c2 15/15；meta 64/64（pending=1 为 H13 另一线）。本轮变更：**B7 TMPDIR hermetic**（默认 TMPDIR 在 `~/.hermes` git 树内不再 4 项假红，P2-new 关闭）；**B9 YAML-only**（`env_policy`/`attack_surface_check` 走统一 policy 入口，纯 YAML-only 无 JSON 端到端 rc0）；**B10 `--profile`**（主链 10 步消费；无 profile-unconsumed；generalization/attack_battery 为非 policy runner）；**B11/B13 第三方矩阵**（51 selftests：15 pass/0 fail/36 unverified，5 name-key+31 fixture-missing）；**B8 已关闭**（base 快照权威+base ledger snapshot-change 批准+push before 锚）。TEST_BASELINE 未复跑；CI/shadow artifact 字节未回读（未核对）。
-- 隐私披露：历史提交曾含旧家目录字面，已在工作树移除（文档路径改用 `~/<home>`），不 rewrite 历史。
+- 证据（迭代16，**当前代码基线 `ef0bdde`**；C1–C6 与 P2 见 KNOWN_LIMITS 迭代16 节）：
+  - 结构：`ls tools/gate/*_selftest.py | wc -l`=52 + 聚合入口 `tools/gate/selftest.py` = runner **total=53**（clone 实测）；`git rev-list --count 6774267..ef0bdde`=265（HEAD 含 docs-only=266）、`git ls-files | wc -l`=511。
+  - clean-env runner 两轮（无 `GATE_NAME_ALIAS_KEY`）：scratch 默认 TMPDIR **468.4s** / `TMPDIR=/tmp` **455.4s**，均 `total=53 pass=48 fail=0 unverified=5 timeout=0`（`unverified_name_key=5`、`unverified_fixture_missing=0`）——主控实测，本 clone **未复跑**。
+  - 批次 selftest（主控实测，本 clone 未复跑）：t12_5 **107/107**；t4b2 16/16；t4c2 22/22；t7c2 15/15；t12fix8 15/15；t4b4a 22/22；t12fix6b 37/37；t12fix9 12/12；t13b1 34/34；t12fix4f 16/16；t5c6 11（8 pass/3 unverified/0 fail）；t16b1 18/18；t16s3 PASS；t4b4b 30/30；t13b3 27/27。
+  - 本轮 clone 复跑：`python3 tools/quality_checks.py` → `files=209 grandfathered=0 hard_fail=0` RC0（`--assert-debt` 在 fresh clone 无 `debt_totals` 基线 → RC1，不装绿）；`python3 tools/privacy_scan.py` → `TOTAL 0 / SCANNED 511 / tracked=511 / skipped=0`、`verdict unverified`（`human_names=off`，RC=2）；`python3 tools/check_except_policy.py` RC0；`python3 tools/check_declaration_consistency.py --anchor-sha 4e3b6fd058eedee1cfa1f49c973f0f3a0af5a28a` → `OK 声明与实际一致（FAIL 0，WARN 26）` RC0；`python3 tools/gen_declarations.py --check` → RC=2 `UNVERIFIED(name-key)`（无 key 不装绿）。
+  - 其他（主控实测，本 clone 未复跑）：`manifest --check` 33/10 OK；`ci_checks` 15/15（需完整 40-hex 锚，如 `--anchor-sha 4e3b6fd058eedee1cfa1f49c973f0f3a0af5a28a`；短 SHA 被拒）；portability `scanned=378 literals=12 hits=0`；attack_surface RC0（rows=25 tested=25 envs=44）；trustroot RC0；第三方矩阵 `total=53 pass=16 fail=0 unverified=37`（5 name-key + 32 fixture-missing；`tools/gen_third_party_matrix.py` / `make third-party-matrix` 可复跑 RC0）。
+  - 本轮不写绿：**代码基线 `ef0bdde`；本轮 push 后回读 CI（未宣称绿）**。旧 CI run `52951325187`（headSha 4be15e7，6/6）与 `52956554617`（headSha 8b8cc0a，6/6）保留为历史。TEST_BASELINE 未复跑；CI artifact 字节未回读。
+  - 本轮改动（迭代16，C1–C6 + P2）：C1 base 快照权威（`snapshot-change` 必须 `target_digest` 精确绑定候选快照；旧无摘要 `R15-snapshot-b14` 无效；`R16-snapshot` 绑定 `ca2dc789…`，W `4e3b6fd`→F→A 链；base 锚必须 40-hex、非 HEAD、HEAD 严格祖先，`GATE_ANCHOR_SHA=HEAD` 必拒）；C2 runner 输出 `unverified_name_key`/`unverified_fixture_missing`（required 路径 fixture-missing 不被 name-key 吞）、manifest/registry discovery 捕获 BaseException/SystemExit fail-closed、ci_entry 外层步级超时+进程组回收；C3 privacy_scan 扫全部 tracked（不再扩展名白名单）、portability `@local` 精确 token；C4 data_subject/attack_surface 锚上下文改被审根/显式上下文；C5 `--profile` 端到端（runner 清 ambient `GATE_POLICY_OVERRIDE`，t13b3 27/27）；C6 第三方矩阵脚本化；P2：`CONTROL_EXTRA` 加 `KNOWN_LIMITS.en.md`、blackbox no-key→unverified、`--local-dev` CLI、`GATE_ALLOW` 留痕、evidence 预算派生、regenerate 文案、`--only` 空集非 0。
+- 隐私披露：文档路径用 `~/<home>`；代码/测试仍含部署字面 `kaah`/`ohtok`（`profile/qing/deployment_literals.json` 声明，非密钥；公开 owner 含 `kaah`）；history 含旧路径（见上），不 rewrite。
 - 双语文章（方法论沉淀）：<https://github.com/ohtokaah-sys/knowledge-base/blob/master/articles/release-gate-self-evidence-zh.md> / [English](https://github.com/ohtokaah-sys/knowledge-base/blob/master/articles/release-gate-self-evidence-en.md)。
-- 文档轮：迭代14 B5/B5fix、docsfinal 与迭代15 docs（`ebbcfad` 口径）均为历史；**迭代15 docs3（本文件）** 按当前代码基线 `4be15e7` 对齐四份文档（旧 148/180/66/28/498 等只留 KNOWN_LIMITS 历史节）；变更与残余见 `KNOWN_LIMITS.md` 迭代15 节以及下方「限制与已知缺口」。
+- 文档轮：迭代14 B5/B5fix、docsfinal 与迭代15 docs/docs2/docs3（`ebbcfad`/`c8e40fa`/`4be15e7` 口径）均为历史；**迭代16 D1 docs（本文件，代码基线 `ef0bdde`）** 按中英同口径对齐四份文档（旧 508/207/51/82/31 等只留 KNOWN_LIMITS 历史节）；变更与残余见 `KNOWN_LIMITS.md` 迭代16 节及下方「限制与已知缺口」。
 
 ## 5 分钟怎么跑
 
@@ -275,7 +283,7 @@ sha 与历史口径：基线文件里的 sha / 工作树状态**由命令写入*
 
 | 面 | 由谁负责 | 具体覆盖 / 边界 |
 |:--|:--|:--|
-| 工作树文本 | `tools/privacy_scan.py` | 扩展名 `.py/.md/.yaml/.yml/.json/.sh/.txt/.toml` 逐行正则：VENDOR（供应商与模型名）、SECRET（密钥形态）、PATH（绝对家目录、内网地址）、PERSON（人名，见下）。`/home/user`、`example.com` 等占位符在 `ALLOW` 里放行 |
+| 工作树文本 | `tools/privacy_scan.py` | **迭代16 起扫全部 `git ls-files` tracked 文件（不再按扩展名白名单；`setup.cfg` 等 8 类原白名单外的文件已纳入）**；不可解码/二进制显式 `SKIPPED` 并计数（与 `SCANNED` 对账到 `tracked=N`）。逐行正则：VENDOR（供应商与模型名）、SECRET（密钥形态）、PATH（绝对家目录、内网地址；`~/kaah` 段不算用户名）、PERSON（人名，见下）。`/home/user`、`example.com` 等占位符在 `ALLOW` 里放行 |
 | `.pyc` 字节码 | `tools/privacy_scan.py` + `.gitignore` + CI | 扫描器**不按文本解码字节码**，改为「**git 跟踪文件**里出现 `.py[cod]` 即命中」；字节码本来就不该进仓——`.gitignore` 忽略 `__pycache__/` 与 `*.py[cod]`，CI full job 设 `PYTHONDONTWRITEBYTECODE=1`，`ci_checks` 的语法检查用 `cfile` 写临时目录。本地 `make syntax`（`compileall packages`）确实会在树里生成 `__pycache__`：未跟踪、扫描时跳过、不入库，故不构成残留 |
 | git 元数据 | `tools/privacy_scan.py`（只读清单）+ CI secrets job | 扫描器只跑 `git ls-files` 取跟踪清单（`SCANNED` 行末的 `tracked=N` 即此；`n.a.` = 拿不到可信清单——不在 git 仓（如 `git archive` 解包），或本目录只是别的仓的子目录而 `git ls-files` 返回空集合；此时字节码维度改为扫工作树，不拿 0 条冒充「查过了」），**不扫历史与提交对象**；历史由 CI 的 gitleaks 作业（`fetch-depth: 0`）负责，而它只覆盖密钥形态——**人名、路径不在历史覆盖范围内**，见「限制与已知缺口」 |
 
@@ -347,14 +355,17 @@ TOTAL 1
   （迭代10 起不再接受 `--base <rev>` / 本地 origin/* / merge 首父回退）；读不到锚、或被审方自选锚 →
   `UNVERIFIED(rc=2)`，不给绿。基线/棘轮上限只从 anchor commit 上的文件读（`git show <anchor>:path`）。
 
-- **YAML-only（B9 后部分修）**：`env_policy` / `attack_surface_check` 已改走统一 policy 入口（`checkpolicy.resolve`，缺 JSON 回退 `release-gate.policy.yaml`），纯 YAML-only 无 JSON 端到端 rc0、YAML 坏/缺 fail-closed rc2；但**其它 YAML-only/profile 残余仍在**（JSON 缺只覆盖 policy/context/waiver/manifest/kernel shape，其它消费方未逐一验证）。
-- `ci_entry --profile DIR`（B10，已修主链）：主链 **10 步**消费 `GATE_POLICY_OVERRIDE`（`ci_checks`/`name_hygiene`/`manifest_check`/`privacy_scan`/`declarations`/`attack_surface`/`trustroot_gate`/`gate_selftests`/`portability_literals`/`meta_r3`）；非法/不存在 profile rc2；无 `.profile-unconsumed`；`generalization`/`attack_battery` 为非 policy runner，不适用。
-- 第三方 selftest（B11/B13，fail=0）：实测分母 **51**；B13 后第三方矩阵 `total=51 pass=15 fail=0 unverified=36`（5 name-key + 31 fixture-missing）；31 个结构化 UNVERIFIED 依赖接入方仓库级夹具（不装 pass/不装 fail），主仓断言未放宽。
-- **B8 base 快照无锚（已关闭）**：base 快照权威（push `before`/PR base/`GATE_ANCHOR_SHA`）；候选快照不一致须 **base** ledger `snapshot-change`（owner∈governance.owners/未过期/带 reason；候选自批无效）方可通过；无锚默认不可自改，仅 `--local-dev`/`GATE_ALLOW_NO_BASE_SNAPSHOT=1` 显式豁免；W `fd7a1ed`/F `34509ca`；P2-1 关闭。
-- 全量 runner 51 套不含 `tests/ci/test_t12_5_ci_boundary.py`（t12_5 的 82 例由 `ci_entry` 的 ci_boundary 步跑，P2-3）。
-- `t12fix4f` 子步超时已由 120s 调到 300s（CI 修复提交）；并发负载下旧 120s 曾偶发触顶（P2-2 已关闭）；全量耗时以 runner SUMMARY 现读为准（典型区间约 6.5–8.5min）。
+- **YAML-only（B9 后部分修）**：`env_policy` / `attack_surface_check` 已走统一 policy 入口（`checkpolicy.resolve`，缺 JSON 回退 `release-gate.policy.yaml`），纯 YAML-only 无 JSON 端到端 rc0、坏/缺 YAML fail-closed rc2；**其它 YAML-only/profile 消费方未逐一验证（残余）**。
+- **`ci_entry --profile DIR`（C5，迭代16 端到端）**：runner 清 ambient `GATE_POLICY_OVERRIDE`，`--profile` 端到端生效（t13b3 27/27）；缺失/非法 profile rc2；`generalization`/`attack_battery` 为非 policy runner，不适用。
+- **第三方 selftest 矩阵（C6，迭代16 脚本化）**：`tools/gen_third_party_matrix.py` / `make third-party-matrix` 可复跑 RC0；`total=53 pass=16 fail=0 unverified=37`（5 name-key + 32 fixture-missing）；32 个 fixture-missing 依赖接入方仓库级夹具（结构化 unverified，不装 pass/fail）。
+- **base 快照权威（C1，迭代16）**：`snapshot-change` 必须 `target_digest` 精确绑定候选快照（旧无摘要的 `R15-snapshot-b14` 无效；本轮 `R16-snapshot` 绑定 `ca2dc789…`，W `4e3b6fd` → F → A 链）；base 锚必须 40-hex、非 HEAD、且为 HEAD 的严格祖先（`GATE_ANCHOR_SHA=HEAD` 必拒）。
+- **runner 结构化 unverified（C2，迭代16）**：输出 `unverified_name_key` / `unverified_fixture_missing`；required 路径 fixture-missing 不得被 name-key 吞；manifest/registry discovery 捕获 BaseException/SystemExit 空壳 fail-closed；ci_entry 外层步级超时 + 进程组回收。
+- **隐私扫描面（C3，迭代16）**：扫全部 tracked（不再扩展名白名单）；`human_names` 等 unverified 维度进顶层 verdict；portability `@local` 精确 token（不再整类后缀豁免）；`TOTAL 0 / SCANNED 511 / tracked=511 / skipped=0`、`verdict unverified`（`human_names=off`，RC=2）。
+- **`data_subject` / `attack_surface` 锚上下文（C4，迭代16）**：改用被审根或显式上下文（控制面不再恒自锚）。
+- **全量 runner 53 套**不含 `tests/ci/test_t12_5_ci_boundary.py`（t12_5 的 **107** 例由 `ci_entry` 的 ci_boundary 步跑，P2-3）。
+- **runner TMPDIR（B7 已修）**：clean-env 两轮实测（主控，无 key）：scratch 默认 TMPDIR `total=53 pass=48 fail=0 unverified=5 timeout=0` elapsed 468.4s / `TMPDIR=/tmp` 455.4s（验证环境仍推荐 `TMPDIR=/tmp`）。
 - **required 判定器是候选代码（eval8 F-03，P2-3 发布面披露）**：`tools/ci_contract.py` 本身属候选代码——required 判定器与被审对象同源，无法自证；平台残余 F01/F04（及 F06/F10）不可消除，enforce 未启用（shadow-only），列 backlog。
-- **runner TMPDIR（B7 已修，P2-new 关闭）**：默认 TMPDIR 位于 `~/.hermes/cache/scratch`（`~/.hermes` git 工作树内）不再造成 4 项假红（manifest/clone_shape 已 hermetic）；clean-env 默认 TMPDIR 全量 `total=51 pass=46 fail=0 unverified=5 timeout=0 elapsed=450.4s`（验证环境仍推荐 `TMPDIR=/tmp`）。
+- **迭代16 P2 收口**：`CONTROL_EXTRA` 加 `KNOWN_LIMITS.en.md`；blackbox no-key→unverified；`--local-dev` CLI；`GATE_ALLOW` 留痕；evidence 预算派生；regenerate 文案；`--only` 空集非 0。
 - **KB 路由文章**：KB `knowledge-base@7643c33` 的 intent-routing 文章提交锚属 KB 侧历史记录；KB 新 master 变化不在 qing docs 复述。
 
 ## 许可
