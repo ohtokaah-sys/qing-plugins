@@ -994,8 +994,16 @@ def _b6_snapshot_cases(rec):
         # 正例：正常 34 项全 pass rc0 → CI-CONTRACT OK 且 OK 行带快照摘要
         (base / "tools" / "gate" / "expected_ci_snapshot.json").write_text(
             json.dumps(snap_doc), encoding="utf-8")
-        stub_ok = ("import json, sys\nprint(json.dumps(%r))\nsys.exit(0)\n"
-                   % (_ci_doc(full, 0),))
+        # 迭代15-B3/B6：候选必须带真实 STEPS + 快照绑定的执行文件；先复制 plan 引用的文件
+        real_entry = ce._load_repo_tool("ci_entry")
+        for step in snap_doc.get("ci_plan") or []:
+            for rel in (step.get("files") or {}):
+                dst = base / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                if (ROOT / rel).is_file():
+                    shutil.copy2(ROOT / rel, dst)
+        stub_ok = ("import json, sys\nSTEPS = %r\nif __name__ == '__main__':\n    print(json.dumps(%r))\n    sys.exit(0)\n"
+                   % (real_entry.STEPS, _ci_doc(full, 0)))
         (base / "tools" / "ci_entry.py").write_text(stub_ok, encoding="utf-8")
         prok = subprocess.run([PY, str(base / "tools" / "ci_contract.py"), "ci"], cwd=str(base),
                               env=_clean_env(None), capture_output=True, text=True, timeout=60)
@@ -1003,6 +1011,31 @@ def _b6_snapshot_cases(rec):
             prok.returncode == 0 and "CI-CONTRACT OK" in prok.stdout
             and ("snap=%s" % snap_dig[:12]) in prok.stdout,
             "rc=%d out=%s" % (prok.returncode, prok.stdout.strip()[-140:]))
+        # 迭代15-B3/B6 反例：候选保留全部 34 名，把非 JSON 步骤命令换成 ["-c","pass"] → 执行语义红
+        hollow_steps = tuple(
+            (n, c, j) if j else (n, ["-c", "pass"], j) for n, c, j in real_entry.STEPS)
+        stub_hollow = ("import json, sys\nSTEPS = %r\nif __name__ == '__main__':\n    print(json.dumps(%r))\n    sys.exit(0)\n"
+                       % (hollow_steps, _ci_doc(full, 0)))
+        (base / "tools" / "ci_entry.py").write_text(stub_hollow, encoding="utf-8")
+        prh = subprocess.run([PY, str(base / "tools" / "ci_contract.py"), "ci"], cwd=str(base),
+                             env=_clean_env(None), capture_output=True, text=True, timeout=60)
+        rec("r15_b3_hollow_steps_all_names_rc1_red",
+            prh.returncode == 1 and "执行语义不闭合" in prh.stdout,
+            "rc=%d out=%s" % (prh.returncode, prh.stdout.strip()[-140:]))
+        # 反例：候选改检查器文件（tools/ci_checks.py 内容变）→ 执行文件摘要不符红
+        (base / "tools" / "ci_entry.py").write_text(stub_ok, encoding="utf-8")
+        chk = base / "tools" / "ci_checks.py"
+        if chk.is_file():
+            orig = chk.read_bytes()
+            chk.write_bytes(orig + b"\n# tampered\n")
+            prd2 = subprocess.run([PY, str(base / "tools" / "ci_contract.py"), "ci"], cwd=str(base),
+                                  env=_clean_env(None), capture_output=True, text=True, timeout=60)
+            chk.write_bytes(orig)
+            rec("r15_b3_exec_file_digest_mismatch_rc1_red",
+                prd2.returncode == 1 and "执行文件摘要不符" in prd2.stdout,
+                "rc=%d out=%s" % (prd2.returncode, prd2.stdout.strip()[-140:]))
+        else:
+            rec("r15_b3_exec_file_digest_mismatch_rc1_red", False, "tools/ci_checks.py 未复制")
         # base 侧校验（反例 F）：base 已有快照，候选伪造摘要自洽的新快照 → digest 不一致被拒
         grepo = base / "gitrepo"
         (grepo / "tools" / "gate").mkdir(parents=True)
