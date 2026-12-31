@@ -150,12 +150,27 @@ def _load_source_obj(path, repo_root, profile, merge_overlay):
     return fmt, obj
 
 
+def _env_policy_override():
+    """B10：`GATE_POLICY_OVERRIDE`（--profile 物化的已合并 policy 文件）统一入口。
+    只在“对当前仓库根求 policy”时生效（repo_root == cwd），避免污染 selftest 夹具仓。"""
+    p = (os.environ.get("GATE_POLICY_OVERRIDE") or "").strip()
+    if not p or not os.path.isfile(p):
+        return None
+    return p
+
+
 def compile_policy(source=None, *, repo_root=None, profile=None, policy_name="gate-policy.json",
                    merge_overlay=True):
     """唯一编译入口。source: CompiledPolicy | dict | 文件路径 | None（读 repo_root/policy_name）。"""
     if isinstance(source, CompiledPolicy):
         return source
     fmt, src_label = "dict", "<dict>"
+    _ovp = _env_policy_override()
+    _is_root = os.path.abspath(repo_root or ".") == os.path.abspath(os.getcwd())
+    _is_reg = source is None or (isinstance(source, str) and os.path.basename(source) in
+                                 ("gate-policy.json", "release-gate.policy.yaml"))
+    if _ovp and _is_root and _is_reg:
+        source, merge_overlay = _ovp, False
     if isinstance(source, dict):
         obj = copy.deepcopy(source)
         if merge_overlay and repo_root and "identity" not in obj:

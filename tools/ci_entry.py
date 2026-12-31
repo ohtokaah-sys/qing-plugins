@@ -119,8 +119,59 @@ TAG = {"pass": "PASS", "fail": "FAIL", "skip": "SKIP", "unverified": "UNVERIFIED
 LEGAL_STATUS = ("pass", "fail", "skip", "unverified")
 
 
+_RUN_ENV = None   # B10：--profile 物化 override 后传给认得 profile 的消费者子进程（其余步骤不注入）
+
+
 def _run(argv):
-    return subprocess.run([PY] + argv, cwd=str(ROOT), capture_output=True, text=True)
+    return subprocess.run([PY] + argv, cwd=str(ROOT), capture_output=True, text=True, env=_RUN_ENV)
+
+
+# B10：主链步骤分档（只列与 policy 有关步骤）
+PROFILE_AWARE = ("ci_checks", "name_hygiene", "manifest_check")   # 经 compile_policy/load_file 读 GATE_POLICY_OVERRIDE
+PROFILE_DEPENDENT = ("ci_checks", "privacy_scan", "name_hygiene", "declarations", "attack_surface",
+                     "manifest_check", "trustroot_gate", "gate_selftests", "generalization",
+                     "attack_battery", "portability_literals", "meta_r3")
+
+
+def _prepare_profile_override(profile):
+    """B10：--profile DIR|名 → 校验 overlay + 物化已合并 policy JSON 到临时文件。
+    返回 (path, "") 或 (None, 原因)。任何不合法都显式报错（不静默退默认 policy）。"""
+    import tempfile
+    root = str(ROOT)
+    env = dict(os.environ)
+    env["PYTHONPATH"] = root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    code = """
+import json
+from tools.gate import profile as pm
+from tools.gate import compiled_policy as cp
+from tools.gate import policy as pol
+ovp = pm.resolve_overlay_file(%r, %r, None)
+if not ovp:
+    print(json.dumps({'err': '找不到 profile overlay：%%s（--profile 需为含 policy_overlay.json 的目录或 profile 名）' %% (%r,)}))
+else:
+    try:
+        pm.parse_overlay_bytes(open(ovp, 'rb').read())
+        obj = dict(cp.compile_policy(repo_root=%r, profile=%r))
+        errs, _w = pol.validate_obj(obj)
+        if errs:
+            print(json.dumps({'err': 'profile 合并后 policy schema 校验失败：' + '; '.join(errs[:3])}))
+        else:
+            print(json.dumps({'obj': obj}, ensure_ascii=False))
+    except Exception as e:
+        print(json.dumps({'err': 'profile overlay 校验/合并失败：%%s' %% (e,)}))
+""" % (root, profile, profile, root, profile)
+    try:
+        r = subprocess.run([PY, "-c", code], cwd=root, capture_output=True, text=True, env=env, timeout=60)
+        data = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
+    except Exception as exc:  # noqa: BLE001  # reason: 解析/子进程失败一律 fail-closed
+        return None, "profile 解析失败：%r" % (exc,)
+    if data.get("err") or "obj" not in data:
+        return None, data.get("err") or (r.stderr.strip()[-300:] or "profile 解析失败")
+    td = tempfile.mkdtemp(prefix="ci-profile-")
+    path = os.path.join(td, "policy.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data["obj"], f, ensure_ascii=False, indent=1)
+    return path, ""
 
 
 def _tail(text):
@@ -357,6 +408,16 @@ def main(argv):
     text = not args.json
 
     chosen = [s[0] for s in ALL_STEPS if s[0] in selected]
+    # B10：--profile 在主链不再静默忽略——合法则物化合并 policy 经 GATE_POLICY_OVERRIDE 下传给消费者；
+    # 不合法 rc2 显式拒绝；读 policy 但没接 override 的步骤记 unverified（rc→2），不静默。
+    global _RUN_ENV
+    profile_override, profile_label = None, ""
+    if args.profile:
+        profile_override, perr = _prepare_profile_override(args.profile)
+        if perr:
+            print("ERROR --profile %s：%s" % (args.profile, perr), file=sys.stderr)
+            return 2
+        profile_label = str(args.profile)
     anchor_sha, anchor_info = _resolve_anchor_once(ci_trusted=args.ci_trusted, event_name=args.event_name)
     if text:
         print("anchor: %s (%s)" % (anchor_sha or "UNVERIFIED", anchor_info))
@@ -382,10 +443,16 @@ def main(argv):
             print("== [%d/%d] %s: %s ==" % (chosen.index(name) + 1, len(chosen), name,
                                             _fmt(step_argv)))
         step_argv = _inject_anchor(name, step_argv, anchor_sha)
+        _RUN_ENV = dict(os.environ, GATE_POLICY_OVERRIDE=profile_override) if (profile_override and name in PROFILE_AWARE) else None
         try:
             got, step_rc = _jsonable(name, step_argv) if jsonable else _plain(name, step_argv, text)
         except OSError as exc:
             got, step_rc = [{"name": name, "status": "fail", "detail": "起不来：%s" % exc}], 2
+        finally:
+            _RUN_ENV = None
+        if profile_override and name in PROFILE_DEPENDENT and name not in PROFILE_AWARE:
+            got.append({"name": name + ".profile-unconsumed", "status": "unverified",
+                        "detail": "B10 残余：该步骤读 policy 但未接 GATE_POLICY_OVERRIDE 统一入口，--profile 覆盖对它未生效"})
         if step_rc != 0 and not any(c["status"] in ("fail", "unverified") for c in got):
             if step_rc == 2:
                 got.append({"name": name + ".step-rc", "status": "unverified",
@@ -418,16 +485,29 @@ def main(argv):
     # 迭代10-T4 三态出口：有 fail → 1；否则有 unverified → 2；全 pass（可含 skip）→ 0
     rc = 1 if summary["fail"] else (2 if summary["unverified"] else 0)
     if args.json:
-        print(json.dumps({"checks": records, "summary": summary, "rc": rc,
-                          "partial": partial, "unverified": summary["unverified"],
-                          "anchor": anchor_sha or "", "head": _head_sha()},
-                         ensure_ascii=False))
+        _out = {"checks": records, "summary": summary, "rc": rc,
+                "partial": partial, "unverified": summary["unverified"],
+                "anchor": anchor_sha or "", "head": _head_sha()}
+        if profile_label:
+            _out["profile"] = profile_label
+        print(json.dumps(_out, ensure_ascii=False))
     else:
         if partial:
             print("NOTE 部分执行（--only）：未选步骤记 skip，skip 不导致非 0；JSON 模式下带 partial=true")
         print("SUMMARY pass=%d fail=%d unverified=%d skip=%d of %d checks"
               % (summary["pass"], summary["fail"], summary["unverified"],
                  summary["skip"], summary["total"]))
+        if profile_label:
+            print("profile=%s steps_using_override=%s steps_unverified=%s"
+                  % (profile_label,
+                     ",".join(n for n in PROFILE_AWARE if n in chosen) or "none",
+                     ",".join(n for n in PROFILE_DEPENDENT if n in chosen and n not in PROFILE_AWARE) or "none"))
+    if profile_override:
+        try:
+            os.unlink(profile_override)
+            os.rmdir(os.path.dirname(profile_override))
+        except OSError:
+            pass
     return rc
 
 

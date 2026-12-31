@@ -58,6 +58,12 @@ def validate_obj(obj, schema=None):
 
 def load_file(path):
     """成功返 Policy；失败抛 PolicyError（rc=2 校验失败 / rc=3 读取或 schema 损坏）。"""
+    # B10：GATE_POLICY_OVERRIDE（--profile 物化合并 policy）统一入口；只对当前仓库根的默认 policy 生效
+    _ovp = (os.environ.get("GATE_POLICY_OVERRIDE") or "").strip()
+    if (_ovp and os.path.isfile(_ovp)
+            and os.path.basename(str(path)) in ("gate-policy.json", "release-gate.policy.yaml")
+            and os.path.abspath(os.path.dirname(os.path.abspath(str(path)))) == os.path.abspath(os.getcwd())):
+        path = _ovp
     try:
         with open(path, "rb") as f:
             raw = f.read()
