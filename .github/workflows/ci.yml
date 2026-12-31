@@ -41,7 +41,7 @@ jobs:
         run: make ci-degenerate
 
   full:
-    timeout-minutes: 40   # T12-3 A：默认链含 manifest_check + 51 套 gate selftests（模块 50 + 聚合 selftest.py，以 runner total 现读为准），显式超时预算
+    timeout-minutes: 40   # R15-B6：与 timeouts.py CI_FULL_JOB_TIMEOUT_MIN 逐值一致（t13b1_selftest 校验）；含 manifest_check + 51 套 gate selftests
     # make ci 全量 = ci_checks + gen_baseline --check（本机 HOME 与空白 HOME 两口径）+ 退化态夹具。
     # 迭代8-R3：ci_entry 默认链已追加 meta_r3（registry 完备性/类变体）与 name_hygiene（名称卫生守卫），
     # 二者红时 make ci 非 0（不再出现「元测试红了 ci_entry 仍 23/23」—— 0 引用 → 已接线）。
@@ -68,7 +68,7 @@ jobs:
         run: python -m pip install --quiet pyyaml && python -c "import yaml; print('pyyaml', yaml.__version__)"
       - name: make ci（候选树无 key；T12-3 契约守卫）
         run: python3 tools/ci_contract.py ci
-        timeout-minutes: 35   # 迭代13-R13-b6：ci_entry 全链（含 51 套 gate selftests）单步预算 35min；job 40min 留 5min 收尾
+        timeout-minutes: 35   # R15-B6：ci_entry 全链单步预算 35min（与 timeouts.py CI_FULL_STEP_TIMEOUT_MIN 一致，t13b1_selftest 校验）；job 40min 留 5min 收尾
         env:
           PYTHONDONTWRITEBYTECODE: "1"
           GATE_CI_TRUSTED: "1"   # B2b 7-N04：可信 CI 显式信任（等价 --ci-trusted；本地默认不设=不授信）
@@ -80,7 +80,7 @@ jobs:
   # 不会静默跑到 15/18）。fetch-depth: 0 是 git 元数据检查要全历史（--all）。
   evidence:
     runs-on: ubuntu-latest
-    timeout-minutes: 40   # T12-3 A：evidence 内含 make ci 全链，显式超时预算
+    timeout-minutes: 45   # R15-B6：evidence 内含 make-ci 全链（预算 1800s）+ 其余 18 项；与 tools/gate/timeouts.py CI_EVIDENCE_JOB_TIMEOUT_MIN 逐值一致（t13b1_selftest 校验）
     # T12-5：同 full——执行候选树的步骤无 key；make-ci 的 rc=2/fail=0/unverified>0 由
     # ci_contract 按 T12-3 契约校验，不把 UNVERIFIED 折成 FAIL 或 PASS。
     steps:
@@ -100,7 +100,7 @@ jobs:
         run: python -m pip install --quiet pyyaml && python -c "import yaml; print('pyyaml', yaml.__version__)"
       - name: make evidence（候选树无 key；T12-3 契约守卫）
         run: python3 tools/ci_contract.py evidence
-        timeout-minutes: 35   # 迭代13-R13-b6：evidence 内含 make ci 全链重跑，单步预算 35min；job 40min 留 5min 收尾
+        timeout-minutes: 40   # R15-B6：evidence 单步预算 2400s > make-ci 子预算 1800s（timeouts.py 单源，t13b1_selftest 逐值校验）；job 45min 留 5min 收尾
         env:
           PYTHONDONTWRITEBYTECODE: "1"
           GATE_CI_TRUSTED: "1"   # B2b 7-N04：可信 CI 显式信任（等价 --ci-trusted；本地默认不设=不授信）

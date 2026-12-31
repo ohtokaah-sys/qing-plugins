@@ -19,7 +19,8 @@ _TOOLS_DIR = os.path.join(ROOT, "tools")
 if _TOOLS_DIR not in sys.path:
     sys.path.append(_TOOLS_DIR)
 from gate.proc import run_with_group_kill  # noqa: E402  # reason: sys.path 在 ROOT 确定后才追加 tools/
-DEFAULT_TIMEOUT = 300   # 本机实测 t2/t4c1/t4dfix4a >150s；300s/模块预算
+from gate.timeouts import GATE_SELFTEST_MODULE_TIMEOUT_S  # noqa: E402  # reason: 预算单源（timeouts.py）
+DEFAULT_TIMEOUT = GATE_SELFTEST_MODULE_TIMEOUT_S   # R15-B6：每模块预算来自 timeouts.py 单源（原独立字面量 300）
 # 结构化标记：整行以独立 UNVERIFIED(name-key) 开头（可跟冒号/空白/行尾）；不从自由文本任意位置猜
 _RE_KEY_MARKER = re.compile(r"^UNVERIFIED\(name-key\)(?:[:：\s]|$)")
 # 真实失败行：行首 FAIL（FAIL / FAIL: / FAIL| / FAIL 空格 等）；任何一条都不得归 unverified

@@ -23,8 +23,26 @@ DATA_SUBJECT_PROBES = 7
 # 普通 checker 子进程默认预算（未声明探针预算的 checker）
 SIMPLE_CHECK_TIMEOUT_S = 120
 
-# evidence.py 每条外部命令预算（原 make evidence 900s 口径，集中到此）
+# evidence.py 每条外部命令的默认预算（原 make evidence 900s 口径，集中到此；非整链目标走它）
 EVIDENCE_CMD_TIMEOUT_S = 900
+
+# ---- 迭代15-B6：evidence / CI 预算闭合（单源）----
+# 实测（审计/慢机）：gate_selftests 整链 400–1060s；make ci 整链最慢 1455s（含 51 套 selftests）。
+# evidence 里的 make-ci 是整链子项，不能沿用 900s 单命令预算（实测超时）。
+MEASURED_GATE_SELFTESTS_SLOW_S = 1060
+MEASURED_MAKE_CI_SLOW_S = 1455
+EVIDENCE_MAKE_CI_TIMEOUT_S = 1800   # 覆盖实测 1455s + 余量，且必须 < CI steps 预算（evidence_budget_errors 校验）
+# 按目标名查 evidence 外部命令预算；未声明的目标走 EVIDENCE_CMD_TIMEOUT_S
+EVIDENCE_TARGET_TIMEOUTS = {"make-ci": EVIDENCE_MAKE_CI_TIMEOUT_S}
+
+# run_gate_selftests.py 每模块默认预算（原独立字面量 300，迁到此处单源；runner 直接 import）
+GATE_SELFTEST_MODULE_TIMEOUT_S = 300
+
+# .github/workflows/ci.yml 的 timeout-minutes（分钟）——两处必须逐值一致（t13b1_selftest 读 ci.yml 比对）
+CI_FULL_STEP_TIMEOUT_MIN = 35
+CI_FULL_JOB_TIMEOUT_MIN = 40
+CI_EVIDENCE_STEP_TIMEOUT_MIN = 40   # evidence 整链 = make-ci(≤1800s) + 其余 18 项，留出余量
+CI_EVIDENCE_JOB_TIMEOUT_MIN = 45
 
 # 对外顶层 rc 契约（T13 B1）：只允许 0/1/2
 TOP_RC = (0, 1, 2)
@@ -80,6 +98,40 @@ def effective_timeout_s(check_id_or_mod, override=None):
     if override is not None:
         return override
     return check_budget_s(check_id_or_mod)
+
+
+def evidence_cmd_timeout_s(target_name=None):
+    """evidence 外部命令预算：按目标名查 EVIDENCE_TARGET_TIMEOUTS，未声明 → EVIDENCE_CMD_TIMEOUT_S。"""
+    if target_name is None:
+        return EVIDENCE_CMD_TIMEOUT_S
+    return EVIDENCE_TARGET_TIMEOUTS.get(str(target_name), EVIDENCE_CMD_TIMEOUT_S)
+
+
+def evidence_budget_errors(evidence_make_ci_s=None, ci_step_min=None, ci_job_min=None,
+                           measured_make_ci_s=None, runner_default_s=None):
+    """元测试不变量：evidence make-ci 预算覆盖实测慢机、严格小于 CI 步骤预算；runner 默认值来自本模块。
+
+    入参可覆盖（模拟「只改一处预算」→ 必须返回错误清单，不许静默绿）。
+    """
+    errs = []
+    ev = EVIDENCE_MAKE_CI_TIMEOUT_S if evidence_make_ci_s is None else evidence_make_ci_s
+    step_min = CI_EVIDENCE_STEP_TIMEOUT_MIN if ci_step_min is None else ci_step_min
+    job_min = CI_EVIDENCE_JOB_TIMEOUT_MIN if ci_job_min is None else ci_job_min
+    measured = MEASURED_MAKE_CI_SLOW_S if measured_make_ci_s is None else measured_make_ci_s
+    runner = GATE_SELFTEST_MODULE_TIMEOUT_S if runner_default_s is None else runner_default_s
+    if ev < measured:
+        errs.append("evidence make-ci budget %ss < measured slow %ss" % (ev, measured))
+    if ev < MEASURED_GATE_SELFTESTS_SLOW_S:
+        errs.append("evidence make-ci budget %ss < measured selftests slow %ss" % (ev, MEASURED_GATE_SELFTESTS_SLOW_S))
+    if step_min * 60 <= ev:
+        errs.append("evidence make-ci budget %ss >= CI step budget %ss (raise ci.yml timeout-minutes)"
+                    % (ev, step_min * 60))
+    if job_min <= step_min:
+        errs.append("CI job timeout %smin <= step timeout %smin" % (job_min, step_min))
+    if runner <= 0 or runner != GATE_SELFTEST_MODULE_TIMEOUT_S:
+        errs.append("runner default %ss != GATE_SELFTEST_MODULE_TIMEOUT_S %ss (must derive)" %
+                    (runner, GATE_SELFTEST_MODULE_TIMEOUT_S))
+    return errs
 
 
 def budget_errors(probe_counts=None, outer_default_s=None):

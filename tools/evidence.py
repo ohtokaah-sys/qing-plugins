@@ -229,10 +229,11 @@ def _target_verdict(name, marker, p, line, sec):
 
 def check_targets():
     for name, cmd, marker in TARGETS:
+        budget = _TO.evidence_cmd_timeout_s(name)   # R15-B6：按目标名取 timeouts.py 单源预算（make-ci 1800s）
         try:
-            p, sec = run(cmd)
+            p, sec = run(cmd, timeout=budget)
         except subprocess.TimeoutExpired:
-            record(name, False, "超时 %ss" % _TO.EVIDENCE_CMD_TIMEOUT_S)
+            record(name, False, "超时 %ss" % budget)
             continue
         line = pick(p.stdout, marker)
         ok, ev, unv = _target_verdict(name, marker, p, line, sec)
