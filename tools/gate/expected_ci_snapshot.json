@@ -61,7 +61,7 @@
     }
    ],
    "files": {
-    "tools/privacy_scan.py": "0a9f21070a1a0d71d83cd678378f9ebffc9329e858b6f4f5a30d6f9e9801f2b5"
+    "tools/privacy_scan.py": "93a5825bbe748021242cebf454f6f539b85bbaa662f78f2978ad1e711e4d4cf7"
    },
    "jsonable": true,
    "name": "privacy_scan"
@@ -98,8 +98,8 @@
     }
    ],
    "files": {
-    "tests/ci/test_ci_checks_degenerate.py": "bb492ce5bc56dac01b67151cf86a99ef004ae40ff051029c157c49566dc275c5",
-    "tests/ci/test_ci_entry_contract.py": "3b810cef369f6617f5bd1c46b2b16b6f12508b4b06c8d26b10f19979c465a62b"
+    "tests/ci/test_ci_checks_degenerate.py": "fa35fd7807622f660ff8f85d4c43b635fba4e749e65b0cb5312e87775db2dd2f",
+    "tests/ci/test_ci_entry_contract.py": "d4dabbe50922cedbd02992d6e44673653ba97ec451e331028abba9c0c110287b"
    },
    "jsonable": false,
    "name": "degenerate"
@@ -228,7 +228,7 @@
     }
    ],
    "files": {
-    "tools/attack_surface_check.py": "4bcd731e64a543a74f04d57e36f41730e12384733b1e218c7d7b5fce777f0302"
+    "tools/attack_surface_check.py": "be8a6e05c3490cc79cd7cf25ba86c157da602acd2d75bdcb6c4763702a8b918e"
    },
    "jsonable": false,
    "name": "attack_surface"
@@ -276,7 +276,7 @@
     }
    ],
    "files": {
-    "tools/run_gate_selftests.py": "10c19715dbcc1f84c4f1de7664325b42ca4294ab3195354bc6c29857c5d81f03"
+    "tools/run_gate_selftests.py": "3a31adf59e7bc29c1d0b2668e3bae7fb36c0ec4d2f30d4936ab8b062708fd4f8"
    },
    "jsonable": false,
    "name": "gate_selftests"
@@ -291,7 +291,7 @@
     }
    ],
    "files": {
-    "tests/ci/test_t12_5_ci_boundary.py": "f1c3e44891b2c446b555f044621a30d68a4fba8f426c70d3f14fe24b4b2abde3"
+    "tests/ci/test_t12_5_ci_boundary.py": "c5a5716f3adc8e23fdf509594902035519a066fb545ac193e0dbb5503b4e5337"
    },
    "jsonable": false,
    "name": "ci_boundary"
@@ -353,7 +353,7 @@
     }
    ],
    "files": {
-    "tools/check_portability_literals.py": "ddc1ba88288c2d12c2318e94c91e49b618d46480ca0d5243031a6a379802a9dd"
+    "tools/check_portability_literals.py": "568331267bb6605ec26bff91fe4c02f72372b06455da583acfbf743e4dfd6ab1"
    },
    "jsonable": false,
    "name": "portability_literals"
@@ -410,8 +410,8 @@
   "baseline-degenerate-skip",
   "baseline-degenerate-cases"
  ],
- "regenerate": "python3 tools/ci_contract.py --print-snapshot > tools/gate/expected_ci_snapshot.json (base side only; candidate edits -> control_plane rc=2)",
+ "regenerate": "python3 tools/ci_contract.py --print-snapshot > tools/gate/expected_ci_snapshot.json (base side only; candidate snapshot edits need base ledger snapshot-change approval bound to the candidate target_digest, otherwise fail-closed rc=2)",
  "schema": "expected-ci-snapshot-2",
- "sha256": "1c98ab75e36a842f10e91c0b2b8cc7595dd1f8901f6c058eec63ab6c2312ef8b",
+ "sha256": "ca2dc789419ec0200a819174852751ef56460e62c0855e3bc19ce8d59ba6aa07",
  "source": "base control-plane snapshot of ci_entry.STEPS(x jsonable CHECKS) + evidence.ITEM_TABLE"
 }
