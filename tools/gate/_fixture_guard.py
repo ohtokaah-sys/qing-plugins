@@ -1,10 +1,10 @@
 """_fixture_guard.py — R15-B13 第三方仓夹具缺失守卫。
 
-第三方仓只带 tools/+packages/+_gate_loader.py，不带 qing 仓级夹具
-（.github/ approvals/ tests/ docs/ release-gate.policy.yaml gate-manifest.json profile/qing）。
+第三方仓只带 tools/+packages/+_gate_loader.py，不带宿主仓的仓库级夹具
+（.github/ approvals/ tests/ docs/ release-gate.policy.yaml gate-manifest.json profile/<name>）。
 依赖这些夹具的 selftest 在夹具缺失时输出结构化 UNVERIFIED(fixture-missing) 并 exit 2，
 由 run_gate_selftests.py 归类 unverified(fixture-missing)——不装红（fail）不装绿（pass）。
-qing 主仓夹具齐全 → 本守卫全部放行，原断言路径不变。
+宿主仓夹具齐全 → 本守卫全部放行，原断言路径不变。
 """
 import os
 import subprocess
