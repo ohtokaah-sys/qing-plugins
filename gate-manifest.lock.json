@@ -2,11 +2,11 @@
  "digests": {
   "ci": "f1fb2b57840e9088470266f762b1c455a7a93d1a12c796dc1766dc18da81b462",
   "contracts": "b6b1b9526e29def3144e42134d510bf08462049d62f731191645a5fde0fc5712",
-  "gate_source": "255e236bbb9544d8ab5a9819865a78684176002edc7a9a58893ee7bc9a350524",
+  "gate_source": "669b64aca4d6556b6aaffc62c606dcc138cbb937deb63ae01baefa130249f6ac",
   "makefile": "a17e4b2511ace76ac4a1245f4f3701bcbe3aef93e7ff80bf7347d3912ea98ee9",
   "policy": "235a512f229dc79191dac246efa75127334e9e0ef435bd12611909c24cf08570",
   "schema": "4a8e5bdbe910ee88bc9e1606d468c2419313c6f2cbff81a9991f173813b144b5",
-  "source_digest": "e1f3bb08b14645c0fa84e4aa5be1222cb2ec4762c326ffb29b663b3cd0b53a1c"
+  "source_digest": "8230c60ce1ac3bc3c114d05b57e77e8641bced819112f5370192802b36f30487"
  },
  "item_ids": [
   "check:gate.data_subject",
@@ -43,7 +43,7 @@
   "policy:verdicts",
   "policy:version"
  ],
- "manifest_sha256": "9f20a135205bcdb711df517503d2402dbc52d28ab077aba209ab0ecd415c31f6",
+ "manifest_sha256": "0ad819fee488e530612916b4c3baeaadf4571cedc979032521facf908506ddc2",
  "required": {
   "advisory_checks": [
    "schema.fields_consumed",
