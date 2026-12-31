@@ -568,4 +568,4 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
 - **修法（可解释 token 策略）**：`GENERIC_SHAPE_TOKENS` 通用词表 + `_shape_token_significant`（分量按 `[-_.]` 拆子词，长度≥3 的子词**全部**在表内 ⇒ 通用分量，不作形状字面）。完整 slug 仅在含 ≥1 个非通用子词时才扫（全通用占位 slug 如 acme/widget 不扫）；profile 同规则（`_namespace_tokens`：`default`/`acme` 等通用 profile 词不扫，本仓 `qing` 仍扫）。
 - **未放宽的本仓字面**：`ohtokaah-sys/qing-plugins` 的完整串、owner、repo、profile 全部照旧拦红；混搭反例 `acme/qing-plugins`、`ohtokaah-sys/widget` 也仍红（已入 selftest）。
 - **夹具**：`tools/gate/t12fix6b_selftest.py` 新增 9 例（5 个通用 slug 绿 + 全通用占位串绿 + 通用 profile 绿 + 2 个混搭反例红）→ 28/28 变 37/37。
-- **残余**：若真仓 slug 本身就是纯通用词（如 `myorg/tools` 的 repo 分量 `tools`），该分量不再单独扫，但完整 slug 与 owner 分量仍扫；通用词表见检查器内 `GENERIC_SHAPE_TOKENS`，新增通用词需改表并补夹具。
+- **残余**：若真仓 slug 本身就是纯通用词（如 myorg/tools 的 repo 分量 tools（示例 slug，非仓内路径）），该分量不再单独扫，但完整 slug 与 owner 分量仍扫；通用词表见检查器内 `GENERIC_SHAPE_TOKENS`，新增通用词需改表并补夹具。

@@ -46,7 +46,7 @@
     }
    ],
    "files": {
-    "tools/ci_checks.py": "ab8363c76c9dab829030a5da0139ee1dd02d0a380b73e1cb4c32cc1c355e7292"
+    "tools/ci_checks.py": "17a914cfaa55716cfd50d17b52f61a620683424035ea7da50e35874fc4bf2a45"
    },
    "jsonable": true,
    "name": "ci_checks"
@@ -61,7 +61,7 @@
     }
    ],
    "files": {
-    "tools/privacy_scan.py": "c8de1893fac7c2c4e21f50841c8e062e541892e995c82b79d0dd6e112faca408"
+    "tools/privacy_scan.py": "aa9aebcfd3fe4d8fde736ef7f7bd6e2ce8ea473ad0e9ab8963cca12963ffebd5"
    },
    "jsonable": true,
    "name": "privacy_scan"
@@ -276,7 +276,7 @@
     }
    ],
    "files": {
-    "tools/run_gate_selftests.py": "253f574fb3dc2a5ef766bc4318fb8a84567cf317f7c1a65db0b1ceb8aa64a664"
+    "tools/run_gate_selftests.py": "7003fe7a309dd1e2faa687a2f98f078ac59e4d3ea414f1eb1a83b69fd0368d44"
    },
    "jsonable": false,
    "name": "gate_selftests"
@@ -291,7 +291,7 @@
     }
    ],
    "files": {
-    "tests/ci/test_t12_5_ci_boundary.py": "a147dc831b8e4b7ad2c5f6f9e48a5fb9fd42a199ea1e7b11e1e5dac2661c4288"
+    "tests/ci/test_t12_5_ci_boundary.py": "37785dfe4cdcb20f829412c1f395c90e525c7f3c9f8cca084d4ed704665e4f83"
    },
    "jsonable": false,
    "name": "ci_boundary"
@@ -412,6 +412,6 @@
  ],
  "regenerate": "python3 tools/ci_contract.py --print-snapshot > tools/gate/expected_ci_snapshot.json (base side only; candidate edits -> control_plane rc=2)",
  "schema": "expected-ci-snapshot-2",
- "sha256": "0978b90a712023659a6c84912322068769df9409df9c6c0c8747dcc2440a7033",
+ "sha256": "2edb19f965760af7d615e7255a36256365fce808065f889857802f1070596b04",
  "source": "base control-plane snapshot of ci_entry.STEPS(x jsonable CHECKS) + evidence.ITEM_TABLE"
 }
