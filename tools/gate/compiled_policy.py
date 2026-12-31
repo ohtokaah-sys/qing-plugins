@@ -159,17 +159,28 @@ def _env_policy_override():
     return p
 
 
+def _policy_override_applies(source, repo_root):
+    """B10：GATE_POLICY_OVERRIDE 只对“当前仓库根 + 默认 policy 文件/None”生效。"""
+    ovp = _env_policy_override()
+    if not ovp:
+        return None
+    if os.path.abspath(repo_root or ".") != os.path.abspath(os.getcwd()):
+        return None
+    if source is None:
+        return ovp
+    if isinstance(source, str) and os.path.basename(source) in ("gate-policy.json", "release-gate.policy.yaml"):
+        return ovp
+    return None
+
+
 def compile_policy(source=None, *, repo_root=None, profile=None, policy_name="gate-policy.json",
                    merge_overlay=True):
     """唯一编译入口。source: CompiledPolicy | dict | 文件路径 | None（读 repo_root/policy_name）。"""
     if isinstance(source, CompiledPolicy):
         return source
     fmt, src_label = "dict", "<dict>"
-    _ovp = _env_policy_override()
-    _is_root = os.path.abspath(repo_root or ".") == os.path.abspath(os.getcwd())
-    _is_reg = source is None or (isinstance(source, str) and os.path.basename(source) in
-                                 ("gate-policy.json", "release-gate.policy.yaml"))
-    if _ovp and _is_root and _is_reg:
+    _ovp = _policy_override_applies(source, repo_root)
+    if _ovp:
         source, merge_overlay = _ovp, False
     if isinstance(source, dict):
         obj = copy.deepcopy(source)

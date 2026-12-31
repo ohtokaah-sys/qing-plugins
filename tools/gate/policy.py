@@ -56,14 +56,20 @@ def validate_obj(obj, schema=None):
     return errs, warnings
 
 
-def load_file(path):
-    """成功返 Policy；失败抛 PolicyError（rc=2 校验失败 / rc=3 读取或 schema 损坏）。"""
-    # B10：GATE_POLICY_OVERRIDE（--profile 物化合并 policy）统一入口；只对当前仓库根的默认 policy 生效
-    _ovp = (os.environ.get("GATE_POLICY_OVERRIDE") or "").strip()
-    if (_ovp and os.path.isfile(_ovp)
-            and os.path.basename(str(path)) in ("gate-policy.json", "release-gate.policy.yaml")
-            and os.path.abspath(os.path.dirname(os.path.abspath(str(path)))) == os.path.abspath(os.getcwd())):
-        path = _ovp
+def _env_override_path(path):
+    """B10：GATE_POLICY_OVERRIDE（--profile 物化合并 policy）只对当前仓库根的默认 policy 生效。"""
+    ovp = (os.environ.get("GATE_POLICY_OVERRIDE") or "").strip()
+    if not ovp or not os.path.isfile(ovp):
+        return path
+    if os.path.basename(str(path)) not in ("gate-policy.json", "release-gate.policy.yaml"):
+        return path
+    if os.path.abspath(os.path.dirname(os.path.abspath(str(path)))) != os.path.abspath(os.getcwd()):
+        return path
+    return ovp
+
+
+def _read_policy_obj(path):
+    """读 policy 文件原文并解析成 dict（JSON 或 YAML）。"""
     try:
         with open(path, "rb") as f:
             raw = f.read()
@@ -78,6 +84,13 @@ def load_file(path):
             obj = json.loads(_text)
     except Exception as e:  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
         raise PolicyError(["$: policy is not valid JSON/YAML: %s" % (e,)])
+    return raw, obj
+
+
+def load_file(path):
+    """成功返 Policy；失败抛 PolicyError（rc=2 校验失败 / rc=3 读取或 schema 损坏）。"""
+    path = _env_override_path(path)
+    raw, obj = _read_policy_obj(path)
     # T6b2a：profile overlay（identity/scope）覆盖合并（旧自包含 policy 无 overlay 时行为不变）
     _ov_raw = None
     try:
