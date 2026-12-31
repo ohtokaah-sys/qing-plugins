@@ -397,6 +397,8 @@ def _status_line_keep(ln):
     """T4d-fix5 P2-2：只过滤 __pycache__/*.pyc 与被 ignore 的 .log（tracked .log 修改必须 dirty）。"""
     if "__pycache__" in ln or ln.rstrip().endswith(".pyc"):
         return False
+    if ln.startswith("!! ") and (".pytest_cache" in ln or ".bak." in ln or ln.rstrip().endswith(".bak")):
+        return False
     return not (ln.startswith("!! ") and ln.rstrip().endswith(".log"))
 
 
