@@ -225,6 +225,37 @@ def _tail(text):
     return lines[-1] if lines else ""
 
 
+def _structured_detail(text):
+    """迭代16-S2：优先保留结构化 SUMMARY 行（分类计数全在里头），没有才退回尾行。"""
+    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+    if not lines:
+        return ""
+    sums = []
+    for ln in lines:
+        if ln.startswith("SUMMARY ") and ln not in sums:
+            sums.append(ln)
+    return " | ".join(sums) if sums else lines[-1]
+
+
+def _augment_unverified_detail(detail, data):
+    """迭代16-S2：把子检查器 JSON 里的结构化 unverified reason_code 带进 detail，
+    ci_contract 才能按精确 reason 判声明式 unverified（不让 human_names=off 被其它
+    unverified 原因借壳通过，也不丢分类）。"""
+    extras = []
+    dims = data.get("dimensions")
+    if isinstance(dims, dict):
+        for _k, v in sorted(dims.items()):
+            if isinstance(v, dict) and v.get("status") == "unverified":
+                extras.append("reason_code=%s" % (v.get("reason_code") or "UNVERIFIED_DIMENSIONS"))
+    cov = data.get("coverage")
+    if isinstance(cov, dict) and cov.get("reason_code"):
+        extras.append("reason_code=%s" % cov.get("reason_code"))
+    for e in extras:
+        if e not in detail:
+            detail = (detail + " | " + e) if detail else e
+    return detail
+
+
 def _head_sha():
     """本仓 HEAD sha（迭代15-B2：写进 --json 供 ci_contract 做锚/head 绑定）；无 git/失败 → 非 40hex 哨兵。"""
     try:
@@ -267,8 +298,10 @@ def _jsonable(name, argv, timeout_s):
                             "detail": "非法 status %r（只允许 %s）：%s"
                                       % (raw, "|".join(LEGAL_STATUS), str(c.get("detail") or "")[:150])})
             continue
-        records.append({"name": item, "status": raw,
-                        "detail": str(c.get("detail") or "")})
+        detail = str(c.get("detail") or "")
+        if raw == "unverified":
+            detail = _augment_unverified_detail(detail, data)
+        records.append({"name": item, "status": raw, "detail": detail})
     if not records:
         records = [{"name": name, "status": "fail",
                     "detail": "子检查器给了空 checks：0 项检查不算通过"}]
@@ -326,13 +359,13 @@ def _plain(name, argv, echo, timeout_s):
     text = "\n".join(chunks)
     if echo and text:
         print(text)
-    detail = _tail(text) or "（无输出）"
+    detail = _structured_detail(text) or "（无输出）"
     if bad:
         # 迭代10-T4：步骤 rc=2 = UNVERIFIED（无法核）≠ FAIL（真违规）
         st = "unverified" if bad[1] == 2 else "fail"
         return [{"name": name, "status": st,
-                 "detail": "%s | %s" % (bad[0], detail[:200])}], bad[1]
-    return [{"name": name, "status": "pass", "detail": "rc=0 | %s" % detail[:200]}], 0
+                 "detail": "%s | %s" % (bad[0], detail[:400])}], bad[1]
+    return [{"name": name, "status": "pass", "detail": "rc=0 | %s" % detail[:400]}], 0
 
 
 _TRUST_ENV = "GATE_CI_TRUSTED"     # 显式信任开关：仅可信 CI workflow 步骤设 "1"（等价 CLI --ci-trusted）；读取用字面量（attack_surface env 发现需 literal）

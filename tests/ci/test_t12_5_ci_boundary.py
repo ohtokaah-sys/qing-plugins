@@ -334,13 +334,22 @@ _CI_UNV_DETAILS = {
                      "UNVERIFIED(name-key)：hmac-sha256 别名需要 GATE_NAME_ALIAS_KEY"),
     "declarations": ("tools/gen_declarations.py --check rc=2（期望 0） | "
                      "UNVERIFIED UNVERIFIED(name-key)：名称别名 HMAC key 缺失或不匹配"),
+    # 迭代16-S2：SUMMARY 末尾追加结构化分类计数（fixture-missing 不再被 no-key 吞并）
     "gate_selftests": ("tools/run_gate_selftests.py rc=2（期望 0） | "
                        "SUMMARY selftests total=51 pass=46 fail=0 unverified=5 timeout=0 "
-                       "elapsed=10.0s key=unset"),
+                       "elapsed=10.0s key=unset unverified_name_key=5 unverified_fixture_missing=0"),
+    "privacy_scan": ("TOTAL 0 | SCANNED 42 person_rule=off tracked=n.a. human_names=off skipped=0"
+                     " | reason_code=HUMAN_NAMES_OFF"),
 }
+_FIXTURE_MISSING_SUMMARY = (
+    "tools/run_gate_selftests.py rc=2（期望 0） | "
+    "SUMMARY selftests total=51 pass=45 fail=0 unverified=6 timeout=0 "
+    "elapsed=10.0s key=unset unverified_name_key=5 unverified_fixture_missing=1")
 _EV_UNV_DETAILS = {
     "make-ci": ("UNVERIFIED(name-key)：rc=2 0.1s fail=0 unverified=3 "
                 "(T12-3 no-key contract，不装绿) | SUMMARY pass=0 fail=0 unverified=3 skip=0 of 3 checks"),
+    "privacy-worktree": ("UNVERIFIED(HUMAN_NAMES_OFF) rc=2 TOTAL=0 SCANNED=42 "
+                         "person_rule=off tracked=n.a. human_names=off"),
 }
 _BAD_REASON_DETAIL = "UNVERIFIED(no-base-anchor): ARBITRARY NON-KEY REASON WITHOUT ANCHOR"
 
@@ -360,11 +369,46 @@ def _full_evidence_statuses(overrides=None):
 def _ci_contract_cases(rec):
     ce = _load_tool("ci_contract")
     unv = _full_ci_statuses({"name_hygiene": "unverified", "declarations": "unverified",
-                             "gate_selftests": "unverified"})
+                             "gate_selftests": "unverified", "privacy_scan": "unverified"})
     anc, head = _binding_fixture()
     ok, det = ce.validate_ci(_ci_doc(unv, 2, details=_CI_UNV_DETAILS, anchor=anc, head=head),
                              2, key_set=False)
     rec("ci_contract_no_key_declared_unverified_ok", ok, det)
+    # 迭代16-S2：gate_selftests 只接受精确 name-key + fail=0/timeout=0 + 计数自洽；fixture-missing 必拒
+    reason_ok = "".join(ce._declared_reason_problem(
+        "gate_selftests", _CI_UNV_DETAILS["gate_selftests"], ce.DECLARED_CI_REASON))
+    rec("ci_contract_gate_selftests_exact_name_key_summary_ok_direct", reason_ok == "", reason_ok)
+    fm_bad = ce._declared_reason_problem("gate_selftests", _FIXTURE_MISSING_SUMMARY,
+                                         ce.DECLARED_CI_REASON)
+    rec("ci_contract_gate_selftests_fixture_missing_red",
+        bool(fm_bad) and "reason" in fm_bad, fm_bad)
+    old_bad = ce._declared_reason_problem(
+        "gate_selftests",
+        "SUMMARY selftests total=51 pass=46 fail=0 unverified=5 timeout=0 elapsed=10.0s key=unset",
+        ce.DECLARED_CI_REASON)
+    rec("ci_contract_gate_selftests_old_summary_no_counts_red", bool(old_bad), old_bad)
+    incons = _CI_UNV_DETAILS["gate_selftests"].replace("pass=46", "pass=47")
+    incons_bad = ce._declared_reason_problem("gate_selftests", incons, ce.DECLARED_CI_REASON)
+    rec("ci_contract_gate_selftests_counts_inconsistent_red", bool(incons_bad), incons_bad)
+    keym = ce._declared_reason_problem(
+        "gate_selftests", "UNVERIFIED(name-key)：only marker but no structured summary",
+        ce.DECLARED_CI_REASON)
+    rec("ci_contract_gate_selftests_bare_marker_without_counts_red", bool(keym), keym)
+    # 迭代16-S2：privacy_scan 声明式 unverified 只认 HUMAN_NAMES_OFF，其它原因不借壳
+    priv_ok = "".join(ce._declared_reason_problem(
+        "privacy_scan", _CI_UNV_DETAILS["privacy_scan"], ce.DECLARED_CI_REASON))
+    rec("ci_contract_privacy_human_names_off_declared_ok_direct", priv_ok == "", priv_ok)
+    for tag, baddetail in (
+        ("coverage_mismatch", "TOTAL 0 | SCANNED 42 person_rule=off human_names=off skipped=0"
+                              " | UNVERIFIED reason_code=COVERAGE_MISMATCH"),
+        ("empty_coverage", "TOTAL 0 | SCANNED 0 person_rule=off human_names=off skipped=0"
+                           " | UNVERIFIED reason_code=EMPTY_COVERAGE"),
+        ("secret_hit", "TOTAL 1 | SCANNED 42 person_rule=off human_names=off skipped=0 hit=SECRET"),
+        ("root_missing", "TOTAL 0 | SCANNED 42 person_rule=off human_names=off skipped=0"
+                         " | UNVERIFIED reason_code=ROOT_NOT_FOUND"),
+    ):
+        pbad = ce._declared_reason_problem("privacy_scan", baddetail, ce.DECLARED_CI_REASON)
+        rec("ci_contract_privacy_other_unverified_red_%s" % tag, bool(pbad), pbad)
     # 迭代15-B2（eval3 F3 / eval4 F-03 / eval7 N14-02）：声明式 unverified 凭据化——name × reason × 锚/head 绑定
     ok_r, det_r = ce.validate_ci(_ci_doc(unv, 2, details=dict(_CI_UNV_DETAILS, gate_selftests=_BAD_REASON_DETAIL),
                                          anchor=anc, head=head), 2, key_set=False)
@@ -473,11 +517,25 @@ def _ci_contract_cases(rec):
 
 def _evidence_contract_cases(rec):
     ce = _load_tool("ci_contract")
-    statuses = _full_evidence_statuses({"make-ci": "unverified"})
+    statuses = _full_evidence_statuses({"make-ci": "unverified",
+                                        "privacy-worktree": "unverified"})
     anc, head = _binding_fixture()
     ok, det = ce.validate_evidence(_ev_doc(statuses, 2, details=_EV_UNV_DETAILS, anchor=anc, head=head),
                                    2, key_set=False)
     rec("evidence_contract_no_key_make_ci_unverified_ok", ok, det)
+    # 迭代16-S2：privacy-worktree 声明式 unverified 只认 HUMAN_NAMES_OFF（B4 默认无 terms）
+    priv_bad = ("UNVERIFIED reason_code=COVERAGE_MISMATCH：rc=2 TOTAL=0 SCANNED=42 "
+                "person_rule=off human_names=off")
+    ok_pb, det_pb = ce.validate_evidence(
+        _ev_doc(statuses, 2, details=dict(_EV_UNV_DETAILS, **{"privacy-worktree": priv_bad}),
+                anchor=anc, head=head), 2, key_set=False)
+    rec("evidence_contract_privacy_other_reason_red",
+        (not ok_pb) and "reason" in det_pb, det_pb)
+    ok_pg, det_pg = ce.validate_evidence(
+        _ev_doc(statuses, 2, details=dict(_EV_UNV_DETAILS, **{"privacy-worktree": "garbage"}), 
+                anchor=anc, head=head), 2, key_set=False)
+    rec("evidence_contract_privacy_garbage_detail_red",
+        (not ok_pg) and "reason" in det_pg, det_pg)
     # 迭代15-B2：evidence 侧同构凭据化（make-ci × UNVERIFIED(name-key) × 锚/head 绑定）
     ok_er, det_er = ce.validate_evidence(
         _ev_doc(statuses, 2, details=dict(_EV_UNV_DETAILS, **{"make-ci": _BAD_REASON_DETAIL}),
@@ -547,11 +605,65 @@ def _evidence_contract_cases(rec):
         and snap_doc["sha256"] == snap_dig, "snapshot=%s" % snap_dig[:12])
     out2 = "SUMMARY pass=1 fail=0 unverified=2 skip=0 of 3 checks\n"
     p2 = subprocess.CompletedProcess([], 2, out2, "")
-    _ok, _ev, unv = ev._target_verdict("make-ci", "SUMMARY pass=", p2, out2.strip(), 0.1)
+    _ok, ev2, unv = ev._target_verdict("make-ci", "SUMMARY pass=", p2, out2.strip(), 0.1)
     p1 = subprocess.CompletedProcess([], 1, out2, "")
     ok1, _ev1, unv1 = ev._target_verdict("make-ci", "SUMMARY pass=", p1, out2.strip(), 0.1)
     rec("evidence_target_make_ci_rc2_unverified_rc1_fail",
         unv is True and ok1 is False and unv1 is False, (unv, ok1, unv1))
+    # 迭代16-S2：不得仅凭 key=unset 推断 name-key（无结构化理由的合成输出只算 unverified，不给 name-key）
+    rec("evidence_target_make_ci_no_bare_key_unset_name_key_inference",
+        unv is True and "UNVERIFIED(name-key)" not in str(ev2) and "make-ci-unverified" in str(ev2),
+        str(ev2)[:160])
+    nk_out = (
+        "UNVERIFIED(name_hygiene) | tools/check_name_hygiene.py rc=2（期望 0） | "
+        "UNVERIFIED(name-key)：hmac-sha256 别名需要 GATE_NAME_ALIAS_KEY\n"
+        "UNVERIFIED privacy_scan | TOTAL 0 | SCANNED 42 person_rule=off tracked=n.a. "
+        "human_names=off skipped=0 | reason_code=HUMAN_NAMES_OFF\n"
+        "SUMMARY selftests total=51 pass=46 fail=0 unverified=5 timeout=0 elapsed=1.0s "
+        "key=unset unverified_name_key=5 unverified_fixture_missing=0\n"
+        + out2)
+    pnk = subprocess.CompletedProcess([], 2, nk_out, "")
+    _ok2, ev_nk, unv_nk = ev._target_verdict("make-ci", "SUMMARY pass=", pnk,
+                                              out2.strip(), 0.1)
+    rec("evidence_target_make_ci_structured_name_key_and_privacy_ok",
+        unv_nk is True and "UNVERIFIED(name-key)" in str(ev_nk)
+        and "UNVERIFIED(HUMAN_NAMES_OFF)" in str(ev_nk), str(ev_nk)[:180])
+    fm_out = (
+        "fake_fixture_missing_selftest unverified(fixture-missing) rc=2 "
+        "UNVERIFIED(fixture-missing)：no .github/workflows\n"
+        "SUMMARY selftests total=51 pass=45 fail=0 unverified=6 timeout=0 elapsed=1.0s "
+        "key=unset unverified_name_key=5 unverified_fixture_missing=1\n"
+        + out2)
+    pfm = subprocess.CompletedProcess([], 2, fm_out, "")
+    _okf, ev_fm, unv_fm = ev._target_verdict("make-ci", "SUMMARY pass=", pfm,
+                                              out2.strip(), 0.1)
+    rec("evidence_target_make_ci_fixture_missing_not_washed_as_name_key",
+        unv_fm is True and "UNVERIFIED(name-key)" not in str(ev_fm)
+        and "make-ci-unverified" in str(ev_fm), str(ev_fm)[:180])
+    # 迭代16-S2：evaluate_privacy 三态——rc=2 HUMAN_NAMES_OFF ⇒ unverified（非 fail）；无凭据/其它原因/命中 ⇒ fail
+    priv_off = ("SCANNED 42 person_rule=off tracked=n.a. human_names=off skipped=0\n"
+                "PRIVACY-HUMAN-NAMES: unverified\treason_code=HUMAN_NAMES_OFF\n"
+                "TOTAL 0\n")
+    st_u, ev_u = ev.evaluate_privacy(2, priv_off, "HUMAN_NAMES_OFF")
+    st_n, ev_n = ev.evaluate_privacy(2, priv_off)
+    rec("evidence_evaluate_privacy_rc2_human_names_off_unverified",
+        st_u == "unverified" and "HUMAN_NAMES_OFF" in str(ev_u), (st_u, str(ev_u)[:100]))
+    rec("evidence_evaluate_privacy_rc2_without_credential_fail",
+        st_n == "fail", (st_n, str(ev_n)[:100]))
+    priv_hit = ("SCANNED 42 person_rule=off tracked=n.a. human_names=off skipped=0\n"
+                "TOTAL 1\thit SECRET foo.py:3\tvalue\n")
+    st_h, ev_h = ev.evaluate_privacy(1, priv_hit, "HUMAN_NAMES_OFF")
+    rec("evidence_evaluate_privacy_secret_hit_still_fail",
+        st_h == "fail" and "TOTAL=1" in str(ev_h), (st_h, str(ev_h)[:100]))
+    priv_cm = ("SCANNED 42 person_rule=off tracked=n.a. human_names=off skipped=0\n"
+               "PRIVACY-HUMAN-NAMES: unverified\treason_code=HUMAN_NAMES_OFF\n"
+               "UNVERIFIED reason_code=COVERAGE_MISMATCH\nTOTAL 0\n")
+    st_cm, _ev_cm = ev.evaluate_privacy(2, priv_cm, "HUMAN_NAMES_OFF")
+    rec("evidence_evaluate_privacy_coverage_mismatch_fail", st_cm == "fail", st_cm)
+    priv_ok0 = ("SCANNED 5 person_rule=on human_names=on skipped=0\n"
+                "PRIVACY-HUMAN-NAMES: checked\thits=0\nTOTAL 0\n")
+    st_p0, _ev_p0 = ev.evaluate_privacy(0, priv_ok0)
+    rec("evidence_evaluate_privacy_rc0_clean_pass", st_p0 == "pass", st_p0)
 
 
 def _runner_classify_cases(rec):
@@ -579,6 +691,10 @@ def _runner_classify_cases(rec):
         (base / "tools" / "gate" / "fake_midline_selftest.py").write_text(
             "print('note: UNVERIFIED(name-key) appears mid-line')\nimport sys\nsys.exit(2)\n",
             encoding="utf-8")
+        # fake5：迭代16-S2 fixture-missing 结构化 → 单独计数，不得被 name-key 吞并
+        (base / "tools" / "gate" / "fake_fixture_missing_selftest.py").write_text(
+            "print('UNVERIFIED(fixture-missing)：synthetic no .github/workflows')\n"
+            "import sys\nsys.exit(2)\n", encoding="utf-8")
         runner.ROOT = tmp
         import contextlib
         with contextlib.redirect_stdout(io.StringIO()) as buf:
@@ -590,7 +706,9 @@ def _runner_classify_cases(rec):
             rc2 = runner.main(["--only", "fake_pure_selftest"])
             out2 = buf.getvalue()
         rec("runner_pure_name_key_rc2_unverified",
-            rc2 == 2 and "unverified=1" in out2 and "fail=0" in out2, out2.strip()[-160:])
+            rc2 == 2 and "unverified=1" in out2 and "fail=0" in out2
+            and "unverified_name_key=1" in out2 and "unverified_fixture_missing=0" in out2,
+            out2.strip()[-200:])
         with contextlib.redirect_stdout(io.StringIO()) as buf:
             rc3 = runner.main(["--only", "fake_rc1_selftest"])
             out3 = buf.getvalue()
@@ -600,11 +718,64 @@ def _runner_classify_cases(rec):
             out4 = buf.getvalue()
         rec("runner_midline_marker_not_unverified", rc4 == 1 and "fail=1" in out4,
             out4.strip()[-160:])
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc5 = runner.main(["--only", "fake_fixture_missing_selftest"])
+            out5 = buf.getvalue()
+        rec("runner_fixture_missing_structured_count_separate",
+            rc5 == 2 and "unverified=1" in out5 and "unverified_name_key=0" in out5
+            and "unverified_fixture_missing=1" in out5, out5.strip()[-200:])
+        # 迭代16-S2：--only 空选择不得 rc=0 假绿
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc6 = runner.main(["--only", "no_such_module_zzz"])
+            out6 = buf.getvalue()
+        rec("runner_only_no_match_not_green",
+            rc6 != 0 and "ERROR" in out6 and "SUMMARY selftests" not in out6, out6.strip()[-160:])
+        with contextlib.redirect_stdout(io.StringIO()) as buf:
+            rc7 = runner.main(["--only"])
+            out7 = buf.getvalue()
+        rec("runner_only_empty_list_not_green",
+            rc7 != 0 and "ERROR" in out7, out7.strip()[-160:])
     finally:
         runner.ROOT = old_root
         if old_key is not None:
             os.environ[KEY_REF] = old_key
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _ci_entry_preserve_cases(rec):
+    """迭代16-S2：ci_entry 的 _plain/_jsonable 不得只留尾行丢分类（SUMMARY/结构化 reason 必须带出）。"""
+    ce = _load_tool("ci_entry")
+    orig_run = ce._run
+
+    def _fake_run(argv, timeout_s):
+        if any(str(a).endswith("privacy_scan.py") for a in argv):
+            data = {"rc": 2, "checks": [{"name": "privacy_scan", "status": "unverified",
+                    "detail": "TOTAL 0 | SCANNED 42 person_rule=off tracked=n.a. human_names=off skipped=0"}],
+                    "dimensions": {"human_names": {"status": "unverified", "reason_code": "HUMAN_NAMES_OFF"}}}
+            return {"spawn_error": None, "timed_out": False, "rc": 2,
+                    "out": json.dumps(data), "err": ""}
+        out = ("noise line first\n"
+               "UNVERIFIED(name-key)：synthetic\n"
+               "SUMMARY selftests total=2 pass=1 fail=0 unverified=1 timeout=0 elapsed=0.1s key=unset "
+               "unverified_name_key=1 unverified_fixture_missing=0\n"
+               "trailing noise line\n")
+        return {"spawn_error": None, "timed_out": False, "rc": 2, "out": out, "err": ""}
+
+    try:
+        ce._run = _fake_run
+        recs, rc = ce._plain("gate_selftests", ["tools/run_gate_selftests.py"], False, 10)
+        det = recs[0]["detail"]
+        rec("ci_entry_plain_keeps_runner_summary_counts",
+            rc == 2 and recs[0]["status"] == "unverified"
+            and "unverified_name_key=1" in det and "unverified_fixture_missing=0" in det,
+            det[-200:])
+        recs2, rc2 = ce._jsonable("privacy_scan", ["tools/privacy_scan.py"], 10)
+        d2 = recs2[0]["detail"]
+        rec("ci_entry_jsonable_keeps_structured_unverified_reason",
+            rc2 == 2 and recs2[0]["status"] == "unverified"
+            and "reason_code=HUMAN_NAMES_OFF" in d2, d2[-200:])
+    finally:
+        ce._run = orig_run
 
 
 def _keyed_positive_case(rec):
@@ -1110,6 +1281,7 @@ def main():
     _ci_contract_cases(rec)
     _evidence_contract_cases(rec)
     _runner_classify_cases(rec)
+    _ci_entry_preserve_cases(rec)
     _agg_selftest_clean_clone_case(rec)
     _runner_procgroup_cases(rec)
     _data_subject_probe_procgroup_case(rec)

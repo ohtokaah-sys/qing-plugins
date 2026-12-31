@@ -33,8 +33,8 @@ PY = sys.executable or "python3"
 SNAPSHOT_REL = "tools/gate/expected_ci_snapshot.json"
 SNAPSHOT_SCHEMA = "expected-ci-snapshot-2"
 SNAPSHOT_SCHEMA_V1 = "expected-ci-snapshot-1"
-DECLARED_CI_UNVERIFIED = ("name_hygiene", "declarations", "gate_selftests")
-DECLARED_EVIDENCE_UNVERIFIED = ("make-ci",)
+DECLARED_CI_UNVERIFIED = ("name_hygiene", "declarations", "gate_selftests", "privacy_scan")
+DECLARED_EVIDENCE_UNVERIFIED = ("make-ci", "privacy-worktree")
 LEGAL = ("pass", "fail", "skip", "unverified")
 OPTIONAL_CI_NAMES = ("anchor",)
 # 迭代15-B14：base 快照权威 + 无锚不静默。
@@ -48,18 +48,58 @@ _LOCAL_DEV = False  # CLI --local-dev：仅显式开关，等价 GATE_ALLOW_NO_B
 # 白名单不再「只按名字放行」：明细必须带该步允许的机读 reason（name × reason），且报告必须携带
 # anchor/head 并与本仓 HEAD/平台锚绑定（缺 reason、任意 reason、缺锚、伪造锚、错 head → 红）。
 _RE_UNV_CODE = re.compile(r"UNVERIFIED\(([A-Za-z0-9][A-Za-z0-9_-]*)\)")
+# 迭代16-S2：runner SUMMARY 末尾追加结构化分类计数；gate_selftests 只接受「精确 name-key + 计数自洽」，
+# fixture-missing 不再被 no-key 吞并（required 路径一律拒）。
 _RE_SELFTESTS_SUMMARY = re.compile(
-    r"SUMMARY selftests total=\d+ pass=\d+ fail=0 unverified=[1-9]\d* timeout=0 elapsed=[\d.]+s key=unset\b")
+    r"SUMMARY selftests total=(\d+) pass=(\d+) fail=0 unverified=([1-9]\d*) timeout=0 elapsed=[\d.]+s key=unset"
+    r" unverified_name_key=(\d+) unverified_fixture_missing=(\d+)\b")
+_PRIVACY_OTHER_UNV = re.compile(
+    r"(COVERAGE_MISMATCH|EMPTY_COVERAGE|ROOT_NOT_FOUND|ROOT_NOT_DIR|ROOT_UNREADABLE|\bERROR\b)")
+_RE_PRIVACY_TOTAL0 = re.compile(r"\bTOTAL[= ]0\b")
+_RE_PRIVACY_SCANNED = re.compile(r"\bSCANNED[= ]([1-9]\d*)")
+_RE_UNVERIFIED_DIMS_LINE = re.compile(r"UNVERIFIED_DIMENSIONS([^\n]*)")
 _SHA40 = re.compile(r"^[0-9a-f]{40}$")
-# gate_selftests 的 ci_entry 明细只留最后一行 SUMMARY（不带 UNVERIFIED(name-key) 文本），故允许
-# 「fail=0 + unverified>0 + key=unset」的 runner 机读摘要作为其 no-key reason 凭据。
+
+
+def _selftests_summary_ok(text):
+    """精确 name-key：fail=0/timeout=0 已写死在正则里；另查 unverified=name-key 且 fixture_missing=0、总数自洽。"""
+    ms = _RE_SELFTESTS_SUMMARY.findall(text or "")
+    if not ms:
+        return False
+    total, passed, unv, nk, fm = (int(x) for x in ms[-1])
+    return fm == 0 and nk == unv and nk > 0 and total == passed + unv
+
+
+def _privacy_human_names_off_ok(text):
+    """privacy_scan 的声明式 unverified 只认 HUMAN_NAMES_OFF（无 PRIVACY_TERMS 的人名维）。
+    其它 unverified 原因（空集合/覆盖不符/根错/未验维度非 human_names/任何 SECRET/PATH 命中）一律不认。"""
+    t = text or ""
+    if "HUMAN_NAMES_OFF" not in t and "human_names=off" not in t:
+        return False
+    if _PRIVACY_OTHER_UNV.search(t):
+        return False
+    if not _RE_PRIVACY_TOTAL0.search(t) or not _RE_PRIVACY_SCANNED.search(t):
+        return False
+    if "person_rule=off" not in t:
+        return False
+    m = _RE_UNVERIFIED_DIMS_LINE.search(t)
+    if m:
+        dims = [w for w in m.group(1).split() if w not in ("unverified", "status")]
+        if dims != ["human_names"]:
+            return False
+    codes = _RE_UNV_CODE.findall(t)
+    return all(c == "HUMAN_NAMES_OFF" for c in codes)
+
+
 DECLARED_CI_REASON = {
     "name_hygiene": (("marker", "name-key"),),
     "declarations": (("marker", "name-key"),),
-    "gate_selftests": (("marker", "name-key"), ("selftests-summary-no-key", _RE_SELFTESTS_SUMMARY)),
+    "gate_selftests": (("selftests-summary-no-key", None),),
+    "privacy_scan": (("privacy-human-names-off", None),),
 }
 DECLARED_EVIDENCE_REASON = {
-    "make-ci": (("marker", "name-key"),),
+    "make-ci": (("marker", "name-key"), ("marker", "HUMAN_NAMES_OFF")),
+    "privacy-worktree": (("privacy-human-names-off", None),),
 }
 
 
@@ -540,7 +580,9 @@ def _declared_reason_problem(name, text, table):
     for kind, rule in table.get(name, ()):
         if kind == "marker" and rule in _RE_UNV_CODE.findall(text):
             return ""
-        if kind == "selftests-summary-no-key" and rule.search(text):
+        if kind == "selftests-summary-no-key" and _selftests_summary_ok(text):
+            return ""
+        if kind == "privacy-human-names-off" and _privacy_human_names_off_ok(text):
             return ""
     allowed = [r if k == "marker" else k for k, r in table.get(name, ())]
     return "unverified 明细缺/伪造允许的 reason（%s 允许集=%r）：%r" % (name, allowed, text[:120])

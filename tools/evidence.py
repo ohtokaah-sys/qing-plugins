@@ -249,19 +249,68 @@ def _report_head():
     return p.stdout.strip().lower()
 
 
+def _ci_unverified_marker(out):
+    """迭代16-S2：从 make ci 全文按「实际 unverified 原因」归纳机读标记，禁止仅凭 key=unset 判 name-key。
+    fixture-missing/未知原因 → 不给声明式标记（contract 侧必红），避免被 no-key 洗白。"""
+    reasons, found = set(), False
+    sum_re = re.compile(
+        r"SUMMARY selftests total=(\d+) pass=(\d+) fail=0 unverified=([1-9]\d*) timeout=0 elapsed=[\d.]+s key=unset"
+        r" unverified_name_key=(\d+) unverified_fixture_missing=(\d+)\b")
+    for raw in (out or "").splitlines():
+        s = raw.strip()
+        if not s:
+            continue
+        if "fixture-missing" in s or re.search(r"unverified_fixture_missing=[1-9]\d*", s):
+            reasons.add("fixture-missing")
+            found = True
+            continue
+        m = sum_re.search(s)
+        if m:
+            found = True
+            total, passed, unv, nk, fm = (int(x) for x in m.groups())
+            if fm == 0 and nk == unv and total == passed + unv:
+                reasons.add("name-key")
+            else:
+                reasons.add("selftests-other")
+            continue
+        if "UNVERIFIED(name-key)" in s:
+            reasons.add("name-key")
+            found = True
+            continue
+        if s.startswith("UNVERIFIED ") or "PRIVACY-HUMAN-NAMES" in s:
+            found = True
+            hno = ("human_names=off" in s or "HUMAN_NAMES_OFF" in s)
+            clean = hno and "TOTAL 0" in s and re.search(r"\bSCANNED [1-9]\d*", s) \
+                and "person_rule=off" in s and not re.search(
+                    r"(COVERAGE_MISMATCH|EMPTY_COVERAGE|ROOT_NOT_FOUND|ROOT_NOT_DIR|ROOT_UNREADABLE|\bERROR\b)", s)
+            codes = re.findall(r"UNVERIFIED\(([A-Za-z0-9][A-Za-z0-9_-]*)\)", s)
+            if clean and all(c in ("HUMAN_NAMES_OFF", "name-key") for c in codes):
+                reasons.add("HUMAN_NAMES_OFF")
+            else:
+                reasons.add("other")
+    if not found:
+        return None
+    if reasons <= {"name-key", "HUMAN_NAMES_OFF"}:
+        ms = []
+        if "name-key" in reasons:
+            ms.append("UNVERIFIED(name-key)")
+        if "HUMAN_NAMES_OFF" in reasons:
+            ms.append("UNVERIFIED(HUMAN_NAMES_OFF)")
+        return " ".join(ms)
+    return "UNVERIFIED(make-ci-unverified)"
+
+
 def _target_verdict(name, marker, p, line, sec):
-    """→ (ok, evidence, unverified)。make-ci 无 key 的 rc=2/fail=0/unverified>0 是 T12-3 声明式 UNVERIFIED。"""
+    """→ (ok, evidence, unverified)。make-ci rc=2/fail=0/unverified>0：按实测原因分派声明式标记。"""
     if p.returncode == 0 and line:
         return True, f"rc=0 {sec:.1f}s | {line}", False
     if name == "make-ci" and p.returncode == 2:
         s = _ci_summary(p.stdout)
         if s and s["fail"] == 0 and s["unverified"] > 0:
-            # 迭代15-B2：把 no-key 契约的机读 reason 标记写进 evidence（ci_contract 只认 name-key 允许集）
-            key_unset = not (os.environ.get("GATE_NAME_ALIAS_KEY") or "").strip()
-            reason = ("UNVERIFIED(name-key)" if key_unset
-                      else "UNVERIFIED(make-ci-unverified)")
+            # 迭代16-S2：不再看 key=unset 猜 name-key；只按输出里的结构化 reason 归纳
+            reason = _ci_unverified_marker(p.stdout) or "UNVERIFIED(make-ci-unverified)"
             ev = (f"{reason}：rc=2 {sec:.1f}s fail=0 unverified={s['unverified']} "
-                  f"(T12-3 no-key contract，不装绿) | {line}")
+                  f"(声明式 unverified 凭据见 reason) | {line}")
             return False, ev, True
     why = "rc=0" if p.returncode == 0 else f"rc={p.returncode}"
     if not line:
@@ -317,29 +366,54 @@ RE_SCANNED = re.compile(r"^SCANNED (\d+)", re.M)
 RE_TOTAL = re.compile(r"^TOTAL (\d+)", re.M)
 
 
-def evaluate_privacy(rc, out):
-    """返回 (ok, evidence)。空集合/扫描不到文件必须算失败，不能只看 TOTAL 0。"""
-    ms, mt = RE_SCANNED.search(out or ""), RE_TOTAL.search(out or "")
+def evaluate_privacy(rc, out, declared_reason=None):
+    """返回 (status, evidence)，status ∈ pass|fail|unverified（迭代16-S2）。
+    rc=2 无人名 terms 只有在调用方显式传入声明理由 'HUMAN_NAMES_OFF' 且输出带该结构化理由时记
+    unverified（非 fail）；其它 rc=2（空集合/覆盖不符/根错）与任何 SECRET/PATH 命中仍 fail。"""
+    out = out or ""
+    ms, mt = RE_SCANNED.search(out), RE_TOTAL.search(out)
     if not ms or not mt:
-        return False, f"输出缺 SCANNED/TOTAL 行（rc={rc}）"
+        return "fail", f"输出缺 SCANNED/TOTAL 行（rc={rc}）"
     scanned, total = int(ms.group(1)), int(mt.group(1))
-    if rc != 0 or total != 0:
-        first = next((ln for ln in out.splitlines() if "\t" in ln), "")
-        return False, f"rc={rc} TOTAL={total} SCANNED={scanned} 首条={first[:120]}"
-    if scanned == 0:
-        return False, "SCANNED=0 —— 一个文件都没扫，TOTAL 0 不算干净（空集合退化）"
-    # 空转标记必须原样带出来：person_rule=off 说明人名维度根本没查。吞掉这个字段，
-    # 读证据的人就会把「通用维度 0 命中」误读成「全部都查过且干净」。
     line = next((ln for ln in out.splitlines() if ln.startswith("SCANNED ")), "")
     mark = " ".join(p for p in line.split()
                     if p.startswith(("person_rule=", "human_names=", "tracked=")))
+    if rc == 2 and total == 0 and scanned > 0:
+        # 只认 HUMAN_NAMES_OFF：其它 unverified 原因 / 非人名维度 / 命中 一律 fail
+        bad_codes = re.findall(
+            r"(COVERAGE_MISMATCH|EMPTY_COVERAGE|ROOT_NOT_FOUND|ROOT_NOT_DIR|ROOT_UNREADABLE|\bERROR\b)", out)
+        dims_line = next((ln for ln in out.splitlines() if ln.startswith("UNVERIFIED_DIMENSIONS")), "")
+        dims_bad = bool(dims_line) and [
+            w for w in dims_line.split()[1:] if w not in ("unverified", "status")
+        ] != ["human_names"]
+        if bad_codes or dims_bad:
+            return "fail", f"rc=2 unverified 原因不是 HUMAN_NAMES_OFF: {out[:160]}"
+        if declared_reason != "HUMAN_NAMES_OFF":
+            return "fail", (f"rc=2 unverified 但未声明 HUMAN_NAMES_OFF 凭据（不接受任意 unverified）"
+                            f"TOTAL=0 SCANNED={scanned}")
+        if "human_names=off" not in mark or "person_rule=off" not in mark:
+            return "fail", f"rc=2 人名凭据与输出不符: {mark[:120] or line[:120]}"
+        if "reason_code=HUMAN_NAMES_OFF" not in out and "human_names=off" not in out:
+            return "fail", f"rc=2 缺 HUMAN_NAMES_OFF 结构化理由: {out[:160]}"
+        human = next((ln for ln in out.splitlines() if ln.startswith("PRIVACY-HUMAN-NAMES:")), "")
+        ok, why = _human_name_verdict(mark, human)
+        if not ok:
+            return "fail", why
+        return "unverified", (f"UNVERIFIED(HUMAN_NAMES_OFF) rc=2 TOTAL=0 SCANNED={scanned} {mark}")
+    if rc != 0 or total != 0:
+        first = next((ln for ln in out.splitlines() if "\t" in ln), "")
+        return "fail", f"rc={rc} TOTAL={total} SCANNED={scanned} 首条={first[:120]}"
+    if scanned == 0:
+        return "fail", "SCANNED=0 —— 一个文件都没扫，TOTAL 0 不算干净（空集合退化）"
+    # 空转标记必须原样带出来：person_rule=off 说明人名维度根本没查。吞掉这个字段，
+    # 读证据的人就会把「通用维度 0 命中」误读成「全部都查过且干净」。
     if "person_rule=" not in mark or "human_names=" not in mark:
-        return False, f"SCANNED 行缺 person_rule/human_names 标记（空转标记被吞）: {line[:120]}"
+        return "fail", f"SCANNED 行缺 person_rule/human_names 标记（空转标记被吞）: {line[:120]}"
     human = next((ln for ln in out.splitlines() if ln.startswith("PRIVACY-HUMAN-NAMES:")), "")
     ok, why = _human_name_verdict(mark, human)
     if not ok:
-        return False, why
-    return True, f"rc=0 TOTAL=0 SCANNED={scanned} {mark}"
+        return "fail", why
+    return "pass", f"rc=0 TOTAL=0 SCANNED={scanned} {mark}"
 
 
 def _human_name_verdict(mark, human):
@@ -371,20 +445,21 @@ def check_privacy():
     terms = (os.environ.get(TERMS_ENV) or "").strip() or None
     cmd = [PY, "tools/privacy_scan.py"] + (["--terms", terms] if terms else [])
     p, sec = run(cmd)
-    ok, ev = evaluate_privacy(p.returncode, p.stdout)
+    st, ev = evaluate_privacy(p.returncode, p.stdout, "HUMAN_NAMES_OFF")
     dirty = worktree_dirty(ROOT)
     if dirty:
-        ok, ev = False, f"{dirty} ⇒ 扫描结果不可作为发布判定 | {ev}"
-    record("privacy-worktree", ok, ev, sec)
+        st, ev = "fail", f"{dirty} ⇒ 扫描结果不可作为发布判定 | {ev}"
+    record("privacy-worktree", st == "pass", ev, sec, unverified=(st == "unverified"))
 
     # 空集合退化：扫一个空目录（扫描器放在 ROOT，不在被扫树内）⇒ SCANNED=0，判定必须红。
     # 迭代14 B2 自扫描后，旧写法「只放扫描器自己」会 SCANNED=1（扫描器自身），不再是空集合退化。
     base = Path(tempfile.mkdtemp(prefix="evidence-empty-", dir=str(SCRATCH)))
     _tempdirs.append(base)
     p2, sec2 = run([PY, "tools/privacy_scan.py", "--root", str(base)], ROOT)
-    ok2, ev2 = evaluate_privacy(p2.returncode, p2.stdout)
+    st2, ev2 = evaluate_privacy(p2.returncode, p2.stdout, "HUMAN_NAMES_OFF")
+    ok2 = st2 == "pass"
     record("privacy-degenerate-empty", not ok2,
-           f"空树 rc={p2.returncode} SCANNED={ev2.split('SCANNED=')[-1][:12]} ⇒ 判定={'红(对)' if not ok2 else '绿(纸门!)'}",
+           f"空树 rc={p2.returncode} {ev2[:40]} ⇒ 判定={'红(对)' if not ok2 else '绿(纸门!)'}",
            sec2)
 
 

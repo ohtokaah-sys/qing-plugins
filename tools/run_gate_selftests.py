@@ -37,7 +37,8 @@ def _mods(only=None):
     if os.path.isfile(agg) and "selftest" not in names:
         names.append("selftest")
         names.sort()
-    if only:
+    # 迭代16-S2：--only 传了（含空列表）就严格过滤；空选择由 main 显式报错，不得假绿
+    if only is not None:
         names = [n for n in names if n in set(only)]
     return names
 
@@ -98,10 +99,16 @@ def main(argv=None):
     ap.add_argument("--only", nargs="*", default=None)
     args = ap.parse_args(argv)
     key_set = bool(os.environ.get("GATE_NAME_ALIAS_KEY", ""))
+    mods = _mods(args.only)
+    if args.only is not None and not mods:
+        # 迭代16-S2：空选择不是 0 模块全绿——显式 error（rc=2 三态里属「无法核」）
+        print("ERROR --only 未命中任何 selftest 模块：%r" % (args.only,))
+        return 2
     t0 = time.time()
-    counts = {"pass": 0, "fail": 0, "unverified": 0, "timeout": 0}
+    counts = {"pass": 0, "fail": 0, "unverified": 0, "timeout": 0,
+              "unverified_name_key": 0, "unverified_fixture_missing": 0}
     bad = []
-    for m in _mods(args.only):
+    for m in mods:
         # R14-B1 2-F-06/7-N02：统一进程组回收（超时/失败/正常退出都不留 PPID=1 孙进程），并记录真实 rc
         try:
             res = run_with_group_kill([sys.executable, "-B", "-m", "tools.gate." + m], ROOT,
@@ -119,13 +126,21 @@ def main(argv=None):
         except Exception as exc:
             st, rc_s, tail = "fail", "none", ["exception: %r" % (exc,)]
         counts["unverified" if st.startswith("unverified") else st] += 1
+        if st == "unverified(name-key)":
+            counts["unverified_name_key"] += 1
+        elif st == "unverified(fixture-missing)":
+            counts["unverified_fixture_missing"] += 1
         print("%-28s %s rc=%s %s" % (m, st, rc_s, tail[0][-160:]))
         if st in ("fail", "timeout"):
             bad.append(m)
     el = time.time() - t0
+    total = counts["pass"] + counts["fail"] + counts["unverified"] + counts["timeout"]
+    # 迭代16-S2：原字段位置不动，末尾追加结构化分类计数（fixture-missing 不得再被 name-key 吞并）
     print("SUMMARY selftests total=%d pass=%d fail=%d unverified=%d timeout=%d elapsed=%.1fs key=%s"
-          % (sum(counts.values()), counts["pass"], counts["fail"], counts["unverified"],
-             counts["timeout"], el, "set" if key_set else "unset"))
+          " unverified_name_key=%d unverified_fixture_missing=%d"
+          % (total, counts["pass"], counts["fail"], counts["unverified"],
+             counts["timeout"], el, "set" if key_set else "unset",
+             counts["unverified_name_key"], counts["unverified_fixture_missing"]))
     if bad:
         return 1
     return 2 if counts["unverified"] else 0
