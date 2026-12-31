@@ -10,6 +10,8 @@ import json
 import os
 
 SECTIONS = ("identity", "scope")   # T12-6a：profile 名来自 policy.profile
+# B10：profile 可覆盖的部署字段段（slug/asset/阈值 等），深合并；缺省不出现=不改
+EXTRA_SECTIONS = ("repo", "contract", "verdicts")
 
 
 class ProfileError(Exception):
@@ -54,16 +56,32 @@ def parse_overlay_bytes(raw_bytes):
     for sec in SECTIONS:
         if not isinstance(ov.get(sec), dict):
             raise ProfileError("profile-missing-section:%s" % sec)
+    for sec in EXTRA_SECTIONS:
+        if sec in ov and not isinstance(ov.get(sec), dict):
+            raise ProfileError("profile-bad-section:%s" % sec)
     return ov
 
 
+def _deep_merge(base, over):
+    out = dict(base) if isinstance(base, dict) else {}
+    for k, v in over.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _deep_merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
 def merge_policy(obj, ov):
-    """overlay 覆盖同名 section（identity/scope），返回新 dict。"""
+    """overlay 覆盖同名 section（identity/scope + 可选部署段 repo/contract/verdicts），返回新 dict。"""
     if not isinstance(obj, dict):
         raise ProfileError("policy-not-object")
     out = dict(obj)
     for sec in SECTIONS:
         out[sec] = ov[sec]
+    for sec in EXTRA_SECTIONS:
+        if isinstance(ov.get(sec), dict):
+            out[sec] = _deep_merge(out.get(sec), ov[sec])
     return out
 
 
