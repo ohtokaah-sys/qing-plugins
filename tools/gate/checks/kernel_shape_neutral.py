@@ -62,14 +62,45 @@ SKIP_FILE_SUFFIXES = ("_test.py", "_selftest.py")
 _GENERIC_STEMS = {"state", "metadata", "chunks", "results", "skills", "index", "faiss"}
 _HOST_PREFIX = ".hermes/"
 
+# R15-B5b（eval8 F-01 P1）：slug/profile 里的「通用英文词」不是部署形状。
+# 判据（可解释 token 策略）：把 slug 分量按 [-_.] 拆成子词，长度 ≥3 的子词**全部**落在下面
+# 这张通用词表里 → 该分量只是领域通用词（policy/core/tools/app/gate/widget/acme…），
+# 不作为 kernel 形状字面去 grep；完整 slug 也仅在含 ≥1 个非通用子词时才扫（两个分量都
+# 是通用词/纯占位的 slug 不是任何真仓的部署身份）。真身份子词仍在即照扫完整串 + 该分量：
+# 本仓 owner/repo/profile 字面全部保留拦红；「通用 owner + 本仓 repo 名」「本仓 owner + 通用
+# repo 名」两种混搭也仍红（真实部署字面未放宽）。profile 同规则（本仓 profile 保留，default/acme 不算）。
+# 注：本文件也在扫描面内，注释里不得写本仓真实部署字面（否则自命中）。
+GENERIC_SHAPE_TOKENS = frozenset({
+    "policy", "policies", "app", "application", "check", "checks", "gate", "gates",
+    "tools", "tool", "test", "tests", "main", "api", "example", "examples", "core",
+    "demo", "build", "widget", "acme", "src", "lib", "package", "packages", "plugin",
+    "plugins", "repo", "project", "service", "services", "server", "client", "web",
+    "cli", "common", "util", "utils", "docs", "doc", "template", "sample", "sandbox",
+    "default", "dev", "prod", "staging", "production", "local", "public", "private",
+})   # 注：这些词在核代码里是领域词汇，不能当「身份证据」；小写、按子词整词比对。
+
+
+def _shape_token_significant(part):
+    """slug/profile 分量是否含非通用英文子词（=真部署身份证据）。"""
+    low = str(part or "").strip().lower()
+    if not low:
+        return False
+    subs = [s for s in re.split(r"[-_.]", low) if s and len(s) >= 3]
+    if not subs:
+        return low not in GENERIC_SHAPE_TOKENS
+    return any(s not in GENERIC_SHAPE_TOKENS for s in subs)
+
 
 def _shape_from_raw(raw):
     repo = raw.get("repo") if isinstance(raw.get("repo"), dict) else {}
     slug = str(repo.get("slug") or "").strip()
     names = []
     if slug:
-        names.append(slug)
-        names += [x for x in slug.split("/") if len(x) >= 3]
+        parts = [x.strip() for x in slug.split("/") if x.strip()]
+        # R15-B5b：完整 slug 只在含真身份子词时扫；通用占位名（acme/widget）不扫。
+        if any(_shape_token_significant(x) for x in parts):
+            names.append(slug)
+        names += [x for x in parts if len(x) >= 3 and _shape_token_significant(x)]
     prof = raw.get("profile")
     contract = raw.get("contract") if isinstance(raw.get("contract"), dict) else {}
     jobs = [str(x) for x in (contract.get("required_ci_jobs") or []) if str(x).strip()]
@@ -166,9 +197,18 @@ def _asset_line_hits(rel, text, assets):
     return hits
 
 
+def _namespace_tokens(shape):
+    """R15-B5b：profile 只在含非通用子词时进 namespace 扫描（通用英文 profile 词不是部署形状）。"""
+    toks = list(shape["names"])
+    prof = shape.get("profile") or ""
+    if prof and _shape_token_significant(prof):
+        toks.append(prof)
+    return toks
+
+
 def _raw_hits(rel, text, shape):
     """命名空间 + 生产资产：原文子串扫描（含注释/字符串，宁多不漏）。"""
-    ns_tokens = [shape["profile"]] + shape["names"]
+    ns_tokens = _namespace_tokens(shape)
     return _ns_line_hits(rel, text.lower().splitlines(), ns_tokens) + _asset_line_hits(rel, text, shape["assets"])
 
 

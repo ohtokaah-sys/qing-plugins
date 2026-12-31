@@ -78,6 +78,62 @@ def _check_kernel(rec, tmp):
         e1["status"] == "unverified" and e1["rc"] == 2, e1["detail"])
 
     _check_kernel_t13b5(rec, root, prof, jobs, assets, core)
+    _check_kernel_generic_slug(rec, tmp)
+
+
+def _shape_root(tmp, name, slug, profile=None):
+    """R15-B5b 夹具根：只改 gate-policy 的 repo.slug / profile（其余与真仓一致）。"""
+    root = os.path.join(tmp, name)
+    os.makedirs(os.path.join(root, "tools", "gate"), exist_ok=True)
+    shutil.copytree(os.path.join(REPO, "profile"), os.path.join(root, "profile"))
+    pol = json.loads(open(os.path.join(REPO, "gate-policy.json"), encoding="utf-8").read())
+    pol.setdefault("repo", {})["slug"] = slug
+    if profile is not None:
+        src_prof = pol.get("profile") or "qing"
+        pol["profile"] = profile
+        # 换 profile 需同构 overlay（否则 policy 缺 identity/scope 判 policy-unreadable）
+        dst = os.path.join(root, "profile", profile)
+        if not os.path.isdir(dst):
+            shutil.copytree(os.path.join(REPO, "profile", src_prof), dst)
+        ovp = os.path.join(dst, "policy_overlay.json")
+        if os.path.isfile(ovp):
+            ov = json.loads(open(ovp, encoding="utf-8").read())
+            ov["profile"] = profile
+            open(ovp, "w", encoding="utf-8").write(json.dumps(ov))
+    open(os.path.join(root, "gate-policy.json"), "w", encoding="utf-8").write(json.dumps(pol))
+    open(os.path.join(root, "tools", "gate", "core.py"), "w", encoding="utf-8").write(
+        "X = 1\n# acme widget policy core example demo build tools default\n")
+    return root
+
+
+def _check_kernel_generic_slug(rec, tmp):
+    """R15-B5b（eval8 F-01 P1）：通用英文 slug/profile 分量不得当部署形状字面（假红）；
+    真部署字面（owner/repo/profile 及其与通用词混搭）仍红。"""
+    for slug in ("acme/widget", "policy/core", "example/demo", "build/tools", "qqq/zzz"):
+        r = KSN.run(_shape_root(tmp, "r15_" + slug.replace("/", "_"), slug))
+        rec("kernel_generic_slug_%s_green" % slug.replace("/", "_"), _green(r), r["detail"])
+    # 整串占位 slug（acme/widget）写在核代码里也不算部署身份（通用占位，非真仓）
+    root = _shape_root(tmp, "r15_full_placeholder", "acme/widget")
+    open(os.path.join(root, "tools", "gate", "core.py"), "w", encoding="utf-8").write(
+        'NS = "acme/widget"\n')
+    r = KSN.run(root)
+    rec("kernel_generic_full_placeholder_green", _green(r), r["detail"])
+    # 通用 profile 词（default）不算部署形状
+    root = _shape_root(tmp, "r15_generic_profile", "policy/core", profile="default")
+    open(os.path.join(root, "tools", "gate", "core.py"), "w", encoding="utf-8").write(
+        "# default acme widget policy core\n")
+    r = KSN.run(root)
+    rec("kernel_generic_profile_default_green", _green(r), r["detail"])
+    # 反例：通用词 + 真部署字面混搭 → 仍红（不得为通过而放宽真本仓字面）
+    for label, slug, literal in (
+        ("kernel_mixed_slug_real_repo_still_red", "acme/qing-plugins", "qing-plugins"),
+        ("kernel_mixed_slug_real_owner_still_red", "ohtokaah-sys/widget", "ohtokaah-sys"),
+    ):
+        root = _shape_root(tmp, "r15_" + label, slug)
+        open(os.path.join(root, "tools", "gate", "core.py"), "w", encoding="utf-8").write(
+            'V = "%s"\n' % literal)
+        r = KSN.run(root)
+        rec(label, _red(r), r["detail"])
 
 
 
