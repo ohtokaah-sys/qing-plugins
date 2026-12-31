@@ -108,6 +108,10 @@ def _workflow_cases(yml, V, rec):
 
 
 def main():
+    # R15-B11：工作流文件是接入方仓库自带的，第三方仓库没有 .github → 结构化 unverified
+    if not os.path.isfile(GATE_YML):
+        print("UNVERIFIED(fixture-missing): .github/workflows/gate.yml 不存在（第三方仓库无此工作流）")
+        return 2
     cases = []
 
     def rec(name, ok, detail=""):

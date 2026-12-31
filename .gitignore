@@ -15,3 +15,5 @@ config.env
 .llm_audit_key
 .llm_alt_key
 .DS_Store
+*.bak
+*.bak.*

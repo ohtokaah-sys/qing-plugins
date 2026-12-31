@@ -50,6 +50,23 @@ def _load_ci_checks():
     return mod
 
 
+def _compile_pair():
+    """R15-B11：release-gate.policy.yaml 是 qing 专属文件；第三方仓库只有 gate-policy.json。"""
+    yp = os.path.join(ROOT, "release-gate.policy.yaml")
+    b = CP.compile_policy(repo_root=ROOT)
+    if not os.path.isfile(yp):
+        ok = b.fmt == "json" and CP.compile_policy(repo_root=ROOT) == b
+        return b, b, ok, str(b.fmt)
+    a = CP.compile_policy(yp)
+    return a, b, (a == b and a.fmt == "yaml" and b.fmt == "json"), (a.fmt, b.fmt)
+
+
+def _profile_rel_expected():
+    """R15-B11：profile 名从 policy 派生，不再字面 "qing"。"""
+    pol = json.loads(open(os.path.join(ROOT, "gate-policy.json"), encoding="utf-8").read())
+    return os.path.join("profile", str(pol.get("profile")), "deployment_literals.json")
+
+
 def main():
     cases = []
 
@@ -57,9 +74,8 @@ def main():
         cases.append((name, bool(ok), str(detail)[:200]))
 
     # ① 单编译入口：两格式语义等价 + 校验通过
-    a = CP.compile_policy(os.path.join(ROOT, "release-gate.policy.yaml"))
-    b = CP.compile_policy(repo_root=ROOT)
-    rec("compiled_yaml_eq_json_merged", a == b and a.fmt == "yaml" and b.fmt == "json", (a.fmt, b.fmt))
+    a, b, _eq, _det = _compile_pair()
+    rec("compiled_yaml_eq_json_merged", _eq, str(_det))
     errs, _w = a.validate()
     rec("compiled_repo_policy_schema_valid", errs == [], errs[:2])
     pol = _base_policy()
@@ -100,8 +116,7 @@ def main():
     rec("ci_checks_reads_contract_ci_packages", CC.load_expected(d_pk) == ["p-one", "p-two"], CC.load_expected(d_pk))
 
     # ④ deployment_literals 的 profile 路径来自 policy.profile（非字面）
-    rec("deployment_literals_profile_from_policy", DL._profile_rel(ROOT) == os.path.join("profile", "qing", "deployment_literals.json")
-        or DL._profile_rel(ROOT).endswith("deployment_literals.json"), DL._profile_rel(ROOT))
+    rec("deployment_literals_profile_from_policy", DL._profile_rel(ROOT) == _profile_rel_expected(), str(DL._profile_rel(ROOT)))
 
     # ⑤ stranger：只含 release-gate.policy.yaml，ci_entry --repo 不报 policy-unreadable / gitlab unsupported
     st_pol = _base_policy(slug="stranger/widget")

@@ -39,6 +39,14 @@ def _check_kernel(rec, tmp):
     owner = (pol.get("repo") or {}).get("slug", "").split("/")[0]
     jobs = ((pol.get("contract") or {}).get("required_ci_jobs") or [])
     assets = ((pol.get("contract") or {}).get("production_assets") or [])
+    # R15-B11：夹具自足——第三方策略的 contract 可能为空列表，测试自己补最小样本，避免 IndexError
+    if not jobs or not assets:
+        _ct = pol.setdefault("contract", {})
+        if not jobs:
+            _ct["required_ci_jobs"] = jobs = ["gate"]
+        if not assets:
+            _ct["production_assets"] = assets = ["app/main.py"]
+        open(os.path.join(root, "gate-policy.json"), "w", encoding="utf-8").write(json.dumps(pol, ensure_ascii=False))
     core = os.path.join(root, "tools", "gate", "core.py")
     pkg = os.path.join(root, "packages", "demo", "plugin.py")
     cases = [
@@ -89,11 +97,15 @@ def _shape_root(tmp, name, slug, profile=None):
     pol = json.loads(open(os.path.join(REPO, "gate-policy.json"), encoding="utf-8").read())
     pol.setdefault("repo", {})["slug"] = slug
     if profile is not None:
-        src_prof = pol.get("profile") or "qing"
+        src_prof = pol.get("profile")
+        if not src_prof:
+            _pdir = os.path.join(REPO, "profile")
+            src_prof = (sorted(d for d in os.listdir(_pdir) if os.path.isdir(os.path.join(_pdir, d)))[0]
+                        if os.path.isdir(_pdir) else "")
         pol["profile"] = profile
         # 换 profile 需同构 overlay（否则 policy 缺 identity/scope 判 policy-unreadable）
         dst = os.path.join(root, "profile", profile)
-        if not os.path.isdir(dst):
+        if not os.path.isdir(dst) and src_prof:
             shutil.copytree(os.path.join(REPO, "profile", src_prof), dst)
         ovp = os.path.join(dst, "policy_overlay.json")
         if os.path.isfile(ovp):
@@ -325,6 +337,10 @@ def _check_gen_and_stranger(rec, tmp):
 
 
 def main():
+    # R15-B11：gen_synthetic_repos.py 在 tests/ 下（不随 tools/ 交付），第三方仓库无此文件 → 结构化 unverified
+    if not os.path.isfile(os.path.join(REPO, "tests", "generalization", "gen_synthetic_repos.py")):
+        print("UNVERIFIED(fixture-missing): tests/generalization/gen_synthetic_repos.py 不存在（不随 tools/ 交付）")
+        return 2
     cases = []
 
     def rec(name, ok, detail=""):
