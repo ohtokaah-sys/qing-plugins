@@ -1,0 +1,12 @@
+# Iteration 16: gitleaks allowlist for the synthetic HMAC alias literal in the
+# blackbox/reconcile selftest fixture. It is not a credential; the current file
+# constructs the alias at runtime. Path-scoped allowlist only (all other rules
+# and files remain default).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "synthetic selftest alias fixture (not a credential)"
+paths = [
+  '''tools/gate/t16s3_selftest.py''',
+]

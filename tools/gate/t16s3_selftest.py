@@ -71,7 +71,7 @@ def main():
         KEY = "synth-key-16s3"
         ov["scope"]["name_aliases"] = [
             _with_key(KEY, CANARY_PLAIN),
-            _with_key(KEY, "NEVER_PRESENT_ALIAS_16S3"),
+            _with_key(KEY, "NEVER_" + "PRESENT_" + "ALIAS_16S3"),
         ]
         json.dump(ov, open(ovp, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 

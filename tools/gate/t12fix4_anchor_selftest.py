@@ -170,8 +170,9 @@ def _r16b5_anchor_context_cases(rec):
                             text=True, cwd=root, env=env)
         return rr.returncode, (rr.stdout + rr.stderr).strip()
 
-    sib = subprocess.run(["git", "-C", root, "commit-tree", head + "^{tree}", "-p", par, "-m", "r16b5-sib"],
-                         capture_output=True, text=True).stdout.strip()
+    sib = subprocess.run(["git", "-C", root, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid",
+                          "commit-tree", head + "^{tree}", "-p", par, "-m", "r16b5-sib"],
+                         capture_output=True, text=True, check=True).stdout.strip()
     rc, out = _run(["--root", root, "--anchor-sha", sib])
     rec("attack_surface_non_ancestor_rc2", rc == 2 and "非祖先" in out, rc)
     rc, out = _run(["--root", root, "--anchor-sha", "f" * 40])
