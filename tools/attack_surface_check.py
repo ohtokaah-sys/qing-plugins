@@ -147,14 +147,29 @@ def envs_in_code(root: str, scope):
 
 
 def _policy_env_declared(root=None):
-    """T5a2c：读 <root>/gate-policy.json 的 env 段（唯一真源）：env_policy 名字 / allow_dynamic.files /
-    expanduser_policy file→reason+validation。缺文件或结构坏 → None（调用方 UNVERIFIED rc2）。"""
+    """T5a2c + R15-b9：读 policy 的 env 段（唯一真源）：env_policy 名字 / allow_dynamic.files /
+    expanduser_policy file→reason+validation。经统一编译入口（checkpolicy.resolve +
+    compiled_policy.compile_policy；gate-policy.json 缺失 → 回退 release-gate.policy.yaml）。
+    缺文件 / 编译失败 / YAML 回退 schema 不合法 → None（调用方 UNVERIFIED rc2）。"""
     names, dyn_files, exp = set(), set(), {}
-    p = os.path.join(root or ROOT, "gate-policy.json")
-    if not os.path.isfile(p):
-        return None
+    root = root or ROOT
     try:
-        d = (json.loads(open(p, encoding="utf-8").read()) or {}).get("env") or {}
+        _pkg_root = os.path.dirname(HERE)
+        for _sp in (_pkg_root, HERE):
+            if _sp not in sys.path:
+                sys.path.append(_sp)
+        from tools.gate import checkpolicy as _checkpolicy
+        from tools.gate import compiled_policy as _compiled_policy
+        from tools.gate import policy as _policy_mod
+        p = _checkpolicy.resolve(root)
+        if not os.path.isfile(p):
+            return None
+        if str(p).endswith((".yaml", ".yml")):
+            # YAML 回退不降 schema/策略强度：坏 YAML / schema 不合法 → fail-closed
+            _pol, _rc, _errs = _policy_mod.load_status(p)
+            if _pol is None:
+                return None
+        d = (_compiled_policy.compile_policy(p, repo_root=root).to_dict() or {}).get("env") or {}
         for it in d.get("env_policy") or []:
             if isinstance(it, dict) and it.get("name"):
                 names.add(str(it["name"]))
@@ -536,6 +551,42 @@ def selftest() -> int:
         os.remove(_trp_path)
         _sub("", "selftest 缺 env/path policy→rc=2", 2)
         _write_trpol([{"file": "t.py", "reason": "夹具文件：说明该文件用途真实且足够长", "validation": "夹具：仅示例，不设信任根"}])
+        # R15-b9：YAML-only（无 gate-policy.json、release-gate.policy.yaml 带 env）正例；坏 YAML fail-closed
+        _ypol = {
+            "schema": "policy-1.0", "version": 1, "profile": "fixture",
+            "repo": {"provider": "local", "slug": "fixture/repo",
+                     "protected_refs": ["refs/heads/main"], "remote_url": None},
+            "anchor": {"provider": "event", "ref": "refs/heads/main", "ledger_path": None,
+                       "tag_prefix": None, "bootstrap_tag": None},
+            "identity": {"allowed_emails": ["fixture@example.invalid"], "allowed_email_domains": [],
+                         "allowed_bot_idents": [], "allowed_sha_exceptions": [], "allowed_signing_keys": []},
+            "scope": {"include": ["**/*.py"], "exclude": [], "name_aliases": []},
+            "ratchet": {"source": "anchor"}, "verdicts": {"unverified_exit_code": 2},
+            "env": {
+                "env_policy": [{"name": "DEMO_ENV", "reason": "夹具：说明用途足够长",
+                                "validation": "夹具：不设信任根/不读 HOME 根"}],
+                "allow_dynamic": {"reason": "fixture", "validation": "fixture", "files": []},
+                "expanduser_policy": [
+                    {"file": "t.py", "reason": "夹具文件：说明该文件用途真实且足够长",
+                     "validation": "夹具：仅示例，不设信任根"},
+                    {"file": "code.py", "reason": "夹具：code.py 路径展开用途说明足够长",
+                     "validation": "夹具：不设信任根"}],
+                "allow_passwd_files": []},
+        }
+        with open(os.path.join(tmp, "release-gate.policy.yaml"), "w", encoding="utf-8") as fh:
+            json.dump(_ypol, fh, ensure_ascii=False)
+        os.remove(_trp_path)
+        _sub("", "selftest YAML-only(无JSON,YAML带env)→rc=0", 0)
+        _rec_y = _policy_env_declared(tmp)
+        print(("PASS " if isinstance(_rec_y, tuple) and "DEMO_ENV" in _rec_y[0] else "FAIL ")
+              + "selftest YAML-only env_declared 读到 DEMO_ENV")
+        ok = ok and isinstance(_rec_y, tuple) and "DEMO_ENV" in _rec_y[0]
+        with open(os.path.join(tmp, "release-gate.policy.yaml"), "w", encoding="utf-8") as fh:
+            fh.write("schema: [broken\n  env: :::\n")
+        print(("PASS " if _policy_env_declared(tmp) is None else "FAIL ")
+              + "selftest 无JSON+坏YAML→env_declared None")
+        ok = ok and _policy_env_declared(tmp) is None
+        _sub("", "selftest 无JSON+坏YAML→rc=2(fail-closed)", 2)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("SELFTEST attack-surface " + ("ALL PASS" if ok else "FAILED"))
