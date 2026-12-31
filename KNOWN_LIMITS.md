@@ -561,3 +561,11 @@ THRESHOLD-OK v1.0.0 values={'max_file_lines': 600, 'max_func_lines': 80, 'max_ne
 - **隐私**：文档中的旧家目录字面改用 `~/<home>`；历史提交曾含该字面，工作树已移除，不 rewrite 历史。代码/脚本中的同名字面不在文档写域。
 - **其余残余**：8-F-05（profile README/AUDIT 的 SHA pin）由 PR body 主控更新；TEST_BASELINE 未复跑；CI/shadow artifact 字节未回读（未核对）。
 - **docsfinal 改动范围（docs-only）**：`README.md`、`README.en.md`、`KNOWN_LIMITS.md`、`KNOWN_LIMITS.en.md`；不动 code/tests/policy/manifest。
+
+## 2026-12-31 迭代15 B5b · kernel.shape_neutral 通用英文 slug 分量不作部署形状（基线 `a05d86e`，覆盖 eval8 F-01 P1）
+
+- **问题**：`_shape_from_raw` 把 `policy.repo.slug` 按 `/` 拆开后无差别纳入 namespace 扫描，只看 `len>=3`；通用英文分量（policy/app/check/gate/tools/test/main/api/example/core/demo/build/widget/acme）在核代码里是领域词汇 → 仅改 policy.slug 的合成仓假红（`acme/widget`、`policy/core`、`example/demo`、`build/tools` 均 rc1；`qqq/zzz` rc0）。
+- **修法（可解释 token 策略）**：`GENERIC_SHAPE_TOKENS` 通用词表 + `_shape_token_significant`（分量按 `[-_.]` 拆子词，长度≥3 的子词**全部**在表内 ⇒ 通用分量，不作形状字面）。完整 slug 仅在含 ≥1 个非通用子词时才扫（全通用占位 slug 如 acme/widget 不扫）；profile 同规则（`_namespace_tokens`：`default`/`acme` 等通用 profile 词不扫，本仓 `qing` 仍扫）。
+- **未放宽的本仓字面**：`ohtokaah-sys/qing-plugins` 的完整串、owner、repo、profile 全部照旧拦红；混搭反例 `acme/qing-plugins`、`ohtokaah-sys/widget` 也仍红（已入 selftest）。
+- **夹具**：`tools/gate/t12fix6b_selftest.py` 新增 9 例（5 个通用 slug 绿 + 全通用占位串绿 + 通用 profile 绿 + 2 个混搭反例红）→ 28/28 变 37/37。
+- **残余**：若真仓 slug 本身就是纯通用词（如 `myorg/tools` 的 repo 分量 `tools`），该分量不再单独扫，但完整 slug 与 owner 分量仍扫；通用词表见检查器内 `GENERIC_SHAPE_TOKENS`，新增通用词需改表并补夹具。
