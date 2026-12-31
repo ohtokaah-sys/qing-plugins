@@ -16,13 +16,26 @@ def checks_dir():
     return os.path.join(os.path.dirname(os.path.abspath(__file__)), "checks")
 
 
+class CheckLoadError(Exception):
+    """R16-S1：候选检查器模块加载期失败（含 SystemExit/KeyboardInterrupt 提前退出）。"""
+
+
 def _load_module(path, modname):
     spec = importlib.util.spec_from_file_location(modname, path)
     if spec is None or spec.loader is None:
-        raise ImportError("cannot build spec for %s" % path)
+        raise CheckLoadError("cannot build spec for %s" % path)
     mod = importlib.util.module_from_spec(spec)
+    prev = sys.modules.get(modname)
     sys.modules[modname] = mod
-    spec.loader.exec_module(mod)
+    try:
+        spec.loader.exec_module(mod)
+    except BaseException as e:  # noqa: BLE001  # reason: R16-S1 候选模块可 raise SystemExit/KeyboardInterrupt → 转 error fail-closed，不让进程以 0 退出
+        # 清理半初始化残留（exec_module 直调不经 import 机制，不会自动移除）
+        if prev is None:
+            sys.modules.pop(modname, None)
+        else:
+            sys.modules[modname] = prev
+        raise CheckLoadError("module load raised %r" % (e,)) from e
     return mod
 
 
@@ -34,7 +47,8 @@ def _pointer_ok(ptr):
         return False
     try:
         m = importlib.import_module(modname)
-    except Exception:  # noqa: BLE001  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
+    except BaseException:  # noqa: BLE001  # reason: R16-S1 指针模块可 raise SystemExit/KeyboardInterrupt → 判指针不可解析
+        sys.modules.pop(modname, None)
         return False
     return callable(getattr(m, func, None))
 
@@ -108,10 +122,16 @@ def discover(directory=None):
         modname = "tools.gate.checks." + fn[:-3]
         try:
             mod = _load_module(os.path.join(d, fn), modname)
-        except Exception as e:  # noqa: BLE001  # reason: 发现期任一 import/执行错误都要报出而非静默
+        except BaseException as e:  # noqa: BLE001  # reason: R16-S1 发现期候选模块可 raise SystemExit/KeyboardInterrupt（逃逸会让 manifest --check 以 0 退出）
+            sys.modules.pop(modname, None)
             errors.append("%s: import error: %r" % (fn, e))
             continue
-        c, err = _contract_of(mod)
+        try:
+            c, err = _contract_of(mod)
+        except BaseException as e:  # noqa: BLE001  # reason: R16-S1 契约校验期（含 selftest 指针 import）不得被候选代码提前退出
+            sys.modules.pop(modname, None)
+            errors.append("%s: contract error: %r" % (fn, e))
+            continue
         if err:
             errors.append("%s: %s" % (fn, err))
             continue

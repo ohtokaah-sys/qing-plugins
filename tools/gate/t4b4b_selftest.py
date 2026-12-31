@@ -138,6 +138,74 @@ def _aud07_cases(rec):
     rec("registry_clean_no_errors", not d0["errors"], d0["errors"][:2])
 
 
+def _r16_s1_cases(rec):
+    """R16-S1：候选检查器提前退出（SystemExit/KeyboardInterrupt）必须记为 error、不逃逸、不留 sys.modules。"""
+    shell = 'print("MANIFEST-CHECK OK")\nraise SystemExit(0)\n'
+    td = tempfile.mkdtemp(prefix="gate_r16s1_")
+    try:
+        open(os.path.join(td, "shell_ok.py"), "w", encoding="utf-8").write(shell)
+        d = registry_mod.discover(td)
+        rec("r16s1_systemexit0_recorded_as_error",
+            bool(d["errors"]) and not d["checks"]
+            and any("import error" in e and "SystemExit" in e for e in d["errors"]),
+            d["errors"][:2])
+        rec("r16s1_systemexit_no_sys_modules_residue",
+            "tools.gate.checks.shell_ok" not in sys.modules,
+            "tools.gate.checks.shell_ok" in sys.modules)
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+    td = tempfile.mkdtemp(prefix="gate_r16s1_mix_")
+    try:
+        open(os.path.join(td, "good.py"), "w", encoding="utf-8").write(
+            BASE_CONTRACT % ("r16good", "tools.gate.t4b4b_selftest:main", "True"))
+        open(os.path.join(td, "shell_ok.py"), "w", encoding="utf-8").write(shell)
+        d = registry_mod.discover(td)
+        rec("r16s1_shell_does_not_shadow_good_module",
+            len(d["checks"]) == 1 and d["checks"][0]["contract"]["id"] == "r16good"
+            and any("SystemExit" in e for e in d["errors"]),
+            (len(d["checks"]), d["errors"][:2]))
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+        sys.modules.pop("tools.gate.checks.good", None)
+        sys.modules.pop("tools.gate.checks.shell_ok", None)
+    _reg_case(rec, "r16s1_systemexit3_recorded_as_error",
+              {"x.py": "raise SystemExit(3)\n"}, "SystemExit")
+    _reg_case(rec, "r16s1_keyboardinterrupt_recorded_as_error",
+              {"x.py": "raise KeyboardInterrupt()\n"}, "KeyboardInterrupt")
+    # 指针模块 import 期 SystemExit：必须判「指针不可解析」而非逃逸
+    td2 = tempfile.mkdtemp(prefix="gate_r16s1_ptr_")
+    tdx = tempfile.mkdtemp(prefix="gate_r16s1_ptx_")
+    try:
+        open(os.path.join(td2, "r16_ptr_shell_mod.py"), "w", encoding="utf-8").write("raise SystemExit(0)\n")
+        open(os.path.join(tdx, "x.py"), "w", encoding="utf-8").write(
+            BASE_CONTRACT % ("xptr", "r16_ptr_shell_mod:fn", "True"))
+        sys.path.append(td2)
+        try:
+            d = registry_mod.discover(tdx)
+        finally:
+            sys.path.remove(td2)
+            sys.modules.pop("r16_ptr_shell_mod", None)
+        rec("r16s1_selftest_pointer_systemexit_unresolvable",
+            any("selftest pointer unresolvable" in e for e in d["errors"]), d["errors"][:2])
+    finally:
+        shutil.rmtree(td2, ignore_errors=True)
+        shutil.rmtree(tdx, ignore_errors=True)
+        sys.modules.pop("tools.gate.checks.x", None)
+    # 端到端：空壳 data_subject.py 下 manifest --check 必须非 0 且报出 SystemExit
+    td3 = copy_repo()
+    try:
+        shutil.copy2(os.path.join(REPO_ROOT, "tools", "yaml_mini.py"),
+                     os.path.join(td3, "tools", "yaml_mini.py"))
+        open(os.path.join(td3, "tools", "gate", "checks", "data_subject.py"), "w", encoding="utf-8").write(shell)
+        r = subprocess.run([sys.executable, "-m", "tools.gate.manifest", "--check"], cwd=td3,
+                           capture_output=True, text=True, timeout=120)
+        out = (r.stdout or "") + (r.stderr or "")
+        rec("r16s1_manifest_check_nonzero_on_shell",
+            r.returncode != 0 and "SystemExit" in out, (r.returncode, out[-160:]))
+    finally:
+        shutil.rmtree(td3, ignore_errors=True)
+
+
 def _aud08_cases(rec):
     td = copy_repo()
     try:
@@ -226,6 +294,7 @@ def main():
     _aud02_cases(rec)
     _aud03_cases(rec)
     _aud07_cases(rec)
+    _r16_s1_cases(rec)
     _aud08_cases(rec)
     _waiver_cases(rec)
 
