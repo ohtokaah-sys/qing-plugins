@@ -28,6 +28,8 @@ def _mk_repo(policy_obj):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require(["profile/qing/policy_overlay.json"], "T12FIX6A 需要 qing 仓级 profile 夹具")
     cases = []
 
     def rec(name, ok, detail=""):

@@ -283,6 +283,8 @@ def _case_policy_registration(rec):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require(["release-gate.policy.yaml"], "T12FIX4F 需要 release-gate.policy.yaml（策略源夹具）")
     cases = []
 
     def rec(name, ok, detail=""):

@@ -268,6 +268,8 @@ def _case_no_env(rec):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require(["tests/generalization/attack_battery.py"], "T3 需要 tests/generalization/attack_battery.py 夹具")
     cases = []
 
     def rec(name, ok, detail=""):

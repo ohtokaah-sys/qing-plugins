@@ -218,6 +218,8 @@ def _aud05_closure(rec):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require([".github/workflows/ci.yml"], "T4B4A 需要 .github/workflows/ci.yml 夹具")
     cases = []
 
     def rec(name, ok, detail=""):

@@ -195,6 +195,8 @@ def _case_docs_neutral(cases):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require_git_head_prev(why="T4DFIX3 需要 git 历史 HEAD~1")
     cases = []
     head = _git("rev-parse", "HEAD")
     owner = _owner()

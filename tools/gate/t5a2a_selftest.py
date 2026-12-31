@@ -141,6 +141,8 @@ def _case_scalars(rec):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require(["release-gate.policy.yaml"], "T5A2A 需要 release-gate.policy.yaml 夹具")
     cases = []
 
     def rec(name, ok, detail=""):

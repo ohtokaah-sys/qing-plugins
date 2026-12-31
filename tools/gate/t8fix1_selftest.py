@@ -51,6 +51,8 @@ def _archive_subject(clone, sha, dst):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require(["gate-manifest.json"], "T8FIX1 需要 gate-manifest.json 夹具")
     results = []
 
     def rec(name, ok, detail=''):

@@ -241,6 +241,8 @@ def _p21_event_head_required(rec):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require(["approvals/ledger.jsonl"], "T4DFIX1 需要 approvals/ledger.jsonl 夹具")
     cases = []
     os.environ["GITHUB_EVENT_NAME"] = "pull_request"   # B2a：EVENT_NAME_MATCH 独立不变量
 

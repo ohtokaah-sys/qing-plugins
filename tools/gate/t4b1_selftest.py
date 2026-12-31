@@ -130,6 +130,8 @@ def _check_mf1(rec):
 
 
 def main():
+    from tools.gate import _fixture_guard as FG
+    FG.require(["tests/meta/test_r3_invariants.py"], "T4B1 需要 tests/meta/test_r3_invariants.py 夹具")
     cases = []
 
     def rec(name, ok, detail=""):
