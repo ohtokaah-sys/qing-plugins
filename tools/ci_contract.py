@@ -18,6 +18,8 @@
   python3 tools/ci_entry.py             ← 由本入口调用 --json 等价链
   python3 tools/ci_contract.py ci
   python3 tools/ci_contract.py evidence
+  python3 tools/ci_contract.py --local-dev {ci|evidence}   ← 显式本地开发路径
+  （等价 GATE_ALLOW_NO_BASE_SNAPSHOT=1；CI 可信路径仍 fail-closed）
 """
 import hashlib
 import importlib.util
@@ -44,6 +46,7 @@ SNAPSHOT_WAIVER_KIND = "snapshot-change"
 SNAPSHOT_WAIVER_ID_PREFIX = "R15-snapshot-"
 LEDGER_REL = "approvals/ledger.jsonl"
 _LOCAL_DEV = False  # CLI --local-dev：仅显式开关，等价 GATE_ALLOW_NO_BASE_SNAPSHOT=1
+_LAST_SNAPSHOT_NOTE = ""  # 迭代16-S4：_verified_snapshot 的 _sn 备注（如 local-dev-skip），输出必带
 # 迭代15-B2（eval3 F3 / eval4 F-03 / eval7 N14-02）：声明式 UNVERIFIED 凭据。
 # 白名单不再「只按名字放行」：明细必须带该步允许的机读 reason（name × reason），且报告必须携带
 # anchor/head 并与本仓 HEAD/平台锚绑定（缺 reason、任意 reason、缺锚、伪造锚、错 head → 红）。
@@ -474,7 +477,7 @@ def derive_snapshot():
         "evidence_names": [str(n) for n in ev.ITEM_TABLE],
         "ci_plan": _build_step_plan(entry.STEPS, ROOT),
         "source": "base control-plane snapshot of ci_entry.STEPS(x jsonable CHECKS) + evidence.ITEM_TABLE",
-        "regenerate": "python3 tools/ci_contract.py --print-snapshot > %s (base side only; candidate edits -> control_plane rc=2)" % SNAPSHOT_REL,
+        "regenerate": "python3 tools/ci_contract.py --print-snapshot > %s (base side only; candidate snapshot edits need base ledger snapshot-change approval bound to the candidate target_digest, otherwise fail-closed rc=2)" % SNAPSHOT_REL,
     }
     doc["sha256"] = _snapshot_payload_digest(doc)
     return doc
@@ -650,11 +653,14 @@ def _binding_problem(doc):
 
 def validate_ci(doc, proc_rc, key_set):
     """校验 ci_entry --json 报告 → (ok, detail)。ok=该 job 可继续（含声明式 UNVERIFIED）。"""
+    global _LAST_SNAPSHOT_NOTE
+    _LAST_SNAPSHOT_NOTE = ""
     ok, why = _check_ci_envelope(doc, proc_rc)
     if not ok:
         return False, why
     try:
         snap, _sd, _sn = _verified_snapshot()
+        _LAST_SNAPSHOT_NOTE = _sn or ""
         expected = tuple(snap["ci_names"])
     except Exception as exc:
         return False, "期望集合快照失效（fail-closed）：%r" % (exc,)
@@ -726,6 +732,8 @@ def _check_evidence_items(items):
 
 def validate_evidence(doc, proc_rc, key_set):
     """校验 evidence.py --json 报告 → (ok, detail)。"""
+    global _LAST_SNAPSHOT_NOTE
+    _LAST_SNAPSHOT_NOTE = ""
     if doc.get("rc") != proc_rc:
         return False, "JSON rc=%r 与进程 rc=%d 不一致" % (doc.get("rc"), proc_rc)
     summary = doc.get("summary")
@@ -737,6 +745,7 @@ def validate_evidence(doc, proc_rc, key_set):
         return False, statuses
     try:
         snap, _sd, _sn = _verified_snapshot()
+        _LAST_SNAPSHOT_NOTE = _sn or ""
         expected = tuple(snap["evidence_names"])
     except Exception as exc:
         return False, "期望集合快照失效（fail-closed）：%r" % (exc,)
@@ -801,14 +810,28 @@ def _run_cmd(kind):
 
 
 def main(argv=None):
+    global _LOCAL_DEV
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv == ["--print-snapshot"]:
-        print(json.dumps(derive_snapshot(), indent=1, sort_keys=True))
-        return 0
-    if len(argv) != 1 or argv[0] not in ("ci", "evidence"):
-        print("usage: ci_contract.py {ci|evidence|--print-snapshot}", file=sys.stderr)
-        return 2
-    kind = argv[0]
+    # 迭代16-S4（eval8 N-04）：显式本地开发开关，等价 GATE_ALLOW_NO_BASE_SNAPSHOT=1；
+    # 未带该 flag 时保持 env-only（默认 fail-closed，不影响 CI 可信路径）。
+    local_dev = "--local-dev" in argv
+    if local_dev:
+        argv = [a for a in argv if a != "--local-dev"]
+    prev_local_dev = _LOCAL_DEV
+    _LOCAL_DEV = local_dev
+    try:
+        if argv == ["--print-snapshot"]:
+            print(json.dumps(derive_snapshot(), indent=1, sort_keys=True))
+            return 0
+        if len(argv) != 1 or argv[0] not in ("ci", "evidence"):
+            print("usage: ci_contract.py [--local-dev] {ci|evidence|--print-snapshot}", file=sys.stderr)
+            return 2
+        return _run_kind(argv[0])
+    finally:
+        _LOCAL_DEV = prev_local_dev
+
+
+def _run_kind(kind):
     p = subprocess.run(_run_cmd(kind), cwd=ROOT, capture_output=True, text=True)
     out = (p.stdout or "")
     if p.stderr:
@@ -825,6 +848,9 @@ def main(argv=None):
         ok, detail = validate_ci(doc, p.returncode, key_set)
     else:
         ok, detail = validate_evidence(doc, p.returncode, key_set)
+    # 迭代16-S4（eval8 N-03）：_verified_snapshot 的备注（local-dev-skip 等）不得静默丢弃。
+    if _LAST_SNAPSHOT_NOTE:
+        detail = "%s [snapshot-note=%s]" % (detail, _LAST_SNAPSHOT_NOTE)
     if not ok:
         print("CI-CONTRACT FAIL %s: %s (proc_rc=%d)" % (kind, detail, p.returncode))
         return 1

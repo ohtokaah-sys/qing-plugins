@@ -170,6 +170,12 @@ def _budget_closure_cases(rec):
     """R15-B6：evidence make-ci 预算覆盖实测慢机且 < CI 步骤预算；改一处预算另一处必须红/派生。"""
     import importlib.util
     rec("budget_closure_clean", TO.evidence_budget_errors() == [], TO.evidence_budget_errors()[:2])
+    rec("evidence_generic_fallback_derived_from_make_ci",
+        TO.EVIDENCE_CMD_TIMEOUT_S == TO.EVIDENCE_MAKE_CI_TIMEOUT_S // 2 > 0
+        and TO.EVIDENCE_CMD_TIMEOUT_S < TO.CI_EVIDENCE_STEP_TIMEOUT_MIN * 60,
+        (TO.EVIDENCE_CMD_TIMEOUT_S, TO.EVIDENCE_MAKE_CI_TIMEOUT_S))
+    rec("budget_mutation_generic_literal_red",
+        bool(TO.evidence_budget_errors(generic_cmd_s=TO.EVIDENCE_CMD_TIMEOUT_S + 1)), "")
     rec("evidence_make_ci_budget_covers_measured_slow",
         TO.EVIDENCE_MAKE_CI_TIMEOUT_S >= TO.MEASURED_MAKE_CI_SLOW_S
         and TO.EVIDENCE_MAKE_CI_TIMEOUT_S >= TO.MEASURED_GATE_SELFTESTS_SLOW_S,

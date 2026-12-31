@@ -23,9 +23,6 @@ DATA_SUBJECT_PROBES = 7
 # 普通 checker 子进程默认预算（未声明探针预算的 checker）
 SIMPLE_CHECK_TIMEOUT_S = 120
 
-# evidence.py 每条外部命令的默认预算（原 make evidence 900s 口径，集中到此；非整链目标走它）
-EVIDENCE_CMD_TIMEOUT_S = 900
-
 # ---- 迭代15-B6：evidence / CI 预算闭合（单源）----
 # 实测（审计/慢机）：gate_selftests 整链 400–1060s；make ci 整链最慢 1455s（含 51 套 selftests）。
 # evidence 里的 make-ci 是整链子项，不能沿用 900s 单命令预算（实测超时）。
@@ -34,6 +31,9 @@ MEASURED_MAKE_CI_SLOW_S = 1455
 EVIDENCE_MAKE_CI_TIMEOUT_S = 1800   # 覆盖实测 1455s + 余量，且必须 < CI steps 预算（evidence_budget_errors 校验）
 # 按目标名查 evidence 外部命令预算；未声明的目标走 EVIDENCE_CMD_TIMEOUT_S
 EVIDENCE_TARGET_TIMEOUTS = {"make-ci": EVIDENCE_MAKE_CI_TIMEOUT_S}
+# 迭代16-S4（eval3 N4）：未命名目标的回退预算不再手写字面量 900，改为从整链预算派生（1800//2=900，保持既有口径）。
+# 非整链 generic 目标（make-test/golden/conformance）本机实测 51.45s/1.42s/3.35s（2026-12-31 单样本），余量充足。
+EVIDENCE_CMD_TIMEOUT_S = EVIDENCE_MAKE_CI_TIMEOUT_S // 2
 
 # run_gate_selftests.py 每模块默认预算（原独立字面量 300，迁到此处单源；runner 直接 import）
 GATE_SELFTEST_MODULE_TIMEOUT_S = 300
@@ -147,7 +147,8 @@ def evidence_cmd_timeout_s(target_name=None):
 
 
 def evidence_budget_errors(evidence_make_ci_s=None, ci_step_min=None, ci_job_min=None,
-                           measured_make_ci_s=None, runner_default_s=None):
+                           measured_make_ci_s=None, runner_default_s=None,
+                           generic_cmd_s=None):
     """元测试不变量：evidence make-ci 预算覆盖实测慢机、严格小于 CI 步骤预算；runner 默认值来自本模块。
 
     入参可覆盖（模拟「只改一处预算」→ 必须返回错误清单，不许静默绿）。
@@ -170,6 +171,15 @@ def evidence_budget_errors(evidence_make_ci_s=None, ci_step_min=None, ci_job_min
     if runner <= 0 or runner != GATE_SELFTEST_MODULE_TIMEOUT_S:
         errs.append("runner default %ss != GATE_SELFTEST_MODULE_TIMEOUT_S %ss (must derive)" %
                     (runner, GATE_SELFTEST_MODULE_TIMEOUT_S))
+    # 迭代16-S4（eval3 N4）：未命名目标回退预算必须由 make-ci 预算派生（//2），且 < CI 步骤预算。
+    generic = EVIDENCE_CMD_TIMEOUT_S if generic_cmd_s is None else generic_cmd_s
+    if generic <= 0:
+        errs.append("evidence generic fallback budget %ss <= 0" % generic)
+    if generic != ev // 2:
+        errs.append("evidence generic fallback budget %ss != make-ci budget//2 (%ss) (must derive)" %
+                    (generic, ev // 2))
+    if step_min * 60 <= generic:
+        errs.append("evidence generic fallback budget %ss >= CI step budget %ss" % (generic, step_min * 60))
     return errs
 
 

@@ -229,6 +229,84 @@ def main():
             prob == "" and "snapshot-change-approved:R16-snapshot-pr" in note,
             "prob=%s note=%s" % (prob[:60], note))
 
+        # 12) 迭代16-S4（eval8 N-03/N-04）：local-dev skip 备注必须可见；--local-dev CLI 等价 env
+        import contextlib
+        import io
+        ev_names = list(snap_doc["evidence_names"])
+        ev_doc = {"rc": 0,
+                  "items": [{"name": n, "status": "pass", "evidence": "ok"} for n in ev_names],
+                  "summary": {"pass": len(ev_names), "fail": 0, "skip": 0, "unverified": 0,
+                              "total": len(ev_names), "items": len(ev_names),
+                              "min_items": len(ev_names), "ok": True}}
+
+        class _FakeProc:
+            def __init__(self, docj):
+                self.stdout = json.dumps(docj)
+                self.stderr = ""
+                self.returncode = 0
+
+        orig_run = subprocess.run
+        orig_env_flag = os.environ.get("GATE_ALLOW_NO_BASE_SNAPSHOT")
+        _clear_env()
+        try:
+            os.environ["GATE_ALLOW_NO_BASE_SNAPSHOT"] = "1"
+            prob, note = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
+            rec("t16b1_local_dev_skip_note_returned",
+                prob == "" and note == ce.LOCAL_DEV_SKIP_NOTE and "local-dev-skip" in note,
+                "prob=%s note=%s" % (prob[:40], note))
+            subprocess.run = lambda *a, **k: _FakeProc(ev_doc)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc_env = ce.main(["evidence"])
+            out_env = buf.getvalue()
+            rec("t16b1_local_dev_env_note_visible_in_ci_contract",
+                rc_env == 0 and "CI-CONTRACT OK evidence" in out_env and "local-dev-skip" in out_env,
+                out_env.strip().splitlines()[-1][:140] if out_env.strip() else "")
+            buf2 = io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                rc_cli = ce.main(["--local-dev", "evidence"])
+            out_cli = buf2.getvalue()
+            rec("t16b1_local_dev_cli_flag_equivalent_env",
+                rc_cli == 0 and "CI-CONTRACT OK evidence" in out_cli and "local-dev-skip" in out_cli
+                and ce._LOCAL_DEV is False,
+                out_cli.strip().splitlines()[-1][:140] if out_cli.strip() else "")
+            os.environ.pop("GATE_ALLOW_NO_BASE_SNAPSHOT", None)
+            buf3 = io.StringIO()
+            with contextlib.redirect_stdout(buf3):
+                rc_def = ce.main(["evidence"])
+            out_def = buf3.getvalue()
+            rec("t16b1_no_local_dev_still_fail_closed",
+                rc_def == 1 and "CI-CONTRACT FAIL evidence" in out_def and "fail-closed" in out_def
+                and "local-dev-skip" not in out_def,
+                out_def.strip().splitlines()[-1][:140] if out_def.strip() else "")
+            # ci 路径同样不得丢弃 note（模拟候选快照与 plan 已对齐）
+            os.environ["GATE_ALLOW_NO_BASE_SNAPSHOT"] = "1"
+            ci_names = list(snap_doc["ci_names"])
+            ci_doc = {"rc": 0,
+                      "checks": [{"name": n, "status": "pass", "detail": ""} for n in ci_names],
+                      "summary": {"pass": len(ci_names), "fail": 0, "skip": 0, "unverified": 0,
+                                  "total": len(ci_names)}}
+            orig_plan = ce.candidate_plan_problem
+            orig_load = ce._load_repo_tool
+            ce.candidate_plan_problem = lambda entry, snap: ""
+            ce._load_repo_tool = lambda name: object()
+            try:
+                ok_ci, _det_ci = ce.validate_ci(ci_doc, 0, False)
+                ci_note = ce._LAST_SNAPSHOT_NOTE
+            finally:
+                ce.candidate_plan_problem = orig_plan
+                ce._load_repo_tool = orig_load
+            rec("t16b1_local_dev_skip_note_after_validate_ci",
+                ok_ci and ci_note == ce.LOCAL_DEV_SKIP_NOTE and "local-dev-skip" in ci_note,
+                "ok=%s note=%s" % (ok_ci, ci_note))
+
+        finally:
+            subprocess.run = orig_run
+            if orig_env_flag is None:
+                os.environ.pop("GATE_ALLOW_NO_BASE_SNAPSHOT", None)
+            else:
+                os.environ["GATE_ALLOW_NO_BASE_SNAPSHOT"] = orig_env_flag
+
     except Exception as exc:  # noqa: BLE001  # reason: 夹具异常记为 FAIL 而不是静默通过
         rec("t16b1_fixture_exception", False, repr(exc))
     finally:
