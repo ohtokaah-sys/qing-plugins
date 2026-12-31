@@ -260,7 +260,8 @@ def _ci_unverified_marker(out):
         s = raw.strip()
         if not s:
             continue
-        if "fixture-missing" in s or re.search(r"unverified_fixture_missing=[1-9]\d*", s):
+        if s.startswith("UNVERIFIED(fixture-missing)") or re.match(r"^\S+\s+unverified\(fixture-missing\)\s+rc=", s):
+            # 只认结构化 fixture-missing 行（runner 行/独立 marker）；测试 CASE 输出里出现该词不算
             reasons.add("fixture-missing")
             found = True
             continue
