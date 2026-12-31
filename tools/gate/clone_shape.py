@@ -9,7 +9,14 @@ import subprocess
 
 
 def _g(root, *args):
-    return subprocess.run(["git", "-C", root] + list(args), capture_output=True, text=True, timeout=60)
+    # B7：禁止 git 向上发现外层仓（如 TMPDIR 落在 ~/.hermes git 树内），否则 plain 目录被误判为 git 仓
+    env = dict(os.environ)
+    rp = os.path.realpath(os.path.abspath(root))
+    parent = os.path.dirname(rp)
+    if parent and parent != rp:
+        env["GIT_CEILING_DIRECTORIES"] = parent
+    return subprocess.run(["git", "-C", root] + list(args), capture_output=True, text=True,
+                          timeout=60, env=env)
 
 
 def probe(root):

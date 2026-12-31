@@ -216,9 +216,26 @@ SOURCE_FILES = ("tools/quality_checks.py", "tools/threshold_audit.py", "tools/qu
                 "release-gate.policy.yaml", "docs/REVIEW_LEDGER.md")   # T8-fix1 F05/F12
 
 
+def _git_env(repo_root):
+    """B7：禁止 git 向上发现外层仓（TMPDIR 落在别的 git 树内时临时树会误认成该仓的 subdir）。"""
+    env = dict(os.environ)
+    root = os.path.realpath(os.path.abspath(repo_root))
+    parent = os.path.dirname(root)
+    if parent and parent != root:
+        env["GIT_CEILING_DIRECTORIES"] = parent
+    return env, root
+
+
 def _tracked_files(repo_root):
-    """T12-3：git 跟踪文件集合；git 不可用返回 None（退化时仍跳过 *.bak.*）。"""
-    r = subprocess.run(["git", "-C", repo_root, "ls-files", "-z"], capture_output=True, text=True, timeout=60)
+    """T12-3：git 跟踪文件集合；非独立 git 仓（或 git 不可用）返回 None（退化时仍跳过 *.bak.*）。
+    B7：必须本树自身是 git 顶层（--show-toplevel == repo_root），否则按非 git 树退化。"""
+    env, root = _git_env(repo_root)
+    r = subprocess.run(["git", "-C", root, "rev-parse", "--show-toplevel"],
+                       capture_output=True, text=True, timeout=60, env=env)
+    if r.returncode != 0 or os.path.realpath(r.stdout.strip()) != root:
+        return None
+    r = subprocess.run(["git", "-C", root, "ls-files", "-z"], capture_output=True, text=True,
+                       timeout=60, env=env)
     return set(r.stdout.split("\0")) if r.returncode == 0 else None
 
 
