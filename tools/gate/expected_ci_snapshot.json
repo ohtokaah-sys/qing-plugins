@@ -261,7 +261,7 @@
     }
    ],
    "files": {
-    "tools/trustroot_gate.py": "15583f8a9b2e79c05282b256dfbd9da58bb10d81c49c622e5f1b6ca0149cee0d"
+    "tools/trustroot_gate.py": "33fce28211347877b9c0db2dc62e761d22b08b5ff7ba2ae745979d0665c8bdbf"
    },
    "jsonable": false,
    "name": "trustroot_gate"
@@ -291,7 +291,7 @@
     }
    ],
    "files": {
-    "tests/ci/test_t12_5_ci_boundary.py": "6619e706655320d5b1f5510a71fceacd3474ed0814e4a41e1d0dceec93ede493"
+    "tests/ci/test_t12_5_ci_boundary.py": "f1c3e44891b2c446b555f044621a30d68a4fba8f426c70d3f14fe24b4b2abde3"
    },
    "jsonable": false,
    "name": "ci_boundary"
@@ -412,6 +412,6 @@
  ],
  "regenerate": "python3 tools/ci_contract.py --print-snapshot > tools/gate/expected_ci_snapshot.json (base side only; candidate edits -> control_plane rc=2)",
  "schema": "expected-ci-snapshot-2",
- "sha256": "b2cb812c84dac89b4b53cd330c597c5a772e674b30e3c967fa902ea854411105",
+ "sha256": "c79e6351b320757a166303e9192228aa3767ba40a407544988b6804e45c6e122",
  "source": "base control-plane snapshot of ci_entry.STEPS(x jsonable CHECKS) + evidence.ITEM_TABLE"
 }

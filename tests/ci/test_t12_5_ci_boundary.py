@@ -196,6 +196,8 @@ def _clean_env(key=None):
         env["HOME"] = os.environ["HOME"]
     if key:
         env[KEY_REF] = key
+    # 迭代15-B14：本地单测夹具无平台 base 锚 → 显式 local-dev 豁免（不再默认无锚假绿）
+    env["GATE_ALLOW_NO_BASE_SNAPSHOT"] = "1"
     return env
 
 
@@ -1052,11 +1054,14 @@ def _b6_snapshot_cases(rec):
         forged["ci_names"] = forged["ci_names"][:-1]
         forged["sha256"] = ce._snapshot_payload_digest(forged)
         os.environ["GATE_ANCHOR_SHA"] = bsha
+        _saved_nb = os.environ.pop("GATE_ALLOW_NO_BASE_SNAPSHOT", None)
         try:
             prob_bad, _n1 = ce.base_snapshot_problem(root=str(grepo), cand_digest=forged["sha256"])
             prob_ok, note_ok = ce.base_snapshot_problem(root=str(grepo), cand_digest=snap_dig)
         finally:
             os.environ.pop("GATE_ANCHOR_SHA", None)
+            if _saved_nb is not None:
+                os.environ["GATE_ALLOW_NO_BASE_SNAPSHOT"] = _saved_nb
         rec("r14b6_base_snapshot_forged_digest_rejected",
             ("候选自改控制面快照被拒" in prob_bad) and prob_ok == "" and note_ok.startswith("base="),
             (prob_bad[:90], note_ok))
@@ -1090,6 +1095,9 @@ def main():
     # 与 B2 用例自造的绑定 fixture 不一致；单测在本地口径跑，先清掉平台锚（用例自己会设/还原）。
     for _k in ("GATE_ANCHOR_SHA", "GITHUB_EVENT_PATH"):
         os.environ.pop(_k, None)
+    # 迭代15-B14：本文件 in-process 契约用例无平台 base 锚 → 显式 local-dev 豁免，
+    # 不用默认无锚假绿（B14 base 锚语义由 t12fix4f_selftest 的 git 夹具覆盖）。
+    os.environ["GATE_ALLOW_NO_BASE_SNAPSHOT"] = "1"
     cases = []
 
     def rec(name, ok, detail=""):
