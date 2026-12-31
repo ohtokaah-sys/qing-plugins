@@ -1050,6 +1050,9 @@ def _b6_snapshot_cases(rec):
                               "-m", "base snapshot"], check=True)
         bsha = subprocess.run(git + ["rev-parse", "HEAD"], capture_output=True,
                               text=True, check=True).stdout.strip()
+        # 迭代16-B1：base 锚须为 HEAD 的严格祖先（自锚=HEAD 现被拒），补一个候选提交
+        subprocess.run(git + ["-c", "user.email=o@x", "-c", "user.name=o", "commit", "-q",
+                              "--allow-empty", "-m", "candidate head"], check=True)
         forged = copy.deepcopy(snap_doc)
         forged["ci_names"] = forged["ci_names"][:-1]
         forged["sha256"] = ce._snapshot_payload_digest(forged)

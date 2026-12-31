@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""t16b1_base_snapshot_selftest.py — 迭代16-B1 快照信任边界回归夹具（C1）。
+
+根因（主控实测）：
+  1. approvals/ledger.jsonl 的 R15-snapshot-b14（kind=snapshot-change，无目标摘要）
+     被 `_base_snapshot_waiver` 当 blanket 批准 → 任意候选快照 digest 放行。
+  2. `base_snapshot_problem` 的 base 锚不做安全校验：GATE_ANCHOR_SHA=HEAD 自比自
+     （或非祖先/非法 ref）可直接通过，无需任何 ledger 豁免。
+修复后要求（本夹具逐条断言）：
+  - snapshot-change 必须带 target_digest == 候选快照 `_snapshot_payload_digest`；旧条目无效。
+  - 只接受 base commit 的 ledger（候选自批无效）。
+  - base 锚必须 40-hex commit 字面量、不等于 HEAD、且是 HEAD 祖先（fail-closed）。
+  - 合法 PR base / push before 锚与精确绑定 digest 的正控仍放行。
+"""
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if ROOT not in sys.path:
+    sys.path.append(ROOT)
+CI_CONTRACT = os.path.join(ROOT, "tools", "ci_contract.py")
+SNAP_FILE = os.path.join(ROOT, "tools", "gate", "expected_ci_snapshot.json")
+OWNER = "ohtokaah-sys"
+
+
+def _load_cc():
+    spec = importlib.util.spec_from_file_location("ci_contract_t16b1", CI_CONTRACT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _git(repo, *args):
+    p = subprocess.run(["git", "-C", repo] + list(args), capture_output=True, text=True, timeout=30)
+    if p.returncode != 0:
+        raise RuntimeError("git %s: %s" % (" ".join(args), p.stderr[-200:]))
+    return p.stdout.strip()
+
+
+def _entry(eid="R15-snapshot-b14", **kw):
+    e = {"id": eid, "kind": "snapshot-change", "owner": OWNER, "expires": "2027-01-31",
+         "reason": "approved snapshot update"}
+    e.update(kw)
+    return {k: v for k, v in e.items() if v is not None}
+
+
+def _make_repo(path, snap_doc, base_ledger, cand_ledger=()):
+    """建三段 git 仓库：root(base 快照+base ledger) → cand(HEAD)；另有 side orphan 提交（非祖先）。"""
+    repo = os.path.join(path, "repo")
+    os.makedirs(os.path.join(repo, "tools", "gate"))
+    os.makedirs(os.path.join(repo, "approvals"))
+    with open(os.path.join(repo, "tools", "gate", "expected_ci_snapshot.json"), "w",
+              encoding="utf-8") as f:
+        json.dump(snap_doc, f)
+    with open(os.path.join(repo, "gate-policy.json"), "w", encoding="utf-8") as f:
+        json.dump({"governance": {"owners": [OWNER]}}, f)
+    with open(os.path.join(repo, "approvals", "ledger.jsonl"), "w", encoding="utf-8") as f:
+        for e in base_ledger:
+            f.write(json.dumps(e) + "\n")
+    _git(repo, "init", "-q")
+    _git(repo, "-c", "user.email=o@x", "-c", "user.name=o", "add", "-A")
+    _git(repo, "-c", "user.email=o@x", "-c", "user.name=o", "commit", "-q", "-m", "base snapshot")
+    base_sha = _git(repo, "rev-parse", "HEAD")
+    branch = _git(repo, "symbolic-ref", "--short", "HEAD")
+    _git(repo, "checkout", "-q", "--orphan", "side")
+    _git(repo, "-c", "user.email=o@x", "-c", "user.name=o", "add", "-A")
+    _git(repo, "-c", "user.email=o@x", "-c", "user.name=o", "commit", "-q", "-m", "side")
+    side_sha = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", branch)
+    with open(os.path.join(repo, "approvals", "ledger.jsonl"), "a", encoding="utf-8") as f:
+        for e in cand_ledger:
+            f.write(json.dumps(e) + "\n")
+    _git(repo, "-c", "user.email=o@x", "-c", "user.name=o", "add", "-A")
+    _git(repo, "-c", "user.email=o@x", "-c", "user.name=o", "commit", "-q", "--allow-empty",
+         "-m", "candidate head")
+    return {"repo": repo, "base": base_sha, "head": _git(repo, "rev-parse", "HEAD"),
+            "side": side_sha}
+
+
+def _clear_env():
+    os.environ.pop("GATE_ANCHOR_SHA", None)
+    os.environ.pop("GITHUB_EVENT_PATH", None)
+
+
+def _set_anchor(v):
+    _clear_env()
+    os.environ["GATE_ANCHOR_SHA"] = v
+
+
+def _set_event(path):
+    _clear_env()
+    os.environ["GITHUB_EVENT_PATH"] = path
+
+
+def main():
+    if not os.path.isfile(SNAP_FILE):
+        print("UNVERIFIED(fixture-missing): tools/gate/expected_ci_snapshot.json 不在")
+        return 0
+    ce = _load_cc()
+    snap_doc = json.load(open(SNAP_FILE, encoding="utf-8"))
+    digest = ce._snapshot_payload_digest(snap_doc)
+    forged_doc = dict(snap_doc)
+    forged_doc["ci_names"] = list(snap_doc["ci_names"]) + ["__b1_forged__"]
+    forged = ce._snapshot_payload_digest(forged_doc)
+    other_doc = dict(snap_doc)
+    other_doc["ci_names"] = list(snap_doc["ci_names"]) + ["__b1_other__"]
+    other = ce._snapshot_payload_digest(other_doc)
+    cases = []
+
+    def rec(name, ok, detail=""):
+        cases.append((name, bool(ok), str(detail)[:200]))
+
+    tmp = tempfile.mkdtemp(prefix="t16b1_")
+    saved_anchor = os.environ.get("GATE_ANCHOR_SHA")
+    saved_event = os.environ.get("GITHUB_EVENT_PATH")
+    try:
+        # 1) 无 target_digest 的旧 blanket 条目（R15-snapshot-b14 同形）→ 拒
+        r = _make_repo(tmp + "/n1", snap_doc, [_entry()])
+        _set_anchor(r["base"])
+        prob, note = ce.base_snapshot_problem(root=r["repo"], cand_digest=forged)
+        rec("t16b1_no_target_digest_rejected",
+            bool(prob) and "候选自改控制面快照被拒" in prob and note == "", prob[:140])
+
+        # 2) 错 digest → 拒
+        r = _make_repo(tmp + "/n2", snap_doc, [_entry(target_digest="0" * 64)])
+        _set_anchor(r["base"])
+        prob, _ = ce.base_snapshot_problem(root=r["repo"], cand_digest=forged)
+        rec("t16b1_wrong_target_digest_rejected",
+            bool(prob) and "候选自改控制面快照被拒" in prob, prob[:140])
+
+        # 3) 旧 id 前缀但无 kind（R15-snapshot-b14 原形缺 kind 亦无效）→ 拒
+        r = _make_repo(tmp + "/n3", snap_doc,
+                       [{"id": "R15-snapshot-b14", "owner": OWNER, "expires": "2027-01-31",
+                         "reason": "legacy", "target_digest": forged}])
+        _set_anchor(r["base"])
+        prob, _ = ce.base_snapshot_problem(root=r["repo"], cand_digest=forged)
+        rec("t16b1_id_prefix_only_rejected", bool(prob), prob[:140])
+
+        # 4) 正控：target_digest 精确匹配候选 digest → 放行（主控 W→F 合法路径）
+        r = _make_repo(tmp + "/p1", snap_doc,
+                       [_entry(id="R16-snapshot-ok", target_digest=forged)])
+        _set_anchor(r["base"])
+        prob, note = ce.base_snapshot_problem(root=r["repo"], cand_digest=forged)
+        rec("t16b1_exact_target_digest_allowed",
+            prob == "" and "snapshot-change-approved:R16-snapshot-ok" in note,
+            "prob=%s note=%s" % (prob[:60], note))
+        prob2, _ = ce.base_snapshot_problem(root=r["repo"], cand_digest=other)
+        rec("t16b1_exact_target_digest_not_blanket",
+            bool(prob2) and "候选自改控制面快照被拒" in prob2, prob2[:140])
+
+        # 5) 候选 ledger 自批无效（base ledger 无条目；候选提交追加合法绑定条目）
+        r = _make_repo(tmp + "/c1", snap_doc, [],
+                       cand_ledger=[_entry(id="R16-self", target_digest=forged)])
+        _set_anchor(r["base"])
+        prob, _ = ce.base_snapshot_problem(root=r["repo"], cand_digest=forged)
+        rec("t16b1_candidate_ledger_self_approval_invalid", bool(prob), prob[:140])
+
+        # 6) 自锚：符号 ref HEAD 与真实 HEAD sha → 拒
+        _set_anchor("HEAD")
+        prob, _ = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
+        rec("t16b1_symbolic_head_anchor_rejected", bool(prob) and "锚非法" in prob, prob[:140])
+        _set_anchor(r["head"])
+        prob, _ = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
+        rec("t16b1_self_anchor_head_rejected", bool(prob) and "自锚" in prob, prob[:140])
+
+        # 7) 非祖先（side orphan 提交）→ 拒
+        _set_anchor(r["side"])
+        prob, _ = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
+        rec("t16b1_non_ancestor_anchor_rejected",
+            bool(prob) and "不是 HEAD 祖先" in prob, prob[:140])
+
+        # 8) 非法锚：短 sha / 乱值 / 分支名 / 全零 40-hex → 拒（fail-closed，不当 absent 跳过）
+        all_bad, det = True, []
+        for a in (r["base"][:12], "not-a-sha", "master", "0" * 40, "g" * 40):
+            _set_anchor(a)
+            prob, note = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
+            ok = bool(prob) and note != "base-snapshot-absent"
+            all_bad = all_bad and ok
+            det.append("%s→%s" % (a[:10], "rej" if prob else "PASS"))
+        rec("t16b1_illegal_anchor_rejected_fail_closed", all_bad, " ".join(det))
+
+        # 9) 合法 PR base 锚（event 文件）→ 快照一致 → 通过
+        ev = os.path.join(tmp, "pr_event.json")
+        with open(ev, "w", encoding="utf-8") as f:
+            json.dump({"pull_request": {"base": {"sha": r["base"]}}}, f)
+        _set_event(ev)
+        prob, note = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
+        rec("t16b1_legal_pr_base_anchor_passes",
+            prob == "" and note.startswith("base=%s" % r["base"][:12]),
+            "prob=%s note=%s" % (prob[:60], note))
+
+        # 10) 合法 push before 锚（event 文件）→ 快照一致 → 通过
+        ev2 = os.path.join(tmp, "push_event.json")
+        with open(ev2, "w", encoding="utf-8") as f:
+            json.dump({"before": r["base"]}, f)
+        _set_event(ev2)
+        prob, note = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
+        rec("t16b1_legal_push_before_anchor_passes",
+            prob == "" and note.startswith("base=%s" % r["base"][:12]),
+            "prob=%s note=%s" % (prob[:60], note))
+
+        # 11) 正控：合法 PR base 锚 + base ledger 精确绑定 target_digest → 改快照放行
+        r3 = _make_repo(tmp + "/p2", snap_doc,
+                        [_entry(id="R16-snapshot-pr", target_digest=forged)])
+        ev3 = os.path.join(tmp, "pr_event2.json")
+        with open(ev3, "w", encoding="utf-8") as f:
+            json.dump({"pull_request": {"base": {"sha": r3["base"]}}}, f)
+        _set_event(ev3)
+        prob, note = ce.base_snapshot_problem(root=r3["repo"], cand_digest=forged)
+        rec("t16b1_legal_pr_anchor_plus_bound_digest_allowed",
+            prob == "" and "snapshot-change-approved:R16-snapshot-pr" in note,
+            "prob=%s note=%s" % (prob[:60], note))
+
+    except Exception as exc:  # noqa: BLE001  # reason: 夹具异常记为 FAIL 而不是静默通过
+        rec("t16b1_fixture_exception", False, repr(exc))
+    finally:
+        _clear_env()
+        if saved_anchor is not None:
+            os.environ["GATE_ANCHOR_SHA"] = saved_anchor
+        if saved_event is not None:
+            os.environ["GITHUB_EVENT_PATH"] = saved_event
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    failed = [c for c in cases if not c[1]]
+    for n, ok, det in cases:
+        print("CASE %-48s %s %s" % (n, "PASS" if ok else "FAIL", det))
+    print("T16B1_BASE_SNAPSHOT_SELFTEST total=%d pass=%d fail=%d"
+          % (len(cases), len(cases) - len(failed), len(failed)))
+    return 0 if not failed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

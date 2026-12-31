@@ -266,11 +266,14 @@ def _base_ledger_path(pol):
     return LEDGER_REL
 
 
-def _base_snapshot_waiver(root, bsha):
-    """迭代15-B14：合法快照更新仅由 **base commit** 的 ledger 批准（候选自批无效）。
+def _base_snapshot_waiver(root, bsha, cand_digest):
+    """迭代15-B14 / 迭代16-B1：合法快照更新仅由 **base commit** 的 ledger 批准（候选自批无效）。
 
-    条目须 kind=snapshot-change（或 id 前缀 R15-snapshot-）、owner ∈ base governance.owners、
-    未过期（expires ≥ 今天）、带 reason。返回 (problem, approval_id)。
+    条目须 kind=snapshot-change、owner ∈ base governance.owners、未过期（expires ≥ 今天）、
+    带 reason，且 **精确绑定目标快照 digest**：`target_digest` == 候选快照
+    `_snapshot_payload_digest`（64-hex）。无 target_digest 的旧 blanket 条目（如
+    R15-snapshot-b14）/ digest 不符一律无效——避免一张批准放行任意快照。
+    返回 (problem, approval_id)。
     """
     pol = _base_policy(root, bsha)
     owners = None
@@ -297,7 +300,12 @@ def _base_snapshot_waiver(root, bsha):
             continue
         kind = e.get("kind")
         wid = str(e.get("id") or "")
-        if kind != SNAPSHOT_WAIVER_KIND and not wid.startswith(SNAPSHOT_WAIVER_ID_PREFIX):
+        if kind != SNAPSHOT_WAIVER_KIND:
+            # 迭代16-B1：不再凭 id 前缀认批准（旧 R15-snapshot-* 无 digest 绑定 → 无效）
+            continue
+        tgt = e.get("target_digest")
+        if not cand_digest or not isinstance(tgt, str) or tgt.strip().lower() != cand_digest:
+            # 迭代16-B1：批准必须精确绑定候选快照 digest（缺 target_digest / 不符 → 该条无效）
             continue
         owner = e.get("owner")
         expires = str(e.get("expires") or e.get("expiry") or "")[:10]
@@ -308,7 +316,8 @@ def _base_snapshot_waiver(root, bsha):
             continue
         return "", wid or "(snapshot-change)"
     return ("候选快照与 base 不一致，且 base 账本无有效 snapshot-change 批准"
-            "（owner∈owners/未过期/带 reason；候选自身 ledger 不能自批）"), ""
+            "（kind=snapshot-change/target_digest==候选快照 digest/owner∈owners/未过期/带 reason；"
+            "候选自身 ledger 不能自批）"), ""
 
 
 def _git_out(root, *args):
@@ -339,9 +348,25 @@ def base_snapshot_problem(root=None, cand_digest=None):
         return ("无 base 锚（base-anchor-absent）→ 候选快照来源不可校验（fail-closed）："
                 "CI 需 GATE_ANCHOR_SHA 或 GITHUB_EVENT_PATH(PR base / push before)；"
                 "本地开发请显式 --local-dev 或 %s=1" % NO_BASE_SNAPSHOT_ENV), ""
-    bsha = (_git_out(root, "rev-parse", "--verify", "--quiet", sha + "^{commit}") or "").strip()
+    # 迭代16-B1：锚安全校验（与 tools/gate/anchor.py 同一套不变量，拒绝自比自/非祖先/非法值）。
+    # 之前这里直接 rev-parse 任意 ref（HEAD/短 sha/分支名都能过），GATE_ANCHOR_SHA=HEAD 可让
+    # 候选快照与自己比 → 整体绕过 B14。现在：必须 40-hex commit 字面量、不等 HEAD、且是 HEAD 祖先。
+    if not re.fullmatch(r"[0-9a-fA-F]{40}", sha or ""):
+        return ("base 锚非法（%s=%r）→ 仅接受 40 位 commit sha 字面量，拒绝符号 ref/缩写/乱值"
+                "（fail-closed）" % (src, sha[:48])), ""
+    anchor = _load_repo_tool("gate/anchor")
+    bsha = anchor.rev_parse(root, sha.lower())
     if not bsha:
         return "base 锚不可解析（%s=%s）→ 快照来源不可校验（fail-closed）" % (src, sha[:12]), ""
+    head = anchor.rev_parse(root, "HEAD")
+    if not head:
+        return "候选 HEAD 不可解析 → base 锚无法校验（fail-closed）", ""
+    if bsha == head:
+        return ("base 锚等于 HEAD（自锚）→ 拒绝自比自（fail-closed）：%s=%s"
+                % (src, bsha[:12])), ""
+    if not anchor.is_ancestor(root, bsha, head):
+        return ("base 锚不是 HEAD 祖先（%s=%s，HEAD=%s）→ 快照来源不可校验（fail-closed）"
+                % (src, bsha[:12], head[:12])), ""
     text = _git_out(root, "show", "%s:%s" % (bsha, SNAPSHOT_REL))
     if text is None:
         return "", "base-snapshot-absent"
@@ -366,7 +391,7 @@ def base_snapshot_problem(root=None, cand_digest=None):
     except Exception as exc:  # noqa: BLE001  # reason: base 快照坏 → fail-closed
         return "base 快照不可解析（%s）：%r" % (bsha[:12], exc), ""
     if cand_digest and bdig != cand_digest:
-        wproblem, wid = _base_snapshot_waiver(root, bsha)
+        wproblem, wid = _base_snapshot_waiver(root, bsha, cand_digest)
         if wproblem:
             return ("候选快照与 base 不一致（候选自改控制面快照被拒）：base=%s cand=%s；%s"
                     % (bdig[:12], cand_digest[:12], wproblem)), ""
