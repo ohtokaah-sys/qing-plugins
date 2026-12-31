@@ -2,6 +2,7 @@
 """t13b1_selftest.py — T13 B1：预算单源 + 顶层 rc 0/1/2 契约（timeout/error 折 UNVERIFIED rc=2）+ 子进程组回收。"""
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -68,7 +69,10 @@ def _evidence_cases(rec):
     assert spec is not None and spec.loader is not None
     ev = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(ev)
-    rec("evidence_budget_from_timeouts", ev._TO.EVIDENCE_CMD_TIMEOUT_S == 900 == TO.EVIDENCE_CMD_TIMEOUT_S, "")
+    rec("evidence_budget_from_timeouts", ev._TO.EVIDENCE_CMD_TIMEOUT_S == TO.EVIDENCE_CMD_TIMEOUT_S
+        and ev._TO.EVIDENCE_MAKE_CI_TIMEOUT_S == TO.EVIDENCE_MAKE_CI_TIMEOUT_S
+        and ev._TO.evidence_cmd_timeout_s("make-ci") == TO.EVIDENCE_MAKE_CI_TIMEOUT_S
+        and ev._TO.evidence_cmd_timeout_s("make-test") == TO.EVIDENCE_CMD_TIMEOUT_S, "")
     marker = "t13b1_marker_%d" % os.getpid()
     timed_out = False
     try:
@@ -142,6 +146,66 @@ def _head_gate_cases(rec):
     rec("head_gate_bogus_push_mode_not_special", bogus[0] is False, bogus)
 
 
+def _ci_timeout_minutes():
+    """读 .github/workflows/ci.yml 的 timeout-minutes：{job: {"job": min, "steps": [min...]}}。"""
+    path = os.path.join(ROOT, ".github", "workflows", "ci.yml")
+    out = {}
+    job = None
+    for ln in open(path, encoding="utf-8").read().splitlines():
+        m = re.match(r"^  ([A-Za-z0-9_-]+):\s*(#.*)?$", ln)
+        if m:
+            job = m.group(1)
+            continue
+        m = re.match(r"^(\s*)timeout-minutes:\s*(\d+)", ln)
+        if m and job:
+            rec = out.setdefault(job, {"job": None, "steps": []})
+            if len(m.group(1)) == 4:
+                rec["job"] = int(m.group(2))
+            elif len(m.group(1)) == 8:
+                rec["steps"].append(int(m.group(2)))
+    return out
+
+
+def _budget_closure_cases(rec):
+    """R15-B6：evidence make-ci 预算覆盖实测慢机且 < CI 步骤预算；改一处预算另一处必须红/派生。"""
+    import importlib.util
+    rec("budget_closure_clean", TO.evidence_budget_errors() == [], TO.evidence_budget_errors()[:2])
+    rec("evidence_make_ci_budget_covers_measured_slow",
+        TO.EVIDENCE_MAKE_CI_TIMEOUT_S >= TO.MEASURED_MAKE_CI_SLOW_S
+        and TO.EVIDENCE_MAKE_CI_TIMEOUT_S >= TO.MEASURED_GATE_SELFTESTS_SLOW_S,
+        (TO.EVIDENCE_MAKE_CI_TIMEOUT_S, TO.MEASURED_MAKE_CI_SLOW_S))
+    rec("evidence_make_ci_budget_below_ci_step",
+        TO.EVIDENCE_MAKE_CI_TIMEOUT_S < TO.CI_EVIDENCE_STEP_TIMEOUT_MIN * 60, "")
+    # 只改 evidence 预算超 CI step / 低于实测 / 只缩 CI step → 必须返回错误（不许静默绿）
+    over = TO.CI_EVIDENCE_STEP_TIMEOUT_MIN * 60
+    rec("budget_mutation_evidence_over_ci_step_red",
+        bool(TO.evidence_budget_errors(evidence_make_ci_s=over)), over)
+    rec("budget_mutation_evidence_below_measured_red",
+        bool(TO.evidence_budget_errors(evidence_make_ci_s=TO.MEASURED_MAKE_CI_SLOW_S - 1)), "")
+    rec("budget_mutation_ci_step_shrink_red",
+        bool(TO.evidence_budget_errors(ci_step_min=TO.EVIDENCE_MAKE_CI_TIMEOUT_S // 60)), "")
+    rec("budget_mutation_job_le_step_red",
+        bool(TO.evidence_budget_errors(ci_job_min=TO.CI_EVIDENCE_STEP_TIMEOUT_MIN)), "")
+    rec("budget_mutation_runner_literal_red",
+        bool(TO.evidence_budget_errors(runner_default_s=TO.GATE_SELFTEST_MODULE_TIMEOUT_S + 1)), "")
+    spec = importlib.util.spec_from_file_location("runner_t13b1", os.path.join(ROOT, "tools", "run_gate_selftests.py"))
+    assert spec is not None and spec.loader is not None
+    rn = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rn)
+    src = open(os.path.join(ROOT, "tools", "run_gate_selftests.py"), encoding="utf-8").read()
+    rec("runner_default_timeout_derived_from_timeouts",
+        rn.DEFAULT_TIMEOUT == TO.GATE_SELFTEST_MODULE_TIMEOUT_S
+        and "GATE_SELFTEST_MODULE_TIMEOUT_S" in src and "DEFAULT_TIMEOUT = 300" not in src,
+        rn.DEFAULT_TIMEOUT)
+    cm = _ci_timeout_minutes()
+    rec("ci_yml_full_timeout_matches_timeouts",
+        cm.get("full") == {"job": TO.CI_FULL_JOB_TIMEOUT_MIN, "steps": [TO.CI_FULL_STEP_TIMEOUT_MIN]},
+        cm.get("full"))
+    rec("ci_yml_evidence_timeout_matches_timeouts",
+        cm.get("evidence") == {"job": TO.CI_EVIDENCE_JOB_TIMEOUT_MIN,
+                               "steps": [TO.CI_EVIDENCE_STEP_TIMEOUT_MIN]}, cm.get("evidence"))
+
+
 def main():
     cases = []
 
@@ -152,6 +216,7 @@ def main():
     _override_cases(rec)
     _rc_contract_cases(rec)
     _evidence_cases(rec)
+    _budget_closure_cases(rec)
     _runner_integration_cases(rec)
     _head_gate_cases(rec)
     failed = [c for c in cases if not c[1]]
