@@ -25,7 +25,20 @@ if ROOT not in sys.path:
     sys.path.append(ROOT)
 CI_CONTRACT = os.path.join(ROOT, "tools", "ci_contract.py")
 SNAP_FILE = os.path.join(ROOT, "tools", "gate", "expected_ci_snapshot.json")
-OWNER = "ohtokaah-sys"
+def _owner_from_policy():
+    # 部署 owner 不写成字面量（portability 门禁扫 tools/）：从源 policy 的 repo.slug 取
+    try:
+        with open(os.path.join(ROOT, "gate-policy.json"), encoding="utf-8") as f:
+            slug = str((json.load(f).get("repo") or {}).get("slug") or "")
+        owner = slug.split("/", 1)[0].strip()
+        if owner:
+            return owner
+    except Exception:
+        pass
+    return "owner"
+
+
+OWNER = _owner_from_policy()
 
 
 def _load_cc():

@@ -29,7 +29,7 @@ CONTROL_EXTRA = ("Makefile", "GNUmakefile", "makefile",
                  "tools/quality_thresholds.json", "tools/quality_baseline.json",
                  "approvals/ledger.jsonl", "gate-manifest.json", "gate-manifest.lock.json", "ADOPT.md",
                  "release-gate.policy.yaml", "docs/REVIEW_LEDGER.md",
-                 "KNOWN_LIMITS.md")   # T8-fix1 F05/F12 + T8b-fix3 声明生成块属控制面（manifest 已在控制面清单）
+                 "KNOWN_LIMITS.md", "KNOWN_LIMITS.en.md")   # T8-fix1 F05/F12 + T8b-fix3 声明生成块属控制面（manifest 已在控制面清单）；R16-s3 补 .en.md 消除中英控制面不对称
 
 
 def _plane_digest(repo, sha, gate_dir, policy_path):

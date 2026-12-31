@@ -14,7 +14,7 @@
   profile/acme/policy_overlay.json   源 overlay 的 identity/scope；allowed_emails 换成
                               bot@<profile>.example，scope.name_aliases 清空（→ name-key 自检 unverified）
   profile/acme/deployment_literals.json  源 profile 的字面表原样复制。注意：字面表包含
-                              ohtokaah-sys（t6b1 注入用例需要它作为「命中字面」），所以
+                              部署 owner 字面（t6b1 注入用例需要它作为「命中字面」），所以
                               该文件带源 profile 的 profile 字段——这是 B13 实测配方的一部分，
                               不是笔误；不复制它 t6b1 类自检会 fixture-missing。
   git init + 单 commit（固定 bot 身份，不继承源仓历史）

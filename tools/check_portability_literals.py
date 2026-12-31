@@ -67,8 +67,19 @@ def _deploy_literals(root):
                 out.add(owner)
         for e in ((d.get("identity") or {}).get("allowed_emails") or []):
             e = str(e).strip()
-            if "@" in e and not e.endswith("@users.noreply.github.com") and not e.endswith("@local"):
-                out.add(e.split("@", 1)[0])
+            if "@" not in e:
+                continue
+            local, _, domain = e.partition("@")
+            if domain == "users.noreply.github.com":
+                continue  # GitHub noreply 身份，非部署机密
+            if domain == "local":
+                # 仅针对 policy 里该条 @local 身份本身：整串邮箱做精确 token 字面
+                # （不再后缀整类放宽 *@local；也不派生裸本地部分——profile 名等正常词会误伤）
+                if len(e) >= 2:
+                    out.add(e)
+                continue
+            if len(local) >= 2:
+                out.add(local)
         for a in (((d.get("scope") or {}).get("name_aliases")) or []):
             a = str(a).strip()
             if len(a) >= 2:
@@ -86,7 +97,13 @@ def scan(root=None):
     lits, err = _deploy_literals(root)
     if lits is None:
         return 2, ["UNVERIFIED(portability-policy)：%s" % err]
-    rx = re.compile("|".join(re.escape(x) for x in lits))
+    # 含 "@" 的字面（如 policy 的 @local 身份）按精确 token 匹配，不命中子串
+    def _lit_rx(x):
+        if "@" in x:
+            return r"(?<![\w.+-])" + re.escape(x) + r"(?![\w.+-])"
+        return re.escape(x)
+
+    rx = re.compile("|".join(_lit_rx(x) for x in lits))
     hits = []
     scanned = 0
     for base in DIRS:
@@ -130,7 +147,7 @@ def selftest():
     tmp = tempfile.mkdtemp(prefix="pl-selftest-")
     ok = True
 
-    def mk(name, owner, files, pol=True):
+    def mk(name, owner, files, pol=True, emails=None):
         d = os.path.join(tmp, name)
         os.makedirs(os.path.join(d, "tools"), exist_ok=True)
         if pol:
@@ -139,7 +156,8 @@ def selftest():
                           "protected_refs": ["refs/heads/main"], "remote_url": None},
                  "anchor": {"provider": "event", "ref": "refs/heads/main", "tag_prefix": None,
                             "ledger_path": None, "bootstrap_tag": "v0"},
-                 "identity": {"default": "deny", "allowed_emails": ["bot@" + owner + ".example"],
+                 "identity": {"default": "deny",
+                              "allowed_emails": (["bot@" + owner + ".example"] if emails is None else emails),
                               "allowed_email_domains": [], "allowed_bot_idents": [],
                               "allowed_sha_exceptions": [], "signed_commits": "off",
                               "allowed_signing_keys": []},
@@ -177,6 +195,19 @@ def selftest():
         d5 = mk("alias", "acme-a", {"tools/b.py": "N = '" + "zzq" + "'\n"})
         rc5, l5 = scan(d5)
         chk("name alias literal in code → rc=1", rc5 == 1 and any("tools/b.py" in x for x in l5), rc5)
+        # @local 身份：仅 policy 该条邮箱整串被扫（token 级），不再 *@local 整类豁免
+        d6 = mk("local_hit", "acme-a", {"tools/c.py": "E = 'bot@local'\n"}, emails=["bot@local"])
+        rc6, l6 = scan(d6)
+        chk("@local 身份硬编码进代码 → rc=1", rc6 == 1 and any("tools/c.py" in x for x in l6), rc6)
+        d7 = mk("local_bare", "acme-a", {"tools/d.py": "P = 'bot'\n"}, emails=["bot@local"])
+        rc7, _ = scan(d7)
+        chk("@local 不派生裸本地部分（profile 名等不误伤）→ rc=0", rc7 == 0, rc7)
+        d8 = mk("local_substr", "acme-a", {"tools/e.py": "E = 'xbot@local'\n"}, emails=["bot@local"])
+        rc8, _ = scan(d8)
+        chk("@local 子串不算命中（token 级）→ rc=0", rc8 == 0, rc8)
+        d9 = mk("local_other", "acme-a", {"tools/f.py": "E = 'other@local'\n"}, emails=["bot@local"])
+        rc9, _ = scan(d9)
+        chk("另一条 @local 身份不误报 → rc=0", rc9 == 0, rc9)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("SELFTEST portability-literals " + ("ALL PASS" if ok else "FAILED"))

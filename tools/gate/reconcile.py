@@ -104,9 +104,12 @@ def check_names(root):
     # 别名支持两种形态：plain 与 hmac-sha256:<len>:<hex>（规范化行滑动窗口哈希；关键 fail-closed）
     from tools.check_name_hygiene import _line_hit, _norm, _split_aliases
     plain, hashes = _split_aliases(aliases)
+    unverified = []
     _kp = _alias_key_problem(hashes)
     if _kp:
-        problems.append(_kp)
+        # T16-s3 R16-s3：无 key / key 不对齐 → 三态 unverified（rc=2，fail-closed 不放行），
+        # 与主门禁 check_name_hygiene（UNVERIFIED(name-key)）一致，不当成 fail。
+        unverified.append(_kp)
         hashes = []
     cache = {}
     hits = []
@@ -127,7 +130,8 @@ def check_names(root):
                 hits.append("%s:%d" % (f, i))
     if hits:
         problems.append("alias hits=%d" % len(hits))
-    return {"aliases": len(aliases), "scanned": scanned, "hits": hits[:20], "problems": problems}
+    return {"aliases": len(aliases), "scanned": scanned, "hits": hits[:20],
+            "problems": problems, "unverified": unverified}
 
 
 def run(root=".", full=False):
@@ -138,7 +142,8 @@ def run(root=".", full=False):
     except Exception as e:  # noqa: BLE001  # reason: 对账不可判 → rc2 fail-closed
         return {"ok": False, "rc": 2, "error": "%s: %s" % (type(e).__name__, e)}
     problems = ["scope: %s" % x for x in sc["problems"]] + ["name: %s" % x for x in nm["problems"]]
-    res = {"ok": True, "rc": 0, "scope": sc, "name": nm, "problems": problems}
+    unverified = ["name: %s" % x for x in nm.get("unverified", [])]
+    res = {"ok": True, "rc": 0, "scope": sc, "name": nm, "problems": problems, "unverified": unverified}
     if full:
         from . import reconcile2 as R2
         reg = R2.check_registry(root)
@@ -150,7 +155,7 @@ def run(root=".", full=False):
         res.update({"registry": reg, "identity": idn, "attack_surface": att})
     res["problems"] = problems
     res["ok"] = not problems
-    res["rc"] = 0 if not problems else 1
+    res["rc"] = 1 if problems else (2 if unverified else 0)
     return res
 
 

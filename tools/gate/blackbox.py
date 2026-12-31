@@ -74,7 +74,14 @@ def _checks(root, cov, pol):
     sc = RC.check_scope(root)
     add("scope", "fail" if sc["problems"] else "pass", sc["problems"])
     nm = RC.check_names(root)
-    add("name", "fail" if nm["problems"] else "pass", nm["problems"])
+    if nm["problems"]:
+        add("name", "fail", nm["problems"])
+    elif nm.get("unverified"):
+        # T16-s3 R16-s3：name 别名需要 GATE_NAME_ALIAS_KEY 但缺失/不符 → unverified（rc=2），
+        # 与主门禁 check_name_hygiene 三态一致（fail-closed，不放行）
+        add("name", "unverified", nm.get("unverified") or [])
+    else:
+        add("name", "pass", "")
     idn = R2.check_identity(root)
     add("identity", "fail" if idn.get("problems") else "pass", idn.get("unapproved") or idn.get("problems"))
     sec = _secret_scan(root)
