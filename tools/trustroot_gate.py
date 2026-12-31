@@ -213,8 +213,32 @@ def load_policy(path):
             _od = None
         if _od is not None:
             _env = _od.get("env")
-            data = dict(_env) if isinstance(_env, dict) else {}
-            data.setdefault("version", 1)
+            if isinstance(_env, dict):
+                # B12：profile override 的 env 是 gate-policy 的 env（子集）；trustroot 的默认 env_policy
+                # 还含 GATE_NAME_ALIAS_KEY 等信任根变量。合并（按 name 去重，override 覆盖同项）而不是替换，
+                # 否则 shadow 传 GATE_POLICY_OVERRIDE=gate-policy.json 时 19 个信任根 env 被误报未登记。
+                _base = None
+                try:
+                    _base = _ym_load(text)
+                except Exception:  # noqa: BLE001  # reason: 坏 YAML 下面按 yerr 处理
+                    _base = None
+                if isinstance(_base, dict):
+                    data = dict(_base)
+                    by = {}
+                    for _src in (_base.get("env_policy") or [], _env.get("env_policy") or []):
+                        if isinstance(_src, list):
+                            for _e in _src:
+                                if isinstance(_e, dict) and _e.get("name"):
+                                    by[_e["name"]] = _e
+                    data["env_policy"] = list(by.values())
+                    for _k in ("allow_dynamic", "allow_passwd_files", "expanduser_policy"):
+                        _v = _env.get(_k)
+                        if isinstance(_v, list) and _v:
+                            data[_k] = _v
+                    data.setdefault("version", 1)
+                else:
+                    data = dict(_env)
+                    data.setdefault("version", 1)
     if data is None:
         try:
             data = _ym_load(text)   # T5a2b：stdlib mini-YAML（不再依赖 PyYAML；解析失败同走 UNVERIFIED）
