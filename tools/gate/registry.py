@@ -6,10 +6,17 @@ selftest 指针 "module:func" 必须可解析；run 签名必须可用；`_` 前
 import importlib
 import importlib.util
 import inspect
+import json
 import os
+import subprocess
 import sys
+import tempfile
 
 REQUIRED_KEYS = ("id", "consumes", "requires", "selftest", "alive_probe", "blocking", "profile_required")
+# R17-B3：发现期隔离探针超时（候选检查器可 os._exit(0) 杀进程 → 无结果 JSON → fail-closed）
+PROBE_TIMEOUT_S = 120
+_PROBE_CODE = ("import sys; from tools.gate.registry import _probe_main; "
+               "sys.exit(_probe_main(sys.argv[1:]))")
 
 
 def checks_dir():
@@ -107,8 +114,89 @@ def _contract_meta_err(c):
         return "scope=data requires execution=subject"
 
 
+def _pkg_root():
+    """tools/gate/registry.py 所在仓库根（子进程 cwd / 导入 tools.gate 用）。"""
+    return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _probe_main(argv=None):
+    """R17-B3：隔离子进程内加载候选检查器 + 契约校验，结构化结果写 argv[2] 文件。
+
+    候选代码 os._exit(0) 会杀本进程 → 结果文件为空 → 父进程 fail-closed。
+    """
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if len(argv) < 3:
+        return 2
+    path, modname, out_path = argv[0], argv[1], argv[2]
+    try:
+        mod = _load_module(path, modname)
+    except BaseException as e:  # noqa: BLE001  # reason: 候选模块可 raise SystemExit/KeyboardInterrupt → 转 error fail-closed
+        payload = {"ok": False, "error": "import error: %r" % (e,)}
+    else:
+        try:
+            c, err = _contract_of(mod)
+        except BaseException as e:  # noqa: BLE001  # reason: 契约校验期（含 selftest 指针 import）候选代码可提前退出
+            payload = {"ok": False, "error": "contract error: %r" % (e,)}
+        else:
+            if err:
+                payload = {"ok": False, "error": err}
+            else:
+                try:
+                    json.dumps(c, ensure_ascii=True)
+                except (TypeError, ValueError) as e:
+                    payload = {"ok": False, "error": "contract error: not JSON-serializable: %r" % (e,)}
+                else:
+                    payload = {"ok": True, "contract": c}
+    try:
+        with open(out_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=True)
+    except OSError:
+        return 2
+    return 0
+
+
+def _probe_one(path, modname):
+    """子进程隔离发现单个检查器 → (contract|None, err|None)。无有效 JSON/非0/os._exit → error。"""
+    fd, out_path = tempfile.mkstemp(prefix="gate_disc_", suffix=".json")
+    os.close(fd)
+    try:
+        try:
+            p = subprocess.run([sys.executable, "-c", _PROBE_CODE, path, modname, out_path],
+                               cwd=_pkg_root(), capture_output=True, text=True,
+                               timeout=PROBE_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            return None, "import error: discovery probe timeout >%ds" % PROBE_TIMEOUT_S
+        except OSError as e:
+            return None, "import error: discovery probe spawn failed: %r" % (e,)
+        try:
+            with open(out_path, "r", encoding="utf-8") as f:
+                raw = f.read()
+        except OSError:
+            raw = ""
+        data = None
+        try:
+            data = json.loads(raw) if raw.strip() else None
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            tail = ((p.stdout or "") + (p.stderr or ""))[-120:]
+            return None, ("import error: discovery probe no valid JSON (rc=%s, out=%r)"
+                          % (p.returncode, tail))
+        if p.returncode == 0 and data.get("ok") is True and isinstance(data.get("contract"), dict):
+            return data["contract"], None
+        msg = str(data.get("error") or "discovery probe reported failure")
+        if p.returncode != 0:
+            msg += " (probe rc=%s)" % (p.returncode,)
+        return None, msg
+    finally:
+        try:
+            os.unlink(out_path)
+        except OSError:
+            pass
+
+
 def discover(directory=None):
-    """扫描 checks/*.py（文件路径加载）→ {"checks": [...], "errors": [...]}。"""
+    """扫描 checks/*.py（隔离探针加载 + 契约校验）→ {"checks": [...], "errors": [...]}。"""
     d = directory or checks_dir()
     out, errors = [], []
     if not os.path.isdir(d):
@@ -121,19 +209,11 @@ def discover(directory=None):
             continue
         modname = "tools.gate.checks." + fn[:-3]
         try:
-            mod = _load_module(os.path.join(d, fn), modname)
-        except BaseException as e:  # noqa: BLE001  # reason: R16-S1 发现期候选模块可 raise SystemExit/KeyboardInterrupt（逃逸会让 manifest --check 以 0 退出）
-            sys.modules.pop(modname, None)
-            errors.append("%s: import error: %r" % (fn, e))
-            continue
-        try:
-            c, err = _contract_of(mod)
-        except BaseException as e:  # noqa: BLE001  # reason: R16-S1 契约校验期（含 selftest 指针 import）不得被候选代码提前退出
-            sys.modules.pop(modname, None)
-            errors.append("%s: contract error: %r" % (fn, e))
-            continue
-        if err:
-            errors.append("%s: %s" % (fn, err))
+            c, err = _probe_one(os.path.join(d, fn), modname)
+        except BaseException as e:  # noqa: BLE001  # reason: 发现期任何异常 → error fail-closed，不让进程以 0 退出
+            c, err = None, "import error: %r" % (e,)
+        if err or not isinstance(c, dict):
+            errors.append("%s: %s" % (fn, err or "import error: discovery probe returned no contract"))
             continue
         out.append({"file": "tools/gate/checks/" + fn, "module": modname, "contract": c})
     ids = [e["contract"]["id"] for e in out]

@@ -328,6 +328,12 @@ def _fmt(step_argv):
                       for a, w in _cmds(step_argv))
 
 
+# R17-B3：plain 权威步骤的完成标记 —— rc=0 但输出不含标记（空跑/os._exit 空壳/假绿）→ unverified，不得 pass。
+_PLAIN_REQUIRED_MARKERS = {
+    "manifest_check": ("MANIFEST-CHECK OK",),
+}
+
+
 def _plain(name, argv, echo, timeout_s):
     """不吐 JSON 的步骤：文本原样转出，整步算一条，detail 取最后一行。
 
@@ -365,6 +371,11 @@ def _plain(name, argv, echo, timeout_s):
         st = "unverified" if bad[1] == 2 else "fail"
         return [{"name": name, "status": st,
                  "detail": "%s | %s" % (bad[0], detail[:400])}], bad[1]
+    missing = [m for m in _PLAIN_REQUIRED_MARKERS.get(name, ()) if m not in text]
+    if missing:
+        return [{"name": name, "status": "unverified",
+                 "detail": "rc=0 但输出缺完成标记 %s（疑似空跑/提前退出） | %s"
+                           % (", ".join(missing), detail[:400])}], 2
     return [{"name": name, "status": "pass", "detail": "rc=0 | %s" % detail[:400]}], 0
 
 
