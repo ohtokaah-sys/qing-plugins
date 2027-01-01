@@ -43,7 +43,8 @@
         "tools/gate/waiver.py",
         "tools/gate/t12fix4_anchor_selftest.py",
         "tools/gate/policy_override.py",
-        "tools/ci_contract.py"
+        "tools/ci_contract.py",
+        "tools/gate/t16b1_base_snapshot_selftest.py"
       ],
       "reason": "隐私词表/沙箱根/l0 路径规则走模块常量或函数参数（PRIVACY_PERSON_RX / PRIVACY_TERMS / 沙箱 env_var / l0 规则 env 名），非用户可控字面量",
       "validation": "变量名来自模块常量或固定参数；值仅作词表/临时根/规则开关；空值回落默认；路径候选仅取存在且受信根校验过的目录"
