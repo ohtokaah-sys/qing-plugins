@@ -1411,6 +1411,11 @@ def main():
     # 与 B2 用例自造的绑定 fixture 不一致；单测在本地口径跑，先清掉平台锚（用例自己会设/还原）。
     for _k in ("GATE_ANCHOR_SHA", "GITHUB_EVENT_PATH"):
         os.environ.pop(_k, None)
+    # 迭代17-fix3：隔离信任等级——CI 可信 env（GATE_CI_TRUSTED=1）下本文件 in-process 用例
+    # 会被 B1 fail-closed 拦成 32/124 失败。入口清掉 ambient 信任开关（含本地豁免开关），
+    # 由本文件显式声明默认=本地非可信；可信用例（r17b1_trusted_*）自己设 GATE_CI_TRUSTED=1。
+    for _k in ("GATE_CI_TRUSTED", "GATE_ALLOW_NO_BASE_SNAPSHOT"):
+        os.environ.pop(_k, None)
     # 迭代15-B14：本文件 in-process 契约用例无平台 base 锚 → 显式 local-dev 豁免，
     # 不用默认无锚假绿（B14 base 锚语义由 t12fix4f_selftest 的 git 夹具覆盖）。
     os.environ["GATE_ALLOW_NO_BASE_SNAPSHOT"] = "1"
