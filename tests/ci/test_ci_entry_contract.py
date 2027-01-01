@@ -184,15 +184,27 @@ def t_outer_spawn_error_is_fail():
     return "spawn_error ⇒ fail rc=1"
 
 
-def t_profile_unconsumed_branch_reachable():
-    """迭代16-B3：PROFILE_AWARE 从消费点派生；差值非空时 profile-unconsumed 分支真可达（B10 语义）。"""
+def t_profile_consumers_derived_from_declarations():
+    """迭代17-B6：PROFILE_* 从消费者自声明 + 源码接线派生（非手抄、非恒等）；gate_selftests 不算消费方。"""
     m = _load_entry()
-    assert not any(m._profile_unconsumed(n) for n in m.PROFILE_DEPENDENT), \
-        "当前应有 0 个 unconsumed"
-    assert set(m.PROFILE_DEPENDENT) == set(m.PROFILE_AWARE) and len(m.PROFILE_DEPENDENT) == 10
+    want = {"ci_checks", "privacy_scan", "meta_r3", "name_hygiene", "declarations",
+            "attack_surface", "manifest_check", "trustroot_gate", "portability_literals"}
+    assert set(m.PROFILE_DEPENDENT) == want, "派生 dependent 变样：%r" % (m.PROFILE_DEPENDENT,)
+    assert set(m.PROFILE_AWARE) == want, "派生 aware 变样：%r" % (m.PROFILE_AWARE,)
+    assert "gate_selftests" not in m.PROFILE_DEPENDENT, \
+        "gate_selftests 仍被当消费方（runner 清 ambient override，它不是 --profile 消费者）"
+    assert "gate_selftests" not in m.PROFILE_AWARE
     missing = [p for p in m.PROFILE_CONSUMPTION_POINTS.values()
                if not os.path.exists(os.path.join(str(m.ROOT), p))]
     assert not missing, "消费点文件不在仓：%r" % missing
+    return "派生 %d 项，gate_selftests 已移出" % len(m.PROFILE_DEPENDENT)
+
+
+def t_profile_unconsumed_branch_reachable():
+    """迭代17-B6：差值非空时 profile-unconsumed 分支可达（B10 语义，monkeypatch 级可达性）。"""
+    m = _load_entry()
+    assert not any(m._profile_unconsumed(n) for n in m.PROFILE_DEPENDENT), "当前应有 0 个 unconsumed"
+    assert set(m.PROFILE_DEPENDENT) == set(m.PROFILE_AWARE)
     old = m.PROFILE_AWARE
     m.PROFILE_AWARE = tuple(n for n in old if n != "privacy_scan")
     try:
@@ -203,12 +215,41 @@ def t_profile_unconsumed_branch_reachable():
             rc = m.main(["--only", "privacy_scan", "--profile", "profile/qing", "--json"])
         data = json.loads(buf.getvalue().strip().splitlines()[-1])
         names = {c["name"]: c["status"] for c in data["checks"]}
-        assert names.get("privacy_scan.profile-unconsumed") == "unverified", \
-            "profile-unconsumed 记录缺失：%r" % names
+        assert names.get("privacy_scan.profile-unconsumed") == "unverified", "profile-unconsumed 记录缺失：%r" % names
         assert rc == 2, "有 unconsumed 时顶层应 rc=2，实际 %d" % rc
     finally:
         m.PROFILE_AWARE = old
-    return "派生 10 项 + 差值分支 main 级可达（rc=2）"
+    return "差值分支 main 级可达（rc=2）"
+
+
+def t_profile_wiring_removal_turns_red():
+    """迭代17-B6 主链级可证伪：临时副本里摘掉 privacy_scan 的 override 接线调用 ⇒ 派生 aware 掉一项
+    ⇒ 真跑 ci_entry --profile 出现 privacy_scan.profile-unconsumed unverified。"""
+    base = pathlib.Path(tempfile.mkdtemp(prefix="qp-prof-", dir=TMP))
+    work = base / "qp"
+    shutil.copytree(ROOT, work, ignore=IGNORE)
+    try:
+        ps = work / "tools" / "privacy_scan.py"
+        src = ps.read_text(encoding="utf-8")
+        call = "d = policy_override_obj(p, base)"
+        assert call in src, "夹具失效：privacy_scan 接线调用改过，需同步本用例"
+        ps.write_text(src.replace(call, "d = None", 1), encoding="utf-8")
+        sp = importlib.util.spec_from_file_location("ci_entry_r17b6_mut", str(work / "tools" / "ci_entry.py"))
+        mm = importlib.util.module_from_spec(sp)
+        sp.loader.exec_module(mm)
+        assert "privacy_scan" in mm.PROFILE_DEPENDENT, "声明派生的 dependent 应仍有 privacy_scan"
+        assert "privacy_scan" not in mm.PROFILE_AWARE, "摘掉接线调用后 aware 不该含 privacy_scan"
+        assert mm._profile_unconsumed("privacy_scan") is True
+        p = run(work / "tools" / "ci_entry.py", work,
+                ["--only", "privacy_scan", "--profile", "profile/qing", "--json"])
+        data = json.loads(p.stdout)
+        names = {c["name"]: c["status"] for c in data["checks"]}
+        assert names.get("privacy_scan.profile-unconsumed") == "unverified", \
+            "profile-unconsumed 记录缺失：%r" % list(names)[:12]
+        assert p.returncode == 2, "有 unconsumed 时顶层应 rc=2，实际 %d" % p.returncode
+        return "摘接线 ⇒ aware 掉出 + 主链 profile-unconsumed 记录 + rc=2"
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
 
 
 def t_runner_strips_ambient_override():
@@ -244,7 +285,9 @@ case("json_clean_stderr", t_json_clean_stderr)
 case("illegal_status_rejected", t_illegal_status_rejected)
 case("outer_step_timeout_unverified_group_killed", t_outer_step_timeout_unverified_group_killed)
 case("outer_spawn_error_is_fail", t_outer_spawn_error_is_fail)
+case("profile_consumers_derived_from_declarations", t_profile_consumers_derived_from_declarations)
 case("profile_unconsumed_branch_reachable", t_profile_unconsumed_branch_reachable)
+case("profile_wiring_removal_turns_red", t_profile_wiring_removal_turns_red)
 case("runner_strips_ambient_override", t_runner_strips_ambient_override)
 
 print("SUMMARY pass=%d fail=%d total=%d" % (len(passed), len(failed), len(passed) + len(failed)))

@@ -34,6 +34,8 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# 迭代17-B6：consumer 自声明——经 policy_override_obj 读 GATE_POLICY_OVERRIDE（ci_entry 的 PROFILE_AWARE 由此派生）
+GATE_PROFILE_CONSUMER = "policy_override_obj"
 SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", "node_modules",
              ".mypy_cache", ".pytest_cache"}
 BYTECODE_EXTS = (".pyc", ".pyo", ".pyd")   # 迭代16-B4：扩展名白名单已废止（只扫文本扩展名=漏 .gitignore/Makefile/setup.cfg 等）

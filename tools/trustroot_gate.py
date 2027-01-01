@@ -22,6 +22,8 @@ import ast
 import os
 import sys
 
+# 迭代17-B6：consumer 自声明——经 policy_override_obj 读 GATE_POLICY_OVERRIDE（ci_entry 的 PROFILE_AWARE 由此派生）
+GATE_PROFILE_CONSUMER = "policy_override_obj"
 RC_OK = 0
 RC_FAIL = 1
 RC_UNVERIFIED = 2
@@ -36,7 +38,7 @@ _ALLOWED_PASSWD_FILES = set()
 # R12-P1-10：policy allowlist 与字段 schema 的单一真源（load_policy / 负例夹具共用）。
 # 任何新 policy 段必须先登记在 POLICY_KEYS，再在 ENTRY_FIELDS 声明条目必填字段；
 # 未登记键一律 fail-closed（RC_UNVERIFIED），不再出现「policy 已加键、本闸不认」的永久红。
-POLICY_KEYS = ("version", "allow_dynamic", "env_policy", "allow_passwd_files", "expanduser_policy")
+POLICY_KEYS = ("version", "allow_dynamic", "env_policy", "allow_passwd_files", "expanduser_policy", "scan_roots")
 ALLOW_DYNAMIC_FIELDS = ("reason", "validation", "files")
 ENTRY_FIELDS = {
     "env_policy": ("name", "reason", "validation"),
@@ -269,6 +271,13 @@ def load_policy(path):
     extra = sorted(set(data.keys()) - allowed)
     if extra:
         errs.append("env policy 未知键: %s（已知: %s）" % (", ".join(map(str, extra)), ", ".join(POLICY_KEYS)))
+    # 迭代17-B6：scan_roots = 默认扫描根（相对 repo 路径），第三方仓文档化适配入口；形状不合法 → fail-closed。
+    if "scan_roots" in data:
+        sr = data.get("scan_roots")
+        if (not isinstance(sr, list) or not sr
+                or any(not isinstance(x, str) or not x.strip() or os.path.isabs(x)
+                       or ".." in x.replace("\\", "/").split("/") for x in sr)):
+            errs.append("scan_roots 必须是非空列表的仓库相对路径（不可绝对/不可含 ..）")
     if data.get("version") != 1 or isinstance(data.get("version"), bool):
         errs.append("env policy version 必须为 1")
     allow_dynamic = False
@@ -374,12 +383,12 @@ def evaluate(recs, registered, allow_dynamic):
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="AST gate: no bare env/HOME reads outside trustroot")
     ap.add_argument("--root", action="append", default=None,
-                    help="扫描根（可多次；默认仓库 packages/destructive-gate 与 tools）")
+                    help="扫描根（可多次；默认取 policy 的 scan_roots，缺省为本仓 packages/destructive-gate + tools；第三方仓请用本参数或自家 policy 的 scan_roots）")
     ap.add_argument("--policy", default=DEFAULT_POLICY)
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    roots = args.root or default_roots(repo)
+    roots = args.root or default_roots(repo, args.policy)
     registered, allow_dynamic, perrs, prc = load_policy(args.policy)
     recs = scan_tree(roots, skip_abs=set())
     if prc != RC_OK:
@@ -404,8 +413,33 @@ def main(argv=None) -> int:
     return RC_OK
 
 
-def default_roots(repo):
-    """默认扫描根（单源）：安全核 + tools。CLI 与 gate 适配器共用，避免适配器再抄部署包名。"""
+def _policy_scan_roots(policy_path):
+    """迭代17-B6：从 policy 文件读 scan_roots（相对 repo 路径的列表）；无该键/读不了 → None。"""
+    try:
+        text = open(policy_path, encoding="utf-8").read()
+    except Exception:
+        return None
+    try:
+        data = _ym_load(text)
+    except Exception:
+        return None
+    sr = data.get("scan_roots") if isinstance(data, dict) else None
+    if (not isinstance(sr, list) or not sr
+            or any(not isinstance(x, str) or not x.strip() or os.path.isabs(x)
+                   or ".." in x.replace("\\", "/").split("/") for x in sr)):
+        return None
+    return [x.strip() for x in sr]
+
+
+def default_roots(repo, policy_path=None):
+    """默认扫描根（单源）：优先取 policy 的 scan_roots（相对 repo，第三方仓在自家
+    trustroot_env_policy.yaml 写 scan_roots: [src, lib]），无该键回落本仓默认
+    packages/destructive-gate + tools。第三方仓也可用 CLI --root 直接指定（可多次）。
+    CLI 与 gate 适配器共用本函数，避免适配器再抄部署包名。"""
+    pp = policy_path or os.path.join(repo, "tools", "trustroot_env_policy.yaml")
+    sr = _policy_scan_roots(pp)
+    if sr:
+        return [os.path.join(repo, x) for x in sr]
     return [os.path.join(repo, "packages", "destructive-gate"), os.path.join(repo, "tools")]
 
 

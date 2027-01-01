@@ -15,6 +15,8 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# 迭代17-B6：consumer 自声明——经 policy_override_obj 读 GATE_POLICY_OVERRIDE（ci_entry 的 PROFILE_AWARE 由此派生）
+GATE_PROFILE_CONSUMER = "policy_override_obj"
 DIRS = ("tools", "packages", "scripts", "examples", "demo")
 EXTS = (".py", ".yaml", ".yml", ".sh", ".json", ".toml")
 SKIP_DIR = ("tests", "__pycache__", ".git", "docs", "fixtures", "test")

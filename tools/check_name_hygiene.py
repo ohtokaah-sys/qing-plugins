@@ -24,6 +24,9 @@ import hmac
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MIN_COVERAGE = 0.95
+
+# 迭代17-B6：consumer 自声明——经 load_merged_policy 读 GATE_POLICY_OVERRIDE（ci_entry 的 PROFILE_AWARE 由此派生）
+GATE_PROFILE_CONSUMER = "load_merged_policy"
 _ZW = "\u200b\u200c\u200d\u200e\u200f\u2060\ufeff\u00ad"
 _HASH_RE = re.compile(r"^(hmac-sha256|sha256):(\d+):([0-9a-f]{64})$")
 

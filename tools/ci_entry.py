@@ -153,25 +153,82 @@ def _run(argv, timeout_s):
 #      portability_literals/meta_r3 + 原 3 步）。generalization/attack_battery 是夹具仓 test runner，
 #      不读被审仓 policy（无消费点），不属于 profile-dependent，不应用 --profile 覆盖、也不应记
 #      profile-unconsumed；保留在 PROFILE_DEPENDENT 会造成假残余（R15-b12 主控修正）。
-# 迭代16-B3：原来 PROFILE_AWARE / PROFILE_DEPENDENT 是手抄两份同一组 10 个名字 → 「读 policy 却没接
-# override」的差值恒为空，profile-unconsumed 分支不可达。改为从「实际消费点」派生：每步登记它读
-# policy 的消费点文件（测试核对文件在仓），PROFILE_DEPENDENT 取其键；PROFILE_AWARE 是已接
-# GATE_POLICY_OVERRIDE 注入（_RUN_ENV）的子集，差值由 _profile_unconsumed() 现算（B10 语义不变：
-# --profile 生效时差值步骤记 unverified → 顶层 rc=2，不静默）。
+# 迭代16-B3 起从「实际消费点」派生，但当时 PROFILE_AWARE = PROFILE_DEPENDENT 恒等 → 差值恒为空、
+# profile-unconsumed 分支是死代码（eval1-G1 / eval2-F16-02 / eval4-N-02）。
+# 迭代17-B6：改成 ①消费者自己声明 ②按「声明 + 源码接线」双证据派生，可证伪：
+#   ① 读被审仓 policy 的入口脚本在模块顶层写 GATE_PROFILE_CONSUMER = "<它调用的 override 接线入口>"，
+#      入口须 ∈ PROFILE_WIRED_ENTRY_SYMBOLS（compile_policy / load_merged_policy / policy_override_obj
+#      ——这三个函数会读 GATE_POLICY_OVERRIDE 环境变量）。
+#   ② ci_entry 从 ALL_STEPS 命令表抽每步入口脚本（.py 路径；-m pkg.mod → pkg/mod.py），扫声明得
+#      PROFILE_DEPENDENT（声明了=读 policy）；PROFILE_AWARE = 声明了 且 入口在接线名单 且 源码里真有
+#      `<入口>(` 调用。摘掉 consumer 的接线调用 ⇒ 该步掉出 PROFILE_AWARE ⇒ 差值非空 ⇒ --profile 时记
+#      <step>.profile-unconsumed unverified、顶层 rc=2（主链级用例
+#      tests/ci/test_ci_entry_contract.py::profile_wiring_removal_turns_red）。
+#   ③ gate_selftests 不再是消费方：runner 默认给 selftest 子进程清 ambient GATE_POLICY_OVERRIDE
+#      （run_gate_selftests._child_env / PROFILE_OVERRIDE_OPT_IN=()），--profile 覆盖到不了 selftest；
+#      原先登记的 tools/gate/compiled_policy.py 只是库文件、不是该步的消费点 ⇒ 不进 PROFILE_DEPENDENT
+#      （不注入 override，行为与 B12 等效），也不记 profile-unconsumed。语义：selftest 恒 hermetic 跑夹具。
+PROFILE_WIRED_ENTRY_SYMBOLS = ("compile_policy", "load_merged_policy", "policy_override_obj")
+
+
+def _step_entry_scripts(argv):
+    """每步入口脚本绝对路径：支持 list[str]（单条命令）与 list[(argv, rc)]（多条）两种命令表写法；
+    `-m pkg.mod` 解析成 pkg/mod.py。"""
+    if argv and isinstance(argv[0], (list, tuple)):
+        cmds = [item[0] for item in argv if isinstance(item, (list, tuple)) and item]
+    else:
+        cmds = [argv]
+    paths = []
+    for cmd in cmds:
+        toks = list(cmd) if isinstance(cmd, (list, tuple)) else [cmd]
+        for i, tok in enumerate(toks):
+            if tok == "-m" and i + 1 < len(toks):
+                paths.append(str(ROOT / (str(toks[i + 1]).replace(".", "/") + ".py")))
+            elif isinstance(tok, str) and tok.endswith(".py"):
+                paths.append(str(ROOT / tok))
+    return paths
+
+
+def _profile_consumer_decl(script):
+    """入口脚本的消费者自声明：顶层 `GATE_PROFILE_CONSUMER = "<接线入口>"` → (入口名, 源码)。"""
+    try:
+        src = pathlib.Path(script).read_text(encoding="utf-8")
+    except OSError:
+        return None
+    for ln in src.splitlines():
+        st = ln.strip()
+        if st.startswith("GATE_PROFILE_CONSUMER") and "=" in st:
+            sym = st.split("=", 1)[1].strip().strip("'\"")
+            if sym.isidentifier():
+                return sym, src
+    return None
+
+
+def _derive_profile_steps():
+    """从 ALL_STEPS 命令表 + 消费者自声明派生 (dependent, aware)，不手抄名单。"""
+    dependent, aware = [], []
+    for step, argv, *_rest in ALL_STEPS:
+        decl = None
+        for sp in _step_entry_scripts(argv):
+            decl = _profile_consumer_decl(sp)
+            if decl:
+                break
+        if not decl:
+            continue
+        dependent.append(step)
+        sym, src = decl
+        if sym in PROFILE_WIRED_ENTRY_SYMBOLS and (sym + "(") in src:
+            aware.append(step)
+    return tuple(dependent), tuple(aware)
+
+
+PROFILE_DEPENDENT, PROFILE_AWARE = _derive_profile_steps()
+# 消费点文件表（派生结果留档；主链判定只认 PROFILE_DEPENDENT / PROFILE_AWARE）
 PROFILE_CONSUMPTION_POINTS = {
-    "ci_checks": "tools/ci_checks.py",
-    "name_hygiene": "tools/check_name_hygiene.py",
-    "manifest_check": "tools/gate/manifest.py",
-    "privacy_scan": "tools/privacy_scan.py",
-    "declarations": "tools/gen_declarations.py",
-    "attack_surface": "tools/attack_surface_check.py",
-    "trustroot_gate": "tools/trustroot_gate.py",
-    "gate_selftests": "tools/gate/compiled_policy.py",
-    "portability_literals": "tools/check_portability_literals.py",
-    "meta_r3": "tests/meta/test_r3_invariants.py",
+    step: os.path.relpath((_step_entry_scripts(argv) or [str(ROOT)])[0], str(ROOT))
+    for step, argv, *_rest in ALL_STEPS
+    if step in PROFILE_DEPENDENT
 }
-PROFILE_DEPENDENT = tuple(PROFILE_CONSUMPTION_POINTS)
-PROFILE_AWARE = PROFILE_DEPENDENT  # 10 步全部经 _RUN_ENV 注入 override（消费点见上表）
 
 
 def _profile_unconsumed(name):

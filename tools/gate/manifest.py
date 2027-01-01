@@ -21,6 +21,8 @@ import sys
 
 from . import registry as registry_mod
 
+# 迭代17-B6：consumer 自声明——经 compile_policy 读 GATE_POLICY_OVERRIDE（ci_entry 的 PROFILE_AWARE 由此派生）
+GATE_PROFILE_CONSUMER = "compile_policy"
 MANIFEST = "gate-manifest.json"
 LOCK = "gate-manifest.lock.json"
 LEDGER = os.path.join("approvals", "ledger.jsonl")

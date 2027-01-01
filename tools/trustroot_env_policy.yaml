@@ -97,3 +97,6 @@ expanduser_policy:
   - {file: "packages/system_prompt_stability/__init__.py", reason: "系统提示稳定性检查的状态/基线路径 ~/.hermes 下", validation: "检查自身状态路径"}
   - {file: "tools/bump_catalog.py", reason: "CLI 参数里的 ~ 路径展开（目录扫描工具）", validation: "工具参数路径；不参与判词"}
   - {file: "tools/gen_third_party_matrix.py", reason: "第三方矩阵夹具生成器 CLI 的 --workdir/--source 参数用 Path.expanduser 做 ~ 路径规范化", validation: "只做路径规范化；--clean 仅删除显式/默认临时 workdir（拒绝 / 与源仓根）；不设信任根/不读 HOME 作为判据"}
+
+# 迭代17-B6：默认扫描根（相对 repo 路径）——第三方仓改这里或 CLI --root 即可适配
+scan_roots: [packages/destructive-gate, tools]

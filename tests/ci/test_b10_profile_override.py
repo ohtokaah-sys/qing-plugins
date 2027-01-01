@@ -159,13 +159,13 @@ def test_b12_policy_readers_consume_profile_override():
 
 
 def test_b12_ci_steps_no_longer_profile_unconsumed():
-    """B12：PROFILE_AWARE 扩到 10 步；合法 profile 下不再出现 *.profile-unconsumed。
-    (generalization/attack_battery 为夹具仓 runner，留作残余并在 R15-b12 报告列明)"""
+    """R17-B6：PROFILE_AWARE 由消费者自声明派生（9 步）；gate_selftests 不是 --profile 消费者（runner 清 ambient override）。
+    合法 profile 下不再出现 *.profile-unconsumed。"""
     sys.path.append(ROOT)
     from tools import ci_entry
     assert set(ci_entry.PROFILE_AWARE) == {
         "ci_checks", "name_hygiene", "manifest_check", "privacy_scan", "declarations",
-        "attack_surface", "trustroot_gate", "gate_selftests", "portability_literals", "meta_r3"}
+        "attack_surface", "trustroot_gate", "portability_literals", "meta_r3"}
     td = _fixture_rich_overlay()
     try:
         for step in ("privacy_scan", "declarations", "portability_literals"):

@@ -29,6 +29,8 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+# 迭代17-B6：consumer 自声明——经 policy_override_obj 读 GATE_POLICY_OVERRIDE（ci_entry 的 PROFILE_AWARE 由此派生）
+GATE_PROFILE_CONSUMER = "policy_override_obj"
 TABLE = os.path.join(HERE, "attack_surface.json")
 DOC = os.path.join(ROOT, "docs", "ATTACK_SURFACE.md")
 EXPECTED_STATES = ("PASS", "FAIL", "UNVERIFIED", "break")
