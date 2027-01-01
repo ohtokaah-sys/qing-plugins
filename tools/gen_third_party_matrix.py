@@ -23,17 +23,23 @@
                               策略，带上等于把源仓口径冒充第三方口径。
 
 用法：
-  python3 tools/gen_third_party_matrix.py [--workdir DIR] [--clean] [--timeout 45]
+  python3 tools/gen_third_party_matrix.py [--workdir DIR] [--clean] [--timeout N]
       [--profile acme] [--slug acme/service] [--only NAME...] [--no-run] [--allow-fail]
-  make third-party-matrix            # = --timeout 45，临时目录
-  make third-party-matrix WORKDIR=/path/to/wd TIMEOUT=60
+  make third-party-matrix            # 默认临时目录；--timeout 默认取自 timeouts.py 单源
+  make third-party-matrix WORKDIR=/path/to/wd TIMEOUT=240   # 显式覆盖
+
+默认预算（迭代17-B5 单源）：tools/gate/timeouts.py::THIRD_PARTY_MATRIX_TIMEOUT_S（300s，
+覆盖实测 t2_selftest 慢模块 240s）。本脚本默认值与 Makefile 默认 TIMEOUT 均从该常量派生，
+不得各自写字面量。
 
 退出码：0 = 矩阵跑完且 fail=0 且 timeout=0（unverified 允许，按实测披露）；
-        1 = 有 fail/timeout 或 runner 未产出 SUMMARY；
+        1 = 有 fail/timeout、runner rc/SUMMARY/模块行计数一致性校验失败、或 runner 未产出 SUMMARY；
         2 = 用法/夹具构建/策略 schema 校验失败。
-备注（R16-S6）：runner 自身 rc=2 表示「无 fail 但有 unverified」——不算失败，本脚本仍返回 0；
-        SUMMARY 解析兼容旧格式与 R16-S2 起末尾追加 unverified_name_key / unverified_fixture_missing
-        字段的新格式（字段顺序不限，未知附加字段忽略）。
+备注（R16-S6 / 迭代17-B5）：runner 自身 rc=2 表示「无 fail 但有 unverified」——不算失败，本脚本仍返回 0；
+        但 timeout>0 必须返回非 0（--allow-fail 也不豁免）；runner rc 与 SUMMARY 计数不一致
+        （total≠pass+fail+unverified+timeout、rc 与 fail/timeout/unverified 不符、模块行计数≠SUMMARY）
+        一律判一致性失败返回 1。SUMMARY 解析兼容旧格式与 R16-S2 起末尾追加 unverified_name_key /
+        unverified_fixture_missing 字段的新格式（字段顺序不限，未知附加字段忽略）。
 """
 import argparse
 import json
@@ -47,10 +53,16 @@ import time
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+_TOOLS_DIR = Path(__file__).resolve().parent
+if str(_TOOLS_DIR) not in sys.path:
+    sys.path.append(str(_TOOLS_DIR))
+from gate.timeouts import THIRD_PARTY_MATRIX_TIMEOUT_S  # noqa: E402  # reason: 预算单源（timeouts.py）
+
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", ".pytest_cache")
 DEFAULT_PROFILE = "acme"
 DEFAULT_SLUG = "acme/service"
-DEFAULT_TIMEOUT = 45
+# 迭代17-B5：默认超时来自 tools/gate/timeouts.py 单源（原字面量 45 → t2_selftest timeout）
+DEFAULT_TIMEOUT = THIRD_PARTY_MATRIX_TIMEOUT_S
 
 SUMMARY_RE = re.compile(r"^SUMMARY\s+selftests\s+(\S.*?)\s*$")
 _KV_RE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=(\S+)")
@@ -99,6 +111,48 @@ def _resolve_breakdown(summary, line_breakdown):
             " ".join("%s=%d" % kv for kv in sorted(structured.items())),
             " ".join("%s=%d" % kv for kv in sorted(line_breakdown.items())))
     return structured, None
+
+
+def _consistency_errors(summary, runner_rc, line_counts):
+    """迭代17-B5：校验 runner rc / SUMMARY 计数 / 模块行计数三者一致。
+
+    runner rc 契约（tools/run_gate_selftests.py）：1 = 有 fail 或 timeout；
+    2 = 无 fail 但 unverified>0；0 = 全 pass。返回错误清单（空 = 一致）。
+    """
+    errs = []
+    for k in ("total", "pass", "fail", "unverified", "timeout"):
+        if summary[k] < 0:
+            errs.append("negative SUMMARY field %s=%s" % (k, summary[k]))
+    add = summary["pass"] + summary["fail"] + summary["unverified"] + summary["timeout"]
+    if summary["total"] != add:
+        errs.append("SUMMARY total=%d != pass+fail+unverified+timeout=%d"
+                    % (summary["total"], add))
+    expected_rc = 1 if (summary["fail"] > 0 or summary["timeout"] > 0) else (
+        2 if summary["unverified"] > 0 else 0)
+    if runner_rc != expected_rc:
+        errs.append("runner rc=%s inconsistent with SUMMARY (fail=%d timeout=%d unverified=%d"
+                    " → expected rc=%d)" % (runner_rc, summary["fail"], summary["timeout"],
+                                           summary["unverified"], expected_rc))
+    line_total = sum(line_counts.values())
+    if line_total != summary["total"]:
+        errs.append("module lines=%d != SUMMARY total=%d" % (line_total, summary["total"]))
+    for k in ("pass", "fail", "unverified", "timeout"):
+        if line_counts.get(k, 0) != summary[k]:
+            errs.append("module lines %s=%d != SUMMARY %s=%d"
+                        % (k, line_counts.get(k, 0), k, summary[k]))
+    return errs
+
+
+def _exit_code_for(summary, consistency_errors, allow_fail=False):
+    """迭代17-B5 退出码契约：一致性错误=1；timeout>0 恒为 1（--allow-fail 也不豁免）；
+    fail>0=1（--allow-fail 调试豁免）；无 fail/timeout（含 unverified-only / runner rc=2）=0。"""
+    if consistency_errors:
+        return 1
+    if summary["timeout"] > 0:
+        return 1
+    if summary["fail"] > 0 and not allow_fail:
+        return 1
+    return 0
 
 
 def _err(msg, rc=2):
@@ -252,11 +306,12 @@ def main(argv=None):
     ap.add_argument("--profile", default=DEFAULT_PROFILE)
     ap.add_argument("--slug", default=DEFAULT_SLUG)
     ap.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT,
-                    help="传给 run_gate_selftests.py 的单模块超时秒")
+                    help="传给 run_gate_selftests.py 的单模块超时秒"
+                         "（默认 %d，取自 tools/gate/timeouts.py 单源）" % DEFAULT_TIMEOUT)
     ap.add_argument("--only", nargs="*", default=None, help="只跑指定 selftest 模块")
     ap.add_argument("--no-run", action="store_true", help="只生成+校验夹具，不跑矩阵")
     ap.add_argument("--allow-fail", action="store_true",
-                    help="调试用：有 fail/timeout 也返回 0")
+                    help="调试用：有 fail 也返回 0（timeout>0、一致性校验失败仍返回 1）")
     args = ap.parse_args(argv)
 
     source = Path(args.source).expanduser().resolve()
@@ -281,6 +336,7 @@ def main(argv=None):
     summary = None
     breakdown = {}
     fails = []
+    line_counts = {"pass": 0, "fail": 0, "unverified": 0, "timeout": 0}
     for line in lines:
         parsed = _parse_summary(line)
         if parsed is not None:
@@ -290,8 +346,11 @@ def main(argv=None):
             mod, st, rc, _rest = m2.groups()
             if st.startswith("unverified("):
                 breakdown[st] = breakdown.get(st, 0) + 1
-            elif st in ("fail", "timeout"):
-                fails.append("%s [%s rc=%s]" % (mod, st, rc))
+                line_counts["unverified"] += 1
+            else:
+                line_counts[st] = line_counts.get(st, 0) + 1
+                if st in ("fail", "timeout"):
+                    fails.append("%s [%s rc=%s]" % (mod, st, rc))
 
     if summary is None:
         print("RESULT FAIL no SUMMARY parsed (runner rc=%s elapsed=%.1fs)" % (runner_rc, elapsed),
@@ -311,9 +370,16 @@ def main(argv=None):
     if fails:
         print("FAILED_MODULES " + "; ".join(fails))
 
-    if (summary["fail"] > 0 or summary["timeout"] > 0) and not args.allow_fail:
-        return 1
-    return 0
+    consistency = _consistency_errors(summary, runner_rc, line_counts)
+    if mismatch:
+        consistency.append(mismatch)
+    for err in consistency:
+        print("CONSISTENCY_ERROR: %s" % err, file=sys.stderr)
+    rc = _exit_code_for(summary, consistency, allow_fail=args.allow_fail)
+    if rc != 0:
+        print("THIRD_PARTY_MATRIX_EXIT rc=%d consistency_errors=%d"
+              % (rc, len(consistency)), file=sys.stderr)
+    return rc
 
 
 if __name__ == "__main__":

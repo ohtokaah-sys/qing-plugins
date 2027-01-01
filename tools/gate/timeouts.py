@@ -38,6 +38,13 @@ EVIDENCE_CMD_TIMEOUT_S = EVIDENCE_MAKE_CI_TIMEOUT_S // 2
 # run_gate_selftests.py 每模块默认预算（原独立字面量 300，迁到此处单源；runner 直接 import）
 GATE_SELFTEST_MODULE_TIMEOUT_S = 300
 
+# ---- 迭代17-B5：第三方最小仓矩阵（make third-party-matrix / gen_third_party_matrix.py）单源预算 ----
+# 实测（R17-B5 审计 eval2 F16-03/04、eval3 F1、eval4 N-03、eval6 F-01、eval7 F16-03、eval8 N-02）：
+# 默认 45s → t2_selftest timeout（RC1）；240s → 16 pass / 0 fail / 0 timeout（RC0）。
+MEASURED_THIRD_PARTY_T2_SLOW_S = 240
+# Makefile 默认 TIMEOUT 与 gen_third_party_matrix.py 的 --timeout 默认均从本常量派生（元测试校验，不许各自写字面量）
+THIRD_PARTY_MATRIX_TIMEOUT_S = 300
+
 # ---- 迭代16-B3：ci_entry 外层步级超时预算（单源；_run 消费，ci_entry 内不得写字面量）----
 # 普通步骤实测秒级；默认 300s 给足余量（慢步骤在下面按实测推导）。
 CI_STEP_DEFAULT_TIMEOUT_S = 300
@@ -188,7 +195,8 @@ def evidence_budget_errors(evidence_make_ci_s=None, ci_step_min=None, ci_job_min
     return errs
 
 
-def budget_errors(probe_counts=None, outer_default_s=None):
+def budget_errors(probe_counts=None, outer_default_s=None,
+                  third_party_matrix_timeout_s=None, third_party_measured_s=None):
     """元测试不变量：Σ探针预算×安全系数 ≤ 外层默认；探针数漂移必须报错。
 
     probe_counts: {check_id: actual_len}（缺省用 DATA_SUBJECT_BUDGET 声明值）。
@@ -205,4 +213,13 @@ def budget_errors(probe_counts=None, outer_default_s=None):
         if actual is not None and actual != spec["probes"]:
             errs.append("%s: declared probes=%d != actual probes=%d (update timeouts.py)"
                         % (cid, spec["probes"], actual))
+    tp_budget = _default_or(third_party_matrix_timeout_s, THIRD_PARTY_MATRIX_TIMEOUT_S)
+    tp_measured = _default_or(third_party_measured_s, MEASURED_THIRD_PARTY_T2_SLOW_S)
+    if tp_budget <= 0:
+        errs.append("third-party matrix budget %ss <= 0" % tp_budget)
+    if tp_measured <= 0:
+        errs.append("third-party matrix measured slow %ss <= 0" % tp_measured)
+    if tp_budget < tp_measured:
+        errs.append("third-party matrix budget %ss < measured t2 selftest slow %ss"
+                    % (tp_budget, tp_measured))
     return errs

@@ -212,6 +212,61 @@ def _budget_closure_cases(rec):
                                "steps": [TO.CI_EVIDENCE_STEP_TIMEOUT_MIN]}, cm.get("evidence"))
 
 
+def _third_party_matrix_budget_cases(rec):
+    """迭代17-B5：第三方矩阵默认预算单源（timeouts.py）覆盖 t2 240s；Makefile/脚本默认派生；一致性校验小用例。"""
+    import importlib.util
+    errs = TO.budget_errors()
+    rec("third_party_matrix_budget_clean",
+        not [e for e in errs if "third-party" in e], errs[:2])
+    rec("third_party_matrix_budget_covers_t2_240s",
+        TO.THIRD_PARTY_MATRIX_TIMEOUT_S >= TO.MEASURED_THIRD_PARTY_T2_SLOW_S >= 240,
+        (TO.THIRD_PARTY_MATRIX_TIMEOUT_S, TO.MEASURED_THIRD_PARTY_T2_SLOW_S))
+    below = TO.MEASURED_THIRD_PARTY_T2_SLOW_S - 1
+    rec("third_party_matrix_budget_mutation_below_measured_red",
+        any("third-party" in e for e in TO.budget_errors(third_party_matrix_timeout_s=below)),
+        below)
+    rec("third_party_matrix_budget_mutation_zero_red",
+        any("third-party" in e for e in TO.budget_errors(third_party_matrix_timeout_s=0)), "")
+    spec = importlib.util.spec_from_file_location(
+        "gen_tp_t13b1", os.path.join(ROOT, "tools", "gen_third_party_matrix.py"))
+    assert spec is not None and spec.loader is not None
+    gp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gp)
+    gsrc = open(os.path.join(ROOT, "tools", "gen_third_party_matrix.py"), encoding="utf-8").read()
+    rec("third_party_matrix_script_default_derived_from_timeouts",
+        gp.DEFAULT_TIMEOUT == TO.THIRD_PARTY_MATRIX_TIMEOUT_S
+        and "THIRD_PARTY_MATRIX_TIMEOUT_S" in gsrc and "DEFAULT_TIMEOUT = 45" not in gsrc,
+        gp.DEFAULT_TIMEOUT)
+    msrc = open(os.path.join(ROOT, "Makefile"), encoding="utf-8").read()
+    rec("third_party_matrix_makefile_default_derived_from_timeouts",
+        "THIRD_PARTY_MATRIX_TIMEOUT_S" in msrc and "TIMEOUT:-45" not in msrc
+        and "gen_third_party_matrix.py --timeout $(TIMEOUT)" in msrc, "")
+    # 一致性小用例：runner rc=2(unverified) 不算失败；timeout>0 必须非 0；rc/计数不一致必须报错
+    ok = {"total": 2, "pass": 0, "fail": 0, "unverified": 2, "timeout": 0,
+          "elapsed": 1.0, "key": "unset"}
+    ok_lines = {"pass": 0, "fail": 0, "unverified": 2, "timeout": 0}
+    rec("third_party_matrix_consistency_rc2_unverified_ok",
+        gp._consistency_errors(ok, 2, ok_lines) == []
+        and gp._exit_code_for(ok, [], allow_fail=False) == 0, "")
+    bad_timeout = dict(ok, timeout=1, unverified=1)
+    rec("third_party_matrix_timeout_must_exit_nonzero",
+        gp._exit_code_for(bad_timeout, [], allow_fail=True) == 1
+        and bool(gp._consistency_errors(bad_timeout, 2, {"pass": 0, "fail": 0,
+                                                         "unverified": 1, "timeout": 1})), "")
+    bad_fail = {"total": 1, "pass": 0, "fail": 1, "unverified": 0, "timeout": 0,
+                "elapsed": 1.0, "key": "unset"}
+    rec("third_party_matrix_fail_exit_code_and_allow_fail",
+        gp._exit_code_for(bad_fail, [], allow_fail=False) == 1
+        and gp._exit_code_for(bad_fail, [], allow_fail=True) == 0, "")
+    rec("third_party_matrix_rc_mismatch_detected",
+        bool(gp._consistency_errors(ok, 0, ok_lines)), "")
+    rec("third_party_matrix_total_mismatch_detected",
+        bool(gp._consistency_errors(dict(ok, total=3), 2, ok_lines)), "")
+    rec("third_party_matrix_line_count_mismatch_detected",
+        bool(gp._consistency_errors(ok, 2, {"pass": 0, "fail": 0,
+                                            "unverified": 1, "timeout": 0})), "")
+
+
 def main():
     # R15-B11：ci.yml 是接入方仓库自带的，第三方仓库没有 .github → 结构化 unverified
     if not os.path.isfile(os.path.join(ROOT, ".github", "workflows", "ci.yml")):
@@ -227,6 +282,7 @@ def main():
     _rc_contract_cases(rec)
     _evidence_cases(rec)
     _budget_closure_cases(rec)
+    _third_party_matrix_budget_cases(rec)
     _runner_integration_cases(rec)
     _head_gate_cases(rec)
     failed = [c for c in cases if not c[1]]

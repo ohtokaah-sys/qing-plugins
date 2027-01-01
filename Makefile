@@ -65,7 +65,11 @@ quality:
 	python3 -I -B tools/quality_checks.py --root . --baseline tools/quality_baseline.json --thresholds tools/quality_thresholds.json --assert-debt
 	python3 tools/threshold_audit.py --file tools/quality_thresholds.json --root .
 
-third-party-matrix:  ## R16-B6 第三方矩阵：生成最小第三方仓并跑 gate selftests（默认临时目录；WORKDIR=dir TIMEOUT=45 可覆盖）
-	python3 tools/gen_third_party_matrix.py --timeout $${TIMEOUT:-45} $${WORKDIR:+--workdir "$$WORKDIR" --clean}
+# 迭代17-B5：默认超时单源 = tools/gate/timeouts.py::THIRD_PARTY_MATRIX_TIMEOUT_S（本文件不写字面量）
+THIRD_PARTY_MATRIX_TIMEOUT_S = $(shell python3 -c "import sys; sys.path.insert(0,'tools'); from gate.timeouts import THIRD_PARTY_MATRIX_TIMEOUT_S as T; print(T)")
+TIMEOUT ?= $(THIRD_PARTY_MATRIX_TIMEOUT_S)
+
+third-party-matrix:  ## R16-B6 第三方矩阵：生成最小第三方仓并跑 gate selftests（默认临时目录；WORKDIR=dir TIMEOUT=<timeouts.py 单源> 可覆盖）
+	python3 tools/gen_third_party_matrix.py --timeout $(TIMEOUT) $${WORKDIR:+--workdir "$$WORKDIR" --clean}
 
 all: syntax scan test
