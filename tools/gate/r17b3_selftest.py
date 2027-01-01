@@ -81,9 +81,21 @@ def _plain_cases(rec):
     r, rc = ci._plain("manifest_check", ["-c", "print('MANIFEST-CHECK OK')"], False, 30)
     rec("plain_manifest_marker_pass",
         rc == 0 and r[0]["status"] == "pass", "rc=%s %s" % (rc, r))
-    r, rc = ci._plain("attack_surface", ["-c", "pass"], False, 30)
-    rec("plain_other_step_unaffected", rc == 0 and r[0]["status"] == "pass",
-        "rc=%s %s" % (rc, r))
+    # 迭代17-Fix4：其余 plain 权威步骤零输出也必须 unverified（不再 pass）
+    plain_steps = [s[0] for s in ci.ALL_STEPS if not s[2]]
+    missing_marker = [n for n in plain_steps if n not in ci._PLAIN_REQUIRED_MARKERS]
+    rec("plain_markers_cover_all_plain_steps", not missing_marker, missing_marker)
+    for name in ("attack_surface", "baseline_check", "test"):
+        r, rc = ci._plain(name, ["-c", "pass"], False, 30)
+        rec("plain_zero_output_unverified_" + name,
+            rc == 2 and r[0]["status"] == "unverified",
+            "rc=%s %s" % (rc, r))
+    # marker 正控：打印该步第一个 marker → pass
+    for name in ("attack_surface", "baseline_check", "trustroot_gate", "test"):
+        marker = ci._PLAIN_REQUIRED_MARKERS[name][0]
+        r, rc = ci._plain(name, ["-c", "print(%r)" % marker], False, 30)
+        rec("plain_marker_pass_" + name,
+            rc == 0 and r[0]["status"] == "pass", "rc=%s %s" % (rc, r))
 
 
 def _e2e_cases(rec):

@@ -386,8 +386,30 @@ def _fmt(step_argv):
 
 
 # R17-B3：plain 权威步骤的完成标记 —— rc=0 但输出不含标记（空跑/os._exit 空壳/假绿）→ unverified，不得 pass。
+# 迭代17-R17-Fix4（预审 P1-1）：每个 plain 权威步骤都必须有「完成标记」——
+# 只用 rc=0 判断会放过 os._exit(0)/提前退出（零输出也算 pass）。marker 均取自各步真实输出里的收尾行。
+# 注意：无 key 时 name_hygiene/declarations 返回 rc=2（UNVERIFIED(name-key)），走 rc 判定为 unverified，
+# 不会走到 marker 检查，不会误伤；marker 只在 rc=0 路径上生效。
 _PLAIN_REQUIRED_MARKERS = {
+    "baseline_check": ("[baseline] OK",),
+    "degenerate": ("SUMMARY degenerate pass=", "SUMMARY pass="),
+    "adopt_smoke": ("SUMMARY adopt_smoke ok",),
+    "git_meta": ("SUMMARY test_descriptive_reference",),
+    "cross_engine": ("SUMMARY cross_engine",),
+    "demo": ("SUMMARY demo pass=",),
+    "meta_r3": ("CASES pass=",),
+    "name_hygiene": ("OK name-hygiene",),
+    "declarations": ("OK declarations 生成块一致",),
+    "attack_surface": ("OK attack-surface rows=",),
     "manifest_check": ("MANIFEST-CHECK OK",),
+    "trustroot_gate": ("ENV-READ-OK",),
+    "gate_selftests": ("SUMMARY selftests",),
+    "ci_boundary": ("SUMMARY t12_5",),
+    "generalization": ("SUMMARY t4_ci_tristate", "SUMMARY providers-e2e", "SUMMARY scope-e2e"),
+    "attack_battery": ("SUMMARY battery",),
+    "portability_literals": ("OK portability-literals",),
+    "governed-demo": ("SUMMARY slice ok", "COMPOSE OK", "CASES pass="),
+    "test": ("SUMMARY make-test PASS",),
 }
 
 
