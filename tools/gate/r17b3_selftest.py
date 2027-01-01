@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 from tools.gate import registry as registry_mod
+from tools.gate import _fixture_guard as FG
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -131,6 +132,7 @@ def _e2e_cases(rec):
 
 
 def main():
+    FG.require([".github/workflows/ci.yml"], "R17B3 需要仓库级 CI 夹具 .github/workflows/ci.yml")
     _disc_cases(rec)
     _manifest_cases(rec)
     _plain_cases(rec)
