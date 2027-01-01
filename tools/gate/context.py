@@ -27,7 +27,7 @@ CONTROL_DIRS = (".github/workflows", "tools", "tests", "profile",
 CONTROL_EXTRA = ("Makefile", "GNUmakefile", "makefile",
                  "tools/quality_checks.py", "tools/threshold_audit.py",
                  "tools/quality_thresholds.json", "tools/quality_baseline.json",
-                 "approvals/ledger.jsonl", "gate-manifest.json", "gate-manifest.lock.json", "ADOPT.md",
+                 "approvals/ledger.jsonl", "gate-manifest.json", "gate-manifest.lock.json", ".gitleaks.toml", "release-facts.json", "ADOPT.md",
                  "release-gate.policy.yaml", "docs/REVIEW_LEDGER.md",
                  "KNOWN_LIMITS.md", "KNOWN_LIMITS.en.md")   # T8-fix1 F05/F12 + T8b-fix3 声明生成块属控制面（manifest 已在控制面清单）；R16-s3 补 .en.md 消除中英控制面不对称
 
