@@ -46,7 +46,7 @@
     }
    ],
    "files": {
-    "tools/ci_checks.py": "17a914cfaa55716cfd50d17b52f61a620683424035ea7da50e35874fc4bf2a45"
+    "tools/ci_checks.py": "235a6ea430b6de536c501763c9e10c72ca514bb362f1146eef95462622d6b379"
    },
    "jsonable": true,
    "name": "ci_checks"
@@ -61,7 +61,7 @@
     }
    ],
    "files": {
-    "tools/privacy_scan.py": "93a5825bbe748021242cebf454f6f539b85bbaa662f78f2978ad1e711e4d4cf7"
+    "tools/privacy_scan.py": "390e61bc99ade94f66275015c02ff8b473dfb2bbcc1c6a8753566c862706c1a5"
    },
    "jsonable": true,
    "name": "privacy_scan"
@@ -99,7 +99,7 @@
    ],
    "files": {
     "tests/ci/test_ci_checks_degenerate.py": "fa35fd7807622f660ff8f85d4c43b635fba4e749e65b0cb5312e87775db2dd2f",
-    "tests/ci/test_ci_entry_contract.py": "d4dabbe50922cedbd02992d6e44673653ba97ec451e331028abba9c0c110287b"
+    "tests/ci/test_ci_entry_contract.py": "bad595400022ce4433c8e0b6451a44575dc1c3af389f82933df7fe02dbd75d27"
    },
    "jsonable": false,
    "name": "degenerate"
@@ -181,7 +181,7 @@
     }
    ],
    "files": {
-    "tests/meta/test_r3_invariants.py": "76e047a66701be07394fe7158158f3c98f051118af8ef7d7c829c849904b7c0f"
+    "tests/meta/test_r3_invariants.py": "ef840df29a161216d587d88b1ee510efc690e49639ecf7ff1406940cf796a479"
    },
    "jsonable": false,
    "name": "meta_r3"
@@ -196,7 +196,7 @@
     }
    ],
    "files": {
-    "tools/check_name_hygiene.py": "05dbbcab7ddb87dac5b3def9932b2f7eaa8c3bf3249e59a86ff9a3deb480e524"
+    "tools/check_name_hygiene.py": "49b0513334ea9a31147f74bf505ca9f47edda636468bc0edd60fcc422dd045c6"
    },
    "jsonable": false,
    "name": "name_hygiene"
@@ -212,7 +212,7 @@
     }
    ],
    "files": {
-    "tools/gen_declarations.py": "ac9f8da3965b2e67f2bd823c9bc7f27af121de1543c75057d5f68ddd9df1144a"
+    "tools/gen_declarations.py": "aae488a9bded8f52cbb60faca544db2f9a9329a0b713d7372a305d8f6d5b989a"
    },
    "jsonable": false,
    "name": "declarations"
@@ -228,7 +228,7 @@
     }
    ],
    "files": {
-    "tools/attack_surface_check.py": "be8a6e05c3490cc79cd7cf25ba86c157da602acd2d75bdcb6c4763702a8b918e"
+    "tools/attack_surface_check.py": "04b90066de9e5b739f78c61553c2fd8a607cb342b32a2ec231df106cadf87369"
    },
    "jsonable": false,
    "name": "attack_surface"
@@ -245,7 +245,7 @@
     }
    ],
    "files": {
-    "tools/gate/manifest.py": "28f2802fa958f74a884e1ddfadedfe4ecfc7e376e99eb99e14e28aba5068c51d",
+    "tools/gate/manifest.py": "3632442ad038beb3da61ff0b1979d81408e16c8b6b9f44229057bb980d853bb0",
     "tools/gate/manifest/__init__.py": null
    },
    "jsonable": false,
@@ -261,7 +261,7 @@
     }
    ],
    "files": {
-    "tools/trustroot_gate.py": "33fce28211347877b9c0db2dc62e761d22b08b5ff7ba2ae745979d0665c8bdbf"
+    "tools/trustroot_gate.py": "b25e7f79fb48258c0cd72ed2ed90f06cab4efb513bc8ca5cc6723726d23233c6"
    },
    "jsonable": false,
    "name": "trustroot_gate"
@@ -291,7 +291,7 @@
     }
    ],
    "files": {
-    "tests/ci/test_t12_5_ci_boundary.py": "c5a5716f3adc8e23fdf509594902035519a066fb545ac193e0dbb5503b4e5337"
+    "tests/ci/test_t12_5_ci_boundary.py": "7647eb10cf3d505a1be2210c6323e8345c64b6074a901476c4a4ed707a069e70"
    },
    "jsonable": false,
    "name": "ci_boundary"
@@ -353,7 +353,7 @@
     }
    ],
    "files": {
-    "tools/check_portability_literals.py": "568331267bb6605ec26bff91fe4c02f72372b06455da583acfbf743e4dfd6ab1"
+    "tools/check_portability_literals.py": "318945265ddc3b9a2494de2fb1cea68e3a61774bcf3e335c660b66b85a7bc171"
    },
    "jsonable": false,
    "name": "portability_literals"
@@ -412,6 +412,6 @@
  ],
  "regenerate": "python3 tools/ci_contract.py --print-snapshot > tools/gate/expected_ci_snapshot.json (base side only; candidate snapshot edits need base ledger snapshot-change approval bound to the candidate target_digest, otherwise fail-closed rc=2)",
  "schema": "expected-ci-snapshot-2",
- "sha256": "ca2dc789419ec0200a819174852751ef56460e62c0855e3bc19ce8d59ba6aa07",
+ "sha256": "d13a454e601868fd154497350102eef9c918b404eabf0f6ea1c1fe72df64f59f",
  "source": "base control-plane snapshot of ci_entry.STEPS(x jsonable CHECKS) + evidence.ITEM_TABLE"
 }
