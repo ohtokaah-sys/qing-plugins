@@ -100,6 +100,7 @@ def _make_repo(path, snap_doc, base_ledger, cand_ledger=()):
 def _clear_env():
     os.environ.pop("GATE_ANCHOR_SHA", None)
     os.environ.pop("GITHUB_EVENT_PATH", None)
+    os.environ.pop("GATE_CI_TRUSTED", None)
 
 
 def _set_anchor(v):
