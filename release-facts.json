@@ -1,0 +1,16 @@
+{
+ "manifest_errors": 0,
+ "manifest_items": 33,
+ "policy_schema": "policy-1.0",
+ "policy_version": 1,
+ "quality_baseline_debt": {
+  "violations": 0
+ },
+ "runner_total": 54,
+ "schema": "release-facts-1",
+ "selftest_modules": 53,
+ "snapshot_schema": "expected-ci-snapshot-2",
+ "snapshot_sha256": "1e1fef018739854035bba8ea7b0e0b8aceb2f1377ac52880e27b167b23be0c70",
+ "tracked_files": 516,
+ "version": 1
+}

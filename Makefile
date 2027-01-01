@@ -2,7 +2,7 @@
 #   make ≥3.81、python3 ≥3.10、git（基线/元数据检查读 git）、
 #   PyYAML（l0-safety-guard 读 rules.yaml；缺它 golden 会走内置兜底规则，
 #   表现为「用例静默不命中」，所以 deps-check 把它当硬依赖）
-.PHONY: test syntax scan ci quality all baseline baseline-check conformance pkgtest golden evidence deps-check ci-degenerate adopt ledger third-party-matrix
+.PHONY: test syntax scan ci quality all baseline baseline-check conformance pkgtest golden evidence deps-check ci-degenerate adopt ledger third-party-matrix release-facts release-facts-check
 
 ledger:  ## 台账三处一致校验（明细 52 行 / 汇总表 / 口径行），不一致即 RC!=0
 	python3 tools/check_ledger.py
@@ -73,3 +73,9 @@ third-party-matrix:  ## R16-B6 第三方矩阵：生成最小第三方仓并跑 
 	python3 tools/gen_third_party_matrix.py --timeout $(TIMEOUT) $${WORKDIR:+--workdir "$$WORKDIR" --clean}
 
 all: syntax scan test
+
+release-facts:  ## 生成/刷新单一机读 release-facts.json（数字从仓库现算，不手抄；相对路径按仓库根解析）
+	python3 tools/release_facts.py --write release-facts.json
+
+release-facts-check:  ## 只校验 release-facts.json 与仓库实测一致（不写文件；缺失/漂移即 RC!=0）
+	python3 tools/release_facts.py --check
