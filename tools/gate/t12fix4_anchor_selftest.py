@@ -225,9 +225,11 @@ def _r17b4_third_party_root_cases(rec):
         anchor = _g(third, "rev-parse", "HEAD")
         tp = os.path.join(third, "release-gate.policy.yaml")
         yml = open(tp, encoding="utf-8").read()
-        assert '"slug": "ohtokaah-sys/qing-plugins"' in yml, "fixture: slug token not found"
+        _slug_m = re.search(r'"slug":\s*"([^"]+)"', yml)
+        assert _slug_m, "fixture: slug token not found"
+        _slug_tok = '"slug": "%s"' % _slug_m.group(1)
         open(tp, "w", encoding="utf-8").write(
-            yml.replace('"slug": "ohtokaah-sys/qing-plugins"', '"slug": "third-party/r17b4-synth"', 1))
+            yml.replace(_slug_tok, '"slug": "third-party/r17b4-synth"', 1))
         _g(third, "add", "-A")
         _g(third, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "r17b4 policy")
         thead = _g(third, "rev-parse", "HEAD")
