@@ -291,7 +291,7 @@
     }
    ],
    "files": {
-    "tests/ci/test_t12_5_ci_boundary.py": "7647eb10cf3d505a1be2210c6323e8345c64b6074a901476c4a4ed707a069e70"
+    "tests/ci/test_t12_5_ci_boundary.py": "4fc33d478a6d6ae184f742d9ca89c6c9a8ab1903c2a2166da8c101ab759977d1"
    },
    "jsonable": false,
    "name": "ci_boundary"
@@ -412,6 +412,6 @@
  ],
  "regenerate": "python3 tools/ci_contract.py --print-snapshot > tools/gate/expected_ci_snapshot.json (base side only; candidate snapshot edits need base ledger snapshot-change approval bound to the candidate target_digest, otherwise fail-closed rc=2)",
  "schema": "expected-ci-snapshot-2",
- "sha256": "d13a454e601868fd154497350102eef9c918b404eabf0f6ea1c1fe72df64f59f",
+ "sha256": "1e1fef018739854035bba8ea7b0e0b8aceb2f1377ac52880e27b167b23be0c70",
  "source": "base control-plane snapshot of ci_entry.STEPS(x jsonable CHECKS) + evidence.ITEM_TABLE"
 }
