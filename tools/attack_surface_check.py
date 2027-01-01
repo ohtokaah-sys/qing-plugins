@@ -267,15 +267,55 @@ def render_md(table: dict) -> str:
     return "\n".join(lines)
 
 
-def _anchor_sha():
-    """迭代10-T3：anchor 只来自 release-gate.policy.yaml 的 anchor（禁 replace/grafts）。"""
+def _audited_policy_path(root):
+    """R17-B4：被审根的有效 policy 路径（GATE_POLICY_OVERRIDE → gate-policy.json → release-gate.policy.yaml，
+    与 tools.gate.checkpolicy.resolve 同口径）。不读控制面 ROOT 的 policy。"""
+    try:
+        from tools.gate.checkpolicy import resolve as _resolve_pol
+    except Exception:  # noqa: BLE001  # reason: 顶层包不可见时按 tools 目录直载
+        import importlib.util as _iu
+        _sp = _iu.spec_from_file_location("_as_cp", os.path.join(HERE, "gate", "checkpolicy.py"))
+        _m = _iu.module_from_spec(_sp)
+        _sp.loader.exec_module(_m)
+        _resolve_pol = _m.resolve
+    return _resolve_pol(root)
+
+
+def _load_audited_policy(root, ap=None):
+    """→ (pol, pol_path)：读被审根的有效 policy（json/yaml 皆可）。坏/缺 → (None, path)。"""
+    p = _audited_policy_path(root)
+    if not p or not os.path.isfile(p):
+        return None, p
+    if p.endswith(".json"):
+        try:
+            with open(p, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            return (data if isinstance(data, dict) else None), p
+        except Exception:  # noqa: BLE001  # reason: 坏 JSON → None（fail-closed）
+            return None, p
+    try:
+        if ap is None:
+            sys.path.append(HERE)
+            import anchor_provider as ap
+        return ap.load_policy(p), p
+    except Exception:  # noqa: BLE001  # reason: 坏 YAML/provider 缺失 → None（fail-closed）
+        return None, p
+
+
+def _anchor_sha(root=None):
+    """迭代10-T3：anchor 只来自被审根 policy 的 anchor（禁 replace/grafts）。
+    R17-B4：policy 与 repo 都取被审根（--root），不再读控制面模块 ROOT。"""
+    root = root or ROOT
     sys.path.append(HERE)
     ap = None
     try:
         import anchor_provider as ap
     except Exception as exc:  # noqa: BLE001 - provider 不可用 → UNVERIFIED
         return "", "anchor-provider-unavailable:%r" % (exc,)
-    res = ap.anchor_from_policy(os.path.join(ROOT, "release-gate.policy.yaml"), repo=ROOT)
+    pol, ppath = _load_audited_policy(root, ap=ap)
+    if not isinstance(pol, dict):
+        return "", "audited-policy-missing/invalid:%s" % (ppath,)
+    res = ap.resolve(pol.get("anchor") or {}, pol.get("repo") or {}, pol.get("identity") or {}, repo=root)
     if res.get("rc") != 0 or not res.get("sha"):
         return "", str(res.get("error") or "no-anchor")
     return res["sha"], ""
@@ -295,9 +335,9 @@ def _explicit_anchor_ok(sha, checked_root):
         import anchor_provider as ap
     except Exception as exc:  # noqa: BLE001 - provider 不可用 → UNVERIFIED
         return False, "锚校验 UNVERIFIED：anchor-provider-unavailable:%r" % (exc,)
-    pol = ap.load_policy(os.path.join(ROOT, "release-gate.policy.yaml"))
+    pol, pol_path = _load_audited_policy(checked_root, ap=ap)
     if not isinstance(pol, dict):
-        return False, "锚校验 UNVERIFIED：control policy 缺失/坏（%s）" % os.path.join(ROOT, "release-gate.policy.yaml")
+        return False, "锚校验 UNVERIFIED：被审根 policy 缺失/坏（%s）" % (pol_path,)
     res = ap.resolve_explicit(pol.get("anchor") or {}, pol.get("repo") or {}, sha, repo=checked_root)
     if res.get("rc") == 0 and res.get("sha") == sha:
         return True, ""
@@ -309,14 +349,16 @@ def _explicit_anchor_ok(sha, checked_root):
     return False, "锚校验 UNVERIFIED：--anchor-sha %s 被拒（%s）" % (sha[:12], res.get("error") or reason)
 
 
-def _git_show_json(sha, rel):
-    """读 anchor commit 上的 JSON（GIT_NO_REPLACE_OBJECTS=1）；坏/缺 → None。"""
+def _git_show_json(sha, rel, root=None):
+    """读 anchor commit 上的 JSON（GIT_NO_REPLACE_OBJECTS=1）；坏/缺 → None。
+    R17-B4：git show 在「被审 root」的仓上下文里跑（不再写死控制面 ROOT）。"""
     import subprocess
+    root = root or ROOT
     env = dict(os.environ)
     env["GIT_NO_REPLACE_OBJECTS"] = "1"
     out = ""
     try:
-        p = subprocess.run(["git", "show", "%s:%s" % (sha, rel)], cwd=ROOT, env=env,
+        p = subprocess.run(["git", "show", "%s:%s" % (sha, rel)], cwd=root, env=env,
                            capture_output=True, text=True, timeout=30)
         if p.returncode == 0:
             out = p.stdout
@@ -430,10 +472,10 @@ def check(root=None, table_path=None, doc_path=None, base_table=None,
                 return 2, [_why]
             a_sha = _hint
         else:
-            a_sha, a_err = _anchor_sha()
+            a_sha, a_err = _anchor_sha(root)
         if not a_sha:
             return 2, ["棘轮 UNVERIFIED：无 anchor（%s）—— 上限必须来自 policy.anchor 指定的受保护锚" % a_err]
-        base_tbl = _git_show_json(a_sha, "tools/attack_surface.json")
+        base_tbl = _git_show_json(a_sha, "tools/attack_surface.json", root)
     if not isinstance(base_tbl, dict) or not isinstance(base_tbl.get("ratchet"), dict):
         return 2, ["棘轮 UNVERIFIED：anchor %s 上无 tools/attack_surface.json 的 ratchet 字段" % a_sha[:12]]
     cap = int(base_tbl.get("ratchet", {}).get("untested_max", 0))
