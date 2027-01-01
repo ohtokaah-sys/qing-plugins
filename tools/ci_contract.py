@@ -46,6 +46,8 @@ SNAPSHOT_WAIVER_KIND = "snapshot-change"
 SNAPSHOT_WAIVER_ID_PREFIX = "R15-snapshot-"
 LEDGER_REL = "approvals/ledger.jsonl"
 _LOCAL_DEV = False  # CLI --local-dev：仅显式开关，等价 GATE_ALLOW_NO_BASE_SNAPSHOT=1
+# 迭代17-B1（eval8 N-01）：CLI --ci-trusted：仅显式开关，等价 GATE_CI_TRUSTED=1（可信路径禁用本地豁免）
+_CI_TRUSTED = False
 _LAST_SNAPSHOT_NOTE = ""  # 迭代16-S4：_verified_snapshot 的 _sn 备注（如 local-dev-skip），输出必带
 # 迭代15-B2（eval3 F3 / eval4 F-03 / eval7 N14-02）：声明式 UNVERIFIED 凭据。
 # 白名单不再「只按名字放行」：明细必须带该步允许的机读 reason（name × reason），且报告必须携带
@@ -271,8 +273,19 @@ def _base_anchor():
     return "", ""
 
 
+def _ci_trusted():
+    """迭代17-B1（eval8 N-01）：CI 可信路径——仅 CLI --ci-trusted 或 GATE_CI_TRUSTED 精确 '1'
+    （与 tools/ci_entry.py::_ci_trusted_explicit 同口径；GITHUB_ACTIONS/事件名不推断信任）。"""
+    return _CI_TRUSTED or os.environ.get("GATE_CI_TRUSTED") == "1"
+
+
 def _no_base_allowed():
-    """仅显式开关允许无 base 锚跳过快照来源校验（本地开发/单测夹具）。"""
+    """仅显式开关允许无 base 锚跳过快照来源校验（本地开发/单测夹具）。
+
+    迭代17-B1（eval8 N-01）：CI 可信路径下本地豁免一律不可用（fail-closed，仍走 base 快照权威）。
+    """
+    if _ci_trusted():
+        return False
     return _LOCAL_DEV or (os.environ.get(NO_BASE_SNAPSHOT_ENV) or "").strip() == "1"
 
 
@@ -377,6 +390,7 @@ def base_snapshot_problem(root=None, cand_digest=None):
     迭代15-B14：
       无 base 锚 → 默认 fail-closed；仅显式 --local-dev / GATE_ALLOW_NO_BASE_SNAPSHOT=1
       跳过并标 local-dev-skip（不再静默接受候选自改快照）。
+      迭代17-B1（eval8 N-01）：CI 可信路径（GATE_CI_TRUSTED=1 / --ci-trusted）下该豁免禁用（fail-closed）。
       有锚但 digest 不一致 → 仅当 **base commit** 的 ledger 有有效 snapshot-change 批准才放行；
       候选自身 ledger 不能自批。
     base 尚无快照（快照首次引入）→ ("", "base-snapshot-absent") 跳过；
@@ -388,6 +402,9 @@ def base_snapshot_problem(root=None, cand_digest=None):
         # 显式本地开发豁免：跳过 base 快照权威校验并标注 local-dev-skip（默认不生效）。
         return "", LOCAL_DEV_SKIP_NOTE
     if not sha:
+        if _ci_trusted():
+            return ("无 base 锚（base-anchor-absent）→ CI 可信路径 fail-closed（本地豁免禁用）："
+                    "CI 需 GATE_ANCHOR_SHA 或 GITHUB_EVENT_PATH(PR base / push before)"), ""
         return ("无 base 锚（base-anchor-absent）→ 候选快照来源不可校验（fail-closed）："
                 "CI 需 GATE_ANCHOR_SHA 或 GITHUB_EVENT_PATH(PR base / push before)；"
                 "本地开发请显式 --local-dev 或 %s=1" % NO_BASE_SNAPSHOT_ENV), ""
@@ -810,29 +827,43 @@ def _run_cmd(kind):
 
 
 def main(argv=None):
-    global _LOCAL_DEV
+    global _LOCAL_DEV, _CI_TRUSTED
     argv = list(sys.argv[1:] if argv is None else argv)
     # 迭代16-S4（eval8 N-04）：显式本地开发开关，等价 GATE_ALLOW_NO_BASE_SNAPSHOT=1；
     # 未带该 flag 时保持 env-only（默认 fail-closed，不影响 CI 可信路径）。
+    # 迭代17-B1（eval8 N-01）：--ci-trusted 声明 CI 可信路径（等价 GATE_CI_TRUSTED=1），禁用本地豁免。
     local_dev = "--local-dev" in argv
-    if local_dev:
-        argv = [a for a in argv if a != "--local-dev"]
+    ci_trusted_flag = "--ci-trusted" in argv
+    if local_dev or ci_trusted_flag:
+        argv = [a for a in argv if a not in ("--local-dev", "--ci-trusted")]
     prev_local_dev = _LOCAL_DEV
+    prev_ci_trusted = _CI_TRUSTED
     _LOCAL_DEV = local_dev
+    _CI_TRUSTED = ci_trusted_flag
     try:
         if argv == ["--print-snapshot"]:
             print(json.dumps(derive_snapshot(), indent=1, sort_keys=True))
             return 0
         if len(argv) != 1 or argv[0] not in ("ci", "evidence"):
-            print("usage: ci_contract.py [--local-dev] {ci|evidence|--print-snapshot}", file=sys.stderr)
+            print("usage: ci_contract.py [--local-dev] [--ci-trusted] {ci|evidence|--print-snapshot}",
+                  file=sys.stderr)
             return 2
         return _run_kind(argv[0])
     finally:
         _LOCAL_DEV = prev_local_dev
+        _CI_TRUSTED = prev_ci_trusted
+
+
+def _run_env():
+    """迭代17-B1（eval8 N-01）：子进程环境最小过滤——CI 可信路径下不把本地豁免开关传给子进程。"""
+    env = dict(os.environ)
+    if _ci_trusted():
+        env.pop(NO_BASE_SNAPSHOT_ENV, None)
+    return env
 
 
 def _run_kind(kind):
-    p = subprocess.run(_run_cmd(kind), cwd=ROOT, capture_output=True, text=True)
+    p = subprocess.run(_run_cmd(kind), cwd=ROOT, capture_output=True, text=True, env=_run_env())
     out = (p.stdout or "")
     if p.stderr:
         sys.stderr.write(p.stderr)

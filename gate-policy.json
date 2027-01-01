@@ -248,8 +248,8 @@
       },
       {
         "name": "GATE_ALLOW_NO_BASE_SNAPSHOT",
-        "reason": "迭代16：显式本地开发/单测豁免 base 快照权威的开关（等价 --local-dev；缺省/其它值不生效；CI 可信路径仍 fail-closed）",
-        "validation": "仅精确等值 '1' 且仅显式 env 或 --local-dev 生效；缺省 fail-closed；不授信 CI/锚；t16b1 夹具覆盖"
+        "reason": "迭代16：显式本地开发/单测豁免 base 快照权威的开关（等价 --local-dev；缺省/其它值不生效；迭代17-B1：CI 可信路径 GATE_CI_TRUSTED=1/--ci-trusted 下禁用，fail-closed 仍走 base 快照权威）",
+        "validation": "仅精确等值 '1' 且仅本地（非可信）显式 env 或 --local-dev 生效；CI 可信路径（GATE_CI_TRUSTED=1 或 --ci-trusted）一律不可用且不透传子进程；缺省 fail-closed；不授信 CI/锚；t16b1 夹具覆盖"
       }
     ],
     "expanduser_policy": [

@@ -331,6 +331,88 @@ def _local_dev_cases(ce, snap_doc, digest, r, cases):
             os.environ["GATE_ALLOW_NO_BASE_SNAPSHOT"] = orig_env_flag
 
 
+def _trusted_cases(ce, snap_doc, digest, r, cases):
+    """迭代17-B1（eval8 N-01）：CI 可信路径禁本地豁免（fail-closed）；本地非可信仍放行带留痕。"""
+    ev_doc = _evidence_doc(snap_doc)
+    orig_run = subprocess.run
+    saved = {k: os.environ.get(k) for k in ("GATE_ALLOW_NO_BASE_SNAPSHOT", "GATE_CI_TRUSTED")}
+    try:
+        _clear_env()
+        os.environ["GATE_CI_TRUSTED"] = "1"
+        os.environ["GATE_ALLOW_NO_BASE_SNAPSHOT"] = "1"
+        prob, note = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
+        _rec(cases, "t16b1_trusted_env_exemption_rejected",
+             bool(prob) and "CI 可信路径" in prob and note == "" and "local-dev-skip" not in prob,
+             prob[:140])
+        # --local-dev（CLI 等价开关）在可信 env 下同样禁用
+        prev_ld = ce._LOCAL_DEV
+        ce._LOCAL_DEV = True
+        try:
+            prob2, note2 = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
+        finally:
+            ce._LOCAL_DEV = prev_ld
+        _rec(cases, "t16b1_trusted_env_local_dev_flag_rejected",
+             bool(prob2) and "CI 可信路径" in prob2 and note2 == "", prob2[:140])
+        # 可信 CLI flag（--ci-trusted，无 env）也禁用 env 豁免
+        os.environ.pop("GATE_CI_TRUSTED", None)
+        prev_tr = ce._CI_TRUSTED
+        ce._CI_TRUSTED = True
+        try:
+            prob3, note3 = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
+        finally:
+            ce._CI_TRUSTED = prev_tr
+        _rec(cases, "t16b1_trusted_cli_flag_rejects_env_exemption",
+             bool(prob3) and "CI 可信路径" in prob3 and note3 == "", prob3[:140])
+        # 可信路径子进程 env 过滤：不把 GATE_ALLOW_NO_BASE_SNAPSHOT 传给子进程
+        os.environ["GATE_CI_TRUSTED"] = "1"
+        env_t = ce._run_env()
+        _rec(cases, "t16b1_trusted_child_env_strips_exemption",
+             "GATE_ALLOW_NO_BASE_SNAPSHOT" not in env_t and env_t.get("GATE_CI_TRUSTED") == "1",
+             "has=%s" % ("GATE_ALLOW_NO_BASE_SNAPSHOT" in env_t))
+        # main 级：GATE_CI_TRUSTED=1 × {env, --local-dev} 必拒（fail-closed）
+        subprocess.run = lambda *a, **k: _FakeProc(ev_doc)
+        for tag, args in (("env", ["evidence"]), ("cli_local_dev", ["--local-dev", "evidence"]),
+                          ("cli_ci_trusted", ["--ci-trusted", "evidence"])):
+            if tag == "cli_ci_trusted":
+                os.environ.pop("GATE_CI_TRUSTED", None)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = ce.main(args)
+            out = buf.getvalue()
+            _rec(cases, "t16b1_trusted_main_%s_rejected" % tag,
+                 rc == 1 and "CI-CONTRACT FAIL evidence" in out and "local-dev-skip" not in out,
+                 "rc=%s %s" % (rc, out.strip().splitlines()[-1][:120] if out.strip() else ""))
+        # 本地（非可信）：env / --local-dev / GATE_CI_TRUSTED≠'1' 仍放行带留痕
+        os.environ.pop("GATE_CI_TRUSTED", None)
+        os.environ["GATE_ALLOW_NO_BASE_SNAPSHOT"] = "1"
+        prob4, note4 = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
+        _rec(cases, "t16b1_untrusted_local_env_still_allowed_with_note",
+             prob4 == "" and note4 == ce.LOCAL_DEV_SKIP_NOTE,
+             "prob=%s note=%s" % (prob4[:40], note4))
+        env_u = ce._run_env()
+        _rec(cases, "t16b1_untrusted_child_env_passthrough",
+             env_u.get("GATE_ALLOW_NO_BASE_SNAPSHOT") == "1", "")
+        os.environ["GATE_CI_TRUSTED"] = "0"  # 非精确 '1' 不授信
+        prev_ld = ce._LOCAL_DEV
+        ce._LOCAL_DEV = True
+        try:
+            prob5, note5 = ce.base_snapshot_problem(root=r["repo"], cand_digest=digest)
+        finally:
+            ce._LOCAL_DEV = prev_ld
+        _rec(cases, "t16b1_untrusted_other_value_local_dev_allowed",
+             prob5 == "" and note5 == ce.LOCAL_DEV_SKIP_NOTE,
+             "prob=%s note=%s" % (prob5[:40], note5))
+    except Exception as exc:  # noqa: BLE001  # reason: 夹具异常记为 FAIL 而不是静默通过
+        _rec(cases, "t16b1_trusted_fixture_exception", False, repr(exc))
+    finally:
+        subprocess.run = orig_run
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 def main():
     if not os.path.isfile(SNAP_FILE):
         print("UNVERIFIED(fixture-missing): tools/gate/expected_ci_snapshot.json 不在")
@@ -346,6 +428,7 @@ def main():
         r = _reject_cases(tmp, ce, snap_doc, digest, forged, other, cases)
         _allow_cases(tmp, ce, snap_doc, digest, forged, r, cases)
         _local_dev_cases(ce, snap_doc, digest, r, cases)
+        _trusted_cases(ce, snap_doc, digest, r, cases)
     except Exception as exc:  # noqa: BLE001  # reason: 夹具异常记为 FAIL 而不是静默通过
         _rec(cases, "t16b1_fixture_exception", False, repr(exc))
     finally:

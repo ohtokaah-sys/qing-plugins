@@ -1264,6 +1264,94 @@ def _b6_snapshot_cases(rec):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def _trusted_boundary_cases(rec):
+    """迭代17-B1（eval8 N-01）：CI 可信路径禁用 local-dev 豁免；本地非可信仍放行带留痕。"""
+    ce = _load_tool("ci_contract")
+    snap_doc, snap_dig = ce.load_snapshot()
+    ev_names = list(snap_doc["evidence_names"])
+
+    class _FakeProc:
+        def __init__(self, docj):
+            self.stdout = json.dumps(docj)
+            self.stderr = ""
+            self.returncode = 0
+
+    ev_doc = {"rc": 0,
+              "items": [{"name": n, "status": "pass", "evidence": "ok"} for n in ev_names],
+              "summary": {"pass": len(ev_names), "fail": 0, "skip": 0, "unverified": 0,
+                          "total": len(ev_names), "items": len(ev_names),
+                          "min_items": len(ev_names), "ok": True}}
+    saved = {k: os.environ.get(k) for k in
+             ("GATE_CI_TRUSTED", "GATE_ALLOW_NO_BASE_SNAPSHOT",
+              "GATE_ANCHOR_SHA", "GITHUB_EVENT_PATH")}
+    orig_run = subprocess.run
+    try:
+        os.environ.pop("GATE_ANCHOR_SHA", None)
+        os.environ.pop("GITHUB_EVENT_PATH", None)
+        os.environ["GATE_CI_TRUSTED"] = "1"
+        os.environ["GATE_ALLOW_NO_BASE_SNAPSHOT"] = "1"
+        prob, note = ce.base_snapshot_problem(root=str(ROOT), cand_digest=snap_dig)
+        rec("r17b1_trusted_env_local_exemption_rejected",
+            bool(prob) and "CI 可信路径" in prob and note == "", prob[:140])
+        # --local-dev（CLI 等价开关）在可信 env 下同样不可用
+        prev_ld = ce._LOCAL_DEV
+        ce._LOCAL_DEV = True
+        try:
+            prob_ld, note_ld = ce.base_snapshot_problem(root=str(ROOT), cand_digest=snap_dig)
+        finally:
+            ce._LOCAL_DEV = prev_ld
+        rec("r17b1_trusted_local_dev_flag_rejected",
+            bool(prob_ld) and "CI 可信路径" in prob_ld and note_ld == "", prob_ld[:140])
+        # 可信路径不把 GATE_ALLOW_NO_BASE_SNAPSHOT 传给子进程
+        env_t = ce._run_env()
+        rec("r17b1_trusted_child_env_no_exemption",
+            "GATE_ALLOW_NO_BASE_SNAPSHOT" not in env_t
+            and env_t.get("GATE_CI_TRUSTED") == "1", "")
+        # main 级：GATE_CI_TRUSTED=1 × {env, --local-dev} 必拒（rc=1）
+        subprocess.run = lambda *a, **k: _FakeProc(ev_doc)
+        for tag, args in (("env", ["evidence"]), ("cli_local_dev", ["--local-dev", "evidence"])):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = ce.main(args)
+            out = buf.getvalue()
+            rec("r17b1_trusted_main_%s_rc1" % tag,
+                rc == 1 and "CI-CONTRACT FAIL evidence" in out
+                and "local-dev-skip" not in out, "rc=%s" % rc)
+        # 非可信本地：local-dev 仍放行并带 local-dev-skip 留痕
+        os.environ.pop("GATE_CI_TRUSTED", None)
+        prob_ok, note_ok = ce.base_snapshot_problem(root=str(ROOT), cand_digest=snap_dig)
+        rec("r17b1_untrusted_local_dev_allowed_with_skip_note",
+            prob_ok == "" and note_ok == ce.LOCAL_DEV_SKIP_NOTE, "note=%s" % note_ok)
+        env_u = ce._run_env()
+        rec("r17b1_untrusted_child_env_passthrough",
+            env_u.get("GATE_ALLOW_NO_BASE_SNAPSHOT") == "1", "")
+        # policy 文案：说明 CI 可信路径禁用
+        pol_json = json.loads((ROOT / "gate-policy.json").read_text(encoding="utf-8"))
+        found = []
+
+        def _walk(o):
+            if isinstance(o, dict):
+                if o.get("name") == "GATE_ALLOW_NO_BASE_SNAPSHOT":
+                    found.append(o)
+                for v in o.values():
+                    _walk(v)
+            elif isinstance(o, list):
+                for v in o:
+                    _walk(v)
+
+        _walk(pol_json)
+        rec("r17b1_policy_text_declares_ci_trusted_disabled",
+            bool(found) and "GATE_CI_TRUSTED" in json.dumps(found[0], ensure_ascii=False)
+            and "禁用" in found[0].get("reason", ""), "")
+    finally:
+        subprocess.run = orig_run
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 def main():
     # R15 hermetic：CI push 下会带 GATE_ANCHOR_SHA/GITHUB_EVENT_PATH（平台锚 a05d86e），
     # 与 B2 用例自造的绑定 fixture 不一致；单测在本地口径跑，先清掉平台锚（用例自己会设/还原）。
@@ -1292,6 +1380,7 @@ def main():
     _keyed_clean_positive_case(rec)
     _keyed_policy_overlay_shrink_case(rec)
     _b6_snapshot_cases(rec)
+    _trusted_boundary_cases(rec)
     failed = [c for c in cases if not c[1]]
     for name, ok, detail in cases:
         print("CASE %-56s %s  %s" % (name, "PASS" if ok else "FAIL", detail))
