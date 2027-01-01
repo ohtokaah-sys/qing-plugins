@@ -7,8 +7,8 @@
 > `HERMES_*`/`DG_*` 部署指针的干净口径）下跑一次 `make test`，数字直接取自 SUMMARY 行。
 > README 只链接本文件，不再手写 pass/fail/RC。
 
-- 生成时间：2026-12-28 15:50:36 CST
-- 生成时 HEAD：`032ba17`（重写历史后可能不可达；核对请跑 `python3 tools/gen_baseline.py --check`，不要 `git checkout` 此 SHA），工作树：有未提交改动（本文件除外）
+- 生成时间：2027-01-01 23:58:32 CST
+- 生成时 HEAD：`f86a1aa`（重写历史后可能不可达；核对请跑 `python3 tools/gen_baseline.py --check`，不要 `git checkout` 此 SHA），工作树：有未提交改动（本文件除外）
   （本文件自身提交后 HEAD 会前移一次，故 sha 可能落后一格；数字与代码同源，--check 只比数字）
 - 命令：`make baseline`；单口径超时 900s
 
@@ -69,7 +69,7 @@ SUMMARY pkg_contracts pass=9 fail=0 of 9
 SUMMARY pkg_tests pass=96 fail=0 of 9 packages
 SUMMARY make-test segments=4 rc1_legacy=0 rc2_contracts=0 rc3_pkg_tests=0 rc4_privacy=0
 SUMMARY make-test PASS（四段全部 rc=0）
-SUMMARY pass=1 fail=0 unverified=0 skip=16 of 17 checks
+SUMMARY pass=1 fail=0 unverified=0 skip=20 of 21 checks
 ```
 
 **空白 HOME（mktemp -d + 清空部署指针）** rc=0
@@ -84,5 +84,5 @@ SUMMARY pkg_contracts pass=9 fail=0 of 9
 SUMMARY pkg_tests pass=96 fail=0 of 9 packages
 SUMMARY make-test segments=4 rc1_legacy=0 rc2_contracts=0 rc3_pkg_tests=0 rc4_privacy=0
 SUMMARY make-test PASS（四段全部 rc=0）
-SUMMARY pass=1 fail=0 unverified=0 skip=16 of 17 checks
+SUMMARY pass=1 fail=0 unverified=0 skip=20 of 21 checks
 ```
