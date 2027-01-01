@@ -411,6 +411,101 @@ def _trusted_cases(ce, snap_doc, digest, r, cases):
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+def _make_v1_repo(path, v1_doc, cand_doc, base_ledger=(), cand_ledger=()):
+    """迭代17-R17-B2：v1 base 提交 →（候选 v2 快照 + 候选 ledger）head 提交。"""
+    repo = os.path.join(path, "repo")
+    os.makedirs(os.path.join(repo, "tools", "gate"))
+    os.makedirs(os.path.join(repo, "approvals"))
+    snap_p = os.path.join(repo, "tools", "gate", "expected_ci_snapshot.json")
+    with open(snap_p, "w", encoding="utf-8") as f:
+        json.dump(v1_doc, f)
+    with open(os.path.join(repo, "gate-policy.json"), "w", encoding="utf-8") as f:
+        json.dump({"governance": {"owners": [OWNER]}}, f)
+    with open(os.path.join(repo, "approvals", "ledger.jsonl"), "w", encoding="utf-8") as f:
+        for e in base_ledger:
+            f.write(json.dumps(e) + "\n")
+    _git(repo, "init", "-q")
+    _git(repo, "-c", "user.email=o@x", "-c", "user.name=o", "add", "-A")
+    _git(repo, "-c", "user.email=o@x", "-c", "user.name=o", "commit", "-q", "-m", "v1 base snapshot")
+    base_sha = _git(repo, "rev-parse", "HEAD")
+    with open(snap_p, "w", encoding="utf-8") as f:
+        json.dump(cand_doc, f)
+    with open(os.path.join(repo, "approvals", "ledger.jsonl"), "a", encoding="utf-8") as f:
+        for e in cand_ledger:
+            f.write(json.dumps(e) + "\n")
+    _git(repo, "-c", "user.email=o@x", "-c", "user.name=o", "add", "-A")
+    _git(repo, "-c", "user.email=o@x", "-c", "user.name=o", "commit", "-q", "-m", "v2 candidate")
+    return {"repo": repo, "base": base_sha, "head": _git(repo, "rev-parse", "HEAD")}
+
+
+def _v1_upgrade_cases(tmp, ce, snap_doc, digest, cases):
+    """迭代17-R17-B2（eval7 F16-01）：v1→v2 升级也必须走 base ledger 精确 target_digest 绑定。
+
+    此前 base 是 v1 时 names 一致即放行（未走 _base_snapshot_waiver）→「真实 v1 祖先 + 空心 v2 计划」
+    即可绕过 snapshot-change 授权。回归必红 + 正控绑定可过 + 正常 v2 不变。
+    """
+    v1_doc = {"schema": ce.SNAPSHOT_SCHEMA_V1, "ci_names": list(snap_doc["ci_names"]),
+              "evidence_names": list(snap_doc["evidence_names"])}
+    v1_doc["sha256"] = ce._snapshot_payload_digest(v1_doc)
+    hollow = {"schema": ce.SNAPSHOT_SCHEMA, "ci_names": list(snap_doc["ci_names"]),
+              "evidence_names": list(snap_doc["evidence_names"]),
+              "ci_plan": [{"commands": [["true"]], "files": {}}]}
+    hdig = ce._snapshot_payload_digest(hollow)
+    hollow["sha256"] = hdig
+
+    # 1) 真实 v1 base + 空心 v2 候选 + base ledger 无 snapshot-change 批准 → 拒（旧代码会放行）
+    r1 = _make_v1_repo(tmp + "/v1a", v1_doc, hollow, base_ledger=[])
+    _set_anchor(r1["base"])
+    prob, note = ce.base_snapshot_problem(root=r1["repo"], cand_digest=hdig)
+    _rec(cases, "t16b1_v1_upgrade_no_waiver_rejected",
+         bool(prob) and note == "" and "v1→v2" in prob, prob[:140])
+
+    # 2) v1 base + 空白 target_digest 的旧 blanket 条目 → 拒
+    r2 = _make_v1_repo(tmp + "/v1b", v1_doc, hollow, base_ledger=[_entry()])
+    _set_anchor(r2["base"])
+    prob, _ = ce.base_snapshot_problem(root=r2["repo"], cand_digest=hdig)
+    _rec(cases, "t16b1_v1_upgrade_blanket_waiver_rejected", bool(prob), prob[:140])
+
+    # 3) v1 base + 错 target_digest → 拒
+    r3 = _make_v1_repo(tmp + "/v1c", v1_doc, hollow,
+                       base_ledger=[_entry(id="R17-snap-wrong", target_digest="0" * 64)])
+    _set_anchor(r3["base"])
+    prob, _ = ce.base_snapshot_problem(root=r3["repo"], cand_digest=hdig)
+    _rec(cases, "t16b1_v1_upgrade_wrong_digest_rejected", bool(prob), prob[:140])
+
+    # 4) 候选 ledger 自批（base ledger 空，候选追加精确绑定）→ 拒
+    r4 = _make_v1_repo(tmp + "/v1d", v1_doc, hollow, base_ledger=[],
+                       cand_ledger=[_entry(id="R17-self", target_digest=hdig)])
+    _set_anchor(r4["base"])
+    prob, _ = ce.base_snapshot_problem(root=r4["repo"], cand_digest=hdig)
+    _rec(cases, "t16b1_v1_upgrade_candidate_self_approval_rejected", bool(prob), prob[:140])
+
+    # 5) 正控：base ledger 精确绑定空心 v2 digest → 放行（note 标明 waiver id）
+    r5 = _make_v1_repo(tmp + "/v1e", v1_doc, hollow,
+                       base_ledger=[_entry(id="R17-snap-ok", target_digest=hdig)])
+    _set_anchor(r5["base"])
+    prob, note = ce.base_snapshot_problem(root=r5["repo"], cand_digest=hdig)
+    _rec(cases, "t16b1_v1_upgrade_bound_digest_allowed",
+         prob == "" and "v1-upgrade-compat:snapshot-change-approved:R17-snap-ok" in note,
+         "prob=%s note=%s" % (prob[:60], note))
+
+    # 6) v1 base + 候选 names 改 → 仍拒（既有约束不放松）
+    other_doc = dict(hollow)
+    other_doc["ci_names"] = list(snap_doc["ci_names"]) + ["__b2_extra__"]
+    other_doc["sha256"] = ce._snapshot_payload_digest(other_doc)
+    r6 = _make_v1_repo(tmp + "/v1f", v1_doc, other_doc,
+                       base_ledger=[_entry(id="R17-snap-names", target_digest=other_doc["sha256"])])
+    _set_anchor(r6["base"])
+    prob, _ = ce.base_snapshot_problem(root=r6["repo"], cand_digest=other_doc["sha256"])
+    _rec(cases, "t16b1_v1_upgrade_names_change_still_rejected",
+         bool(prob) and "names 与 base 不一致" in prob, prob[:140])
+
+    # 7) 正常 v2 不变：v2 base + 同 digest 候选（无 ledger）→ 仍放行，不带 v1-upgrade 标记
+    r7 = _make_repo(tmp + "/v2ok", snap_doc, [])
+    _set_anchor(r7["base"])
+    prob, note = ce.base_snapshot_problem(root=r7["repo"], cand_digest=digest)
+    _rec(cases, "t16b1_normal_v2_unchanged_allowed",
+         prob == "" and "v1-upgrade-compat" not in note, "prob=%s note=%s" % (prob[:60], note))
 
 
 def main():
@@ -429,6 +524,7 @@ def main():
         _allow_cases(tmp, ce, snap_doc, digest, forged, r, cases)
         _local_dev_cases(ce, snap_doc, digest, r, cases)
         _trusted_cases(ce, snap_doc, digest, r, cases)
+        _v1_upgrade_cases(tmp, ce, snap_doc, digest, cases)
     except Exception as exc:  # noqa: BLE001  # reason: 夹具异常记为 FAIL 而不是静默通过
         _rec(cases, "t16b1_fixture_exception", False, repr(exc))
     finally:

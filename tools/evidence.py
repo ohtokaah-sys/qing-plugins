@@ -250,6 +250,12 @@ def _report_head():
 
 
 def _privacy_marker_ok(s):
+    # 迭代17-R17-B2（eval7 F16-02）：跳过/不可解码未扫的文件（skipped>0 / SKIPPED 行）不得按
+    # HUMAN_NAMES_OFF 放行；必须显式 skipped=0（缺该字段 = 无法证明扫全 → fail-closed）。
+    if re.search(r"\bSKIPPED\b", s) or re.search(r"\bskipped\s*[=:]\s*[1-9]\d*\b", s):
+        return False
+    if not re.search(r"\bskipped=0\b", s):
+        return False
     hno = ("human_names=off" in s or "HUMAN_NAMES_OFF" in s)
     clean = hno and "TOTAL 0" in s and re.search(r"\bSCANNED [1-9]\d*", s) \
         and "person_rule=off" in s and not re.search(
@@ -288,6 +294,9 @@ def _ci_unverified_marker(out):
             s.startswith("SUMMARY selftests ") or bool(re.match(r"^\S+\s+unverified\(", s))
             or s.startswith("UNVERIFIED(fixture-missing)") or s.startswith("UNVERIFIED(name-key)"))
         if s.startswith("anchor: UNVERIFIED") or s.startswith("UNVERIFIED anchor"):
+            reasons.add("other"); found = True; continue
+        # 迭代17-R17-B2：privacy 输出里出现 SKIPPED 行 = 有文件没扫，整体只认 make-ci-unverified（contract 必红）
+        if re.match(r"^SKIPPED(/|\b)", s):
             reasons.add("other"); found = True; continue
         if has_headers and s.startswith("UNVERIFIED ") and not (is_priv or is_name or is_gate):
             reasons.add("other"); found = True; continue
@@ -388,18 +397,42 @@ RE_SCANNED = re.compile(r"^SCANNED (\d+)", re.M)
 RE_TOTAL = re.compile(r"^TOTAL (\d+)", re.M)
 
 
+def _privacy_skipped_problem(out):
+    """迭代17-R17-B2（eval7 F16-02）：有未扫文件 → 返回原因；否则 ''。
+
+    审计实测：含 /home/<secret> 的 NUL 二进制被 privacy_scan 记 SKIPPED/BINARY（scanned < tracked），
+    TOTAL=0 却以 UNVERIFIED(HUMAN_NAMES_OFF) 被当 human-only 接收。非 JSON 输出不打印 skipped=
+    字段，故以「无 SKIPPED 行 + SCANNED==tracked」证明扫全；JSON 带 skipped=N 时必须为 0。
+    """
+    if re.search(r"(?m)^\s*SKIPPED\b", out) or re.search(r"\bSKIPPED/", out):
+        return "存在 SKIPPED 行（二进制/不可解码文件未扫）"
+    if re.search(r"\bskipped\s*[=:]\s*[1-9]\d*\b", out):
+        return "skipped>0（有文件未扫）"
+    mt = re.search(r"\btracked=(\d+)\b", out)
+    ms = re.search(r"^SCANNED (\d+)", out, re.M)
+    if mt and ms and int(ms.group(1)) < int(mt.group(1)):
+        return f"SCANNED {ms.group(1)} < tracked {mt.group(1)}（有文件未扫）"
+    return ""
+
+
 def evaluate_privacy(rc, out, declared_reason=None):
     """返回 (status, evidence)，status ∈ pass|fail|unverified（迭代16-S2）。
     rc=2 无人名 terms 只有在调用方显式传入声明理由 'HUMAN_NAMES_OFF' 且输出带该结构化理由时记
-    unverified（非 fail）；其它 rc=2（空集合/覆盖不符/根错）与任何 SECRET/PATH 命中仍 fail。"""
+    unverified（非 fail）；其它 rc=2（空集合/覆盖不符/根错）与任何 SECRET/PATH 命中仍 fail。
+    迭代17-R17-B2：任何 skipped>0 / SKIPPED 行 / SCANNED<tracked（有未扫文件）一律 fail。"""
     out = out or ""
     ms, mt = RE_SCANNED.search(out), RE_TOTAL.search(out)
     if not ms or not mt:
         return "fail", f"输出缺 SCANNED/TOTAL 行（rc={rc}）"
     scanned, total = int(ms.group(1)), int(mt.group(1))
+    skipped_problem = _privacy_skipped_problem(out)
+    if skipped_problem:
+        return "fail", f"{skipped_problem}：TOTAL={total} SCANNED={scanned}（未扫内容不得按 unverified 接收）"
     line = next((ln for ln in out.splitlines() if ln.startswith("SCANNED ")), "")
     mark = " ".join(p for p in line.split()
-                    if p.startswith(("person_rule=", "human_names=", "tracked=")))
+                    if p.startswith(("person_rule=", "human_names=", "tracked=", "skipped=")))
+    if "skipped=" not in mark:
+        mark += " skipped=0"  # 迭代17-R17-B2：已在 _privacy_skipped_problem 证明无跳过
     if rc == 2 and total == 0 and scanned > 0:
         # 只认 HUMAN_NAMES_OFF：其它 unverified 原因 / 非人名维度 / 命中 一律 fail
         bad_codes = re.findall(

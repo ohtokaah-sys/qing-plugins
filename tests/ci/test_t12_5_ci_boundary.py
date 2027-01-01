@@ -349,7 +349,7 @@ _EV_UNV_DETAILS = {
     "make-ci": ("UNVERIFIED(name-key)：rc=2 0.1s fail=0 unverified=3 "
                 "(T12-3 no-key contract，不装绿) | SUMMARY pass=0 fail=0 unverified=3 skip=0 of 3 checks"),
     "privacy-worktree": ("UNVERIFIED(HUMAN_NAMES_OFF) rc=2 TOTAL=0 SCANNED=42 "
-                         "person_rule=off tracked=n.a. human_names=off"),
+                         "person_rule=off tracked=n.a. human_names=off skipped=0"),
 }
 _BAD_REASON_DETAIL = "UNVERIFIED(no-base-anchor): ARBITRARY NON-KEY REASON WITHOUT ANCHOR"
 
@@ -409,6 +409,18 @@ def _ci_contract_cases(rec):
     ):
         pbad = ce._declared_reason_problem("privacy_scan", baddetail, ce.DECLARED_CI_REASON)
         rec("ci_contract_privacy_other_unverified_red_%s" % tag, bool(pbad), pbad)
+    # 迭代17-R17-B2（eval7 F16-02）：有未扫文件（skipped>0 / SKIPPED 行 / 缺 skipped=0）不得按
+    # 声明式 HUMAN_NAMES_OFF unverified 接收；skipped=0 正控由上面的 declared_ok_direct 覆盖。
+    for tag, baddetail in (
+        ("skipped_nonzero", "TOTAL 0 | SCANNED 41 person_rule=off tracked=42 human_names=off skipped=1"
+                            " | reason_code=HUMAN_NAMES_OFF"),
+        ("skipped_line", "SKIPPED/BINARY\tassets/x.bin\nTOTAL 0 | SCANNED 41 person_rule=off tracked=42 "
+                         "human_names=off skipped=0 | reason_code=HUMAN_NAMES_OFF"),
+        ("skipped_missing", "TOTAL 0 | SCANNED 42 person_rule=off tracked=n.a. human_names=off"
+                            " | reason_code=HUMAN_NAMES_OFF"),
+    ):
+        pbad2 = ce._declared_reason_problem("privacy_scan", baddetail, ce.DECLARED_CI_REASON)
+        rec("ci_contract_privacy_skipped_red_%s" % tag, bool(pbad2), pbad2)
     # 迭代15-B2（eval3 F3 / eval4 F-03 / eval7 N14-02）：声明式 unverified 凭据化——name × reason × 锚/head 绑定
     ok_r, det_r = ce.validate_ci(_ci_doc(unv, 2, details=dict(_CI_UNV_DETAILS, gate_selftests=_BAD_REASON_DETAIL),
                                          anchor=anc, head=head), 2, key_set=False)
@@ -536,6 +548,19 @@ def _evidence_contract_cases(rec):
                 anchor=anc, head=head), 2, key_set=False)
     rec("evidence_contract_privacy_garbage_detail_red",
         (not ok_pg) and "reason" in det_pg, det_pg)
+    # 迭代17-R17-B2（eval7 F16-02）：evidence 侧 privacy 声明式 unverified 同样不接受 skipped>0 / SKIPPED
+    priv_sk1 = ("UNVERIFIED(HUMAN_NAMES_OFF) rc=2 TOTAL=0 SCANNED=41 person_rule=off tracked=42 "
+                "human_names=off skipped=1")
+    ok_ps1, det_ps1 = ce.validate_evidence(
+        _ev_doc(statuses, 2, details=dict(_EV_UNV_DETAILS, **{"privacy-worktree": priv_sk1}),
+                anchor=anc, head=head), 2, key_set=False)
+    rec("evidence_contract_privacy_skipped_nonzero_red", (not ok_ps1) and "reason" in det_ps1, det_ps1)
+    priv_skl = ("SKIPPED/BINARY\tx.bin\nUNVERIFIED(HUMAN_NAMES_OFF) rc=2 TOTAL=0 SCANNED=41 "
+                "person_rule=off tracked=42 human_names=off skipped=0")
+    ok_psl, det_psl = ce.validate_evidence(
+        _ev_doc(statuses, 2, details=dict(_EV_UNV_DETAILS, **{"privacy-worktree": priv_skl}),
+                anchor=anc, head=head), 2, key_set=False)
+    rec("evidence_contract_privacy_skipped_line_red", (not ok_psl) and "reason" in det_psl, det_psl)
     # 迭代15-B2：evidence 侧同构凭据化（make-ci × UNVERIFIED(name-key) × 锚/head 绑定）
     ok_er, det_er = ce.validate_evidence(
         _ev_doc(statuses, 2, details=dict(_EV_UNV_DETAILS, **{"make-ci": _BAD_REASON_DETAIL}),
@@ -664,6 +689,35 @@ def _evidence_contract_cases(rec):
                 "PRIVACY-HUMAN-NAMES: checked\thits=0\nTOTAL 0\n")
     st_p0, _ev_p0 = ev.evaluate_privacy(0, priv_ok0)
     rec("evidence_evaluate_privacy_rc0_clean_pass", st_p0 == "pass", st_p0)
+    # 迭代17-R17-B2（eval7 F16-02）：evaluate_privacy 同步拒绝 skipped>0 / SKIPPED 行（二进制未扫不得当 human-only）
+    priv_sk1 = ("SCANNED 41 person_rule=off tracked=42 human_names=off skipped=1\n"
+                "PRIVACY-HUMAN-NAMES: unverified\treason_code=HUMAN_NAMES_OFF\nTOTAL 0\n")
+    st_sk1, ev_sk1 = ev.evaluate_privacy(2, priv_sk1, "HUMAN_NAMES_OFF")
+    rec("evidence_evaluate_privacy_skipped_nonzero_fail",
+        st_sk1 == "fail" and "skipped" in str(ev_sk1).lower(), (st_sk1, str(ev_sk1)[:120]))
+    priv_skl = ("SKIPPED/BINARY\tblob.bin\nSCANNED 41 person_rule=off tracked=n.a. human_names=off\n"
+                "PRIVACY-HUMAN-NAMES: unverified\treason_code=HUMAN_NAMES_OFF\nTOTAL 0\n")
+    st_skl, ev_skl = ev.evaluate_privacy(2, priv_skl, "HUMAN_NAMES_OFF")
+    rec("evidence_evaluate_privacy_skipped_line_fail",
+        st_skl == "fail" and "SKIPPED" in str(ev_skl), (st_skl, str(ev_skl)[:120]))
+    # 正常 skipped=0 正控（真实非 JSON 形态：SCANNED 行无 skipped= 字段，tracked==scanned）→ unverified 且明细带 skipped=0
+    priv_plain = ("SCANNED 42 person_rule=off tracked=42 human_names=off\n"
+                  "PRIVACY-HUMAN-NAMES: unverified\treason_code=HUMAN_NAMES_OFF\nTOTAL 0\n")
+    st_pl, ev_pl = ev.evaluate_privacy(2, priv_plain, "HUMAN_NAMES_OFF")
+    rec("evidence_evaluate_privacy_plain_no_skip_unverified_with_skipped0",
+        st_pl == "unverified" and "skipped=0" in str(ev_pl), (st_pl, str(ev_pl)[:140]))
+    # 真实二进制裁剪负例：含 /home/<secret> 的 NUL 二进制被 privacy_scan 记 SKIPPED/BINARY → 必红不被接受
+    import tempfile as _tf
+    with _tf.TemporaryDirectory(prefix="r17b2_bin_") as _td:
+        with open(_td + "/blob.bin", "wb") as _f:
+            _f.write(b"\x00\x01/home/secretuser/work\x00\x02")
+        with open(_td + "/a.txt", "w") as _f:
+            _f.write("hello\n")
+        _pr = subprocess.run([PY, "tools/privacy_scan.py", "--root", _td], cwd=ROOT,
+                             env=_clean_env(None), capture_output=True, text=True, timeout=60)
+    st_bin, ev_bin = ev.evaluate_privacy(_pr.returncode, _pr.stdout, "HUMAN_NAMES_OFF")
+    rec("evidence_evaluate_privacy_real_binary_skipped_fail",
+        "SKIPPED/BINARY" in _pr.stdout and st_bin == "fail", (st_bin, str(ev_bin)[:140]))
 
 
 def _runner_classify_cases(rec):

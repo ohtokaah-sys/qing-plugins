@@ -64,6 +64,12 @@ _RE_PRIVACY_TOTAL0 = re.compile(r"\bTOTAL[= ]0\b")
 _RE_PRIVACY_SCANNED = re.compile(r"\bSCANNED[= ]([1-9]\d*)")
 _RE_UNVERIFIED_DIMS_LINE = re.compile(r"UNVERIFIED_DIMENSIONS([^\n]*)")
 _SHA40 = re.compile(r"^[0-9a-f]{40}$")
+# 迭代17-R17-B2（eval7 F16-02）：privacy 声明式 unverified 必须证明「一个文件都没跳过」。
+# 审计实测：含 /home/<secret> 的 NUL 二进制被 privacy_scan 记 SKIPPED/BINARY，total=0 仍以
+# UNVERIFIED(HUMAN_NAMES_OFF) 被当 human-only 接收 → 未扫内容不得按「仅人名维未验」放行。
+_RE_PRIVACY_SKIPPED_LINE = re.compile(r"\bSKIPPED\b")
+_RE_PRIVACY_SKIPPED_NONZERO = re.compile(r"\bskipped\s*[=:]\s*([1-9]\d*)\b")
+_RE_PRIVACY_SKIPPED_ZERO = re.compile(r"\bskipped=0\b")
 
 
 def _selftests_summary_ok(text):
@@ -92,6 +98,12 @@ def _privacy_human_names_off_ok(text):
         dims = [w for w in m.group(1).split() if w not in ("unverified", "status")]
         if dims != ["human_names"]:
             return False
+    # 迭代17-R17-B2：有跳过/不可解码未扫的文件（skipped>0 或 SKIPPED 行）→ 不认声明式 unverified。
+    # 仅接受显式 skipped=0（无该字段无法证明扫描完整 → fail-closed）。
+    if _RE_PRIVACY_SKIPPED_LINE.search(t) or _RE_PRIVACY_SKIPPED_NONZERO.search(t):
+        return False
+    if not _RE_PRIVACY_SKIPPED_ZERO.search(t):
+        return False
     codes = _RE_UNV_CODE.findall(t)
     return all(c == "HUMAN_NAMES_OFF" for c in codes)
 
@@ -439,14 +451,27 @@ def base_snapshot_problem(root=None, cand_digest=None):
             return "base 快照自摘要不符（%s）" % bsha[:12], ""
         if bdoc.get("schema") == SNAPSHOT_SCHEMA_V1:
             # 迭代15-B3/B6 最小兼容：base 仍是 v1（仅名字）→ 允许候选升级到 v2，
-            # 但 names 必须与 base 完全一致；v2 的 ci_plan 只由候选侧校验（一次性过渡窗）。
+            # 但 names 必须与 base 完全一致。
+            # 迭代17-R17-B2（eval7 F16-01）：names 一致只是必要条件。候选 v2 digest 必与 v1 base
+            # digest 不同（schema/ci_plan 纳入 payload），此前此处直接 return 放行 = 未走
+            # _base_snapshot_waiver，「真实 v1 祖先 + 空心 v2 计划」即可绕过 target_digest 授权。
+            # 现要求：升级候选必须由 base ledger 精确绑定 target_digest 才放行（无/错 digest 拒）。
             try:
-                cdoc, _ = load_snapshot(root)
+                cdoc, cdig = load_snapshot(root)
             except Exception as exc:  # noqa: BLE001  # reason: 候选快照坏 → fail-closed
                 return "候选快照不可读（升级校验）：%r" % (exc,), ""
             if (cdoc.get("ci_names") != bdoc.get("ci_names")
                     or cdoc.get("evidence_names") != bdoc.get("evidence_names")):
                 return "候选快照升级 v1→v2 时 names 与 base 不一致（%s）" % bsha[:12], ""
+            if cand_digest and cand_digest != cdig:
+                return ("候选快照 digest 参数与磁盘快照不一致（升级校验 fail-closed）：disk=%s arg=%s"
+                        % (cdig[:12], cand_digest[:12])), ""
+            if cdig != bdig:
+                wproblem, wid = _base_snapshot_waiver(root, bsha, cdig)
+                if wproblem:
+                    return ("v1→v2 升级候选快照未获 base ledger 精确 target_digest 批准被拒：base=%s cand=%s；%s"
+                            % (bdig[:12], cdig[:12], wproblem)), ""
+                return "", "base=%s(v1-upgrade-compat:snapshot-change-approved:%s)" % (bsha[:12], wid)
             return "", "base=%s(v1-upgrade-compat)" % bsha[:12]
     except Exception as exc:  # noqa: BLE001  # reason: base 快照坏 → fail-closed
         return "base 快照不可解析（%s）：%r" % (bsha[:12], exc), ""
