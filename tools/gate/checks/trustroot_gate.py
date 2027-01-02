@@ -53,12 +53,28 @@ def run(repo_root="."):
     if prc != trg.RC_OK:
         return {"id": GATE_CONTRACT["id"], "status": "unverified", "rc": 2,
                 "detail": "ENV-POLICY-UNVERIFIED: " + "; ".join(perrs)[:300], "fields": []}
-    recs = trg.scan_tree(roots, skip_abs=set())
+    # R19-B1：扫描面完整性（缺根/非目录/不可读/零可扫描文件）→ unverified rc2，不得 pass。
+    full = getattr(trg, "scan_tree_full", None)
+    if full is None:
+        return {"id": GATE_CONTRACT["id"], "status": "unverified", "rc": 2,
+                "detail": "ENV-SCAN-INCOMPLETE: impl lacks scan_tree_full (pre-R19-B1 coverage check)",
+                "fields": []}
+    recs, cov = full(roots, skip_abs=set())
     violations = trg.evaluate(recs, registered, allow_dynamic)
+    if cov.get("errors") or cov.get("scanned", 0) == 0 or cov.get("readable", 0) == 0:
+        return {"id": GATE_CONTRACT["id"], "status": "unverified", "rc": 2,
+                "detail": "ENV-SCAN-INCOMPLETE scanned=%d readable=%d violations=%d: %s"
+                          % (cov.get("scanned", 0), cov.get("readable", 0), len(violations),
+                             "; ".join(cov.get("errors", [])[:8])[:300]),
+                "fields": (cov.get("errors", []) + _detail_lines(violations))[:20]}
     if violations:
         lines = _detail_lines(violations)
         return {"id": GATE_CONTRACT["id"], "status": "fail", "rc": 1,
-                "detail": "ENV-READ-UNREGISTERED violations=%d: %s" % (len(violations), "; ".join(lines[:8])),
+                "detail": "ENV-READ-UNREGISTERED violations=%d scanned=%d readable=%d: %s"
+                          % (len(violations), cov.get("scanned", 0), cov.get("readable", 0),
+                             "; ".join(lines[:8])),
                 "fields": lines[:20]}
     return {"id": GATE_CONTRACT["id"], "status": "pass", "rc": 0,
-            "detail": "ENV-READ-OK detected=%d registered=%d" % (len(recs), len(registered)), "fields": []}
+            "detail": "ENV-READ-OK detected=%d registered=%d scanned=%d readable=%d"
+                      % (len(recs), len(registered), cov.get("scanned", 0), cov.get("readable", 0)),
+            "fields": []}

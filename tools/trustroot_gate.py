@@ -99,7 +99,13 @@ def _has_environ(node) -> bool:
         return False
 
 
+_SKIP_DIRS = (".git", "__pycache__", "tests", "node_modules")
+# R19-B1：扫描面不完整（缺根/非目录/不可读/零可扫描文件）→ rc2，不得输出权威 OK/pass
+ENV_SCAN_INCOMPLETE = "ENV-SCAN-INCOMPLETE"
+
+
 def scan_files(roots):
+    """旧 API（保留兼容）。R19-B1 起 main()/适配器走 scan_tree_full 统计扫描面覆盖率。"""
     out = []
     for root in roots:
         if not os.path.exists(root):
@@ -108,55 +114,135 @@ def scan_files(roots):
             out.append(root)
             continue
         for dp, dn, fn in os.walk(root):
-            dn[:] = [d for d in dn if d not in (".git", "__pycache__", "tests", "node_modules")]
+            dn[:] = [d for d in dn if d not in _SKIP_DIRS]
             for f in fn:
                 if f.endswith(".py"):
                     out.append(os.path.join(dp, f))
     return sorted(set(out))
 
 
-def scan_tree(roots, skip_abs):
+def _skip_scanned_file(p, skip_abs):
+    if os.path.basename(p) == "trustroot_gate.py":
+        return True
+    if p.endswith(TRUSTROOT_REL) or p.endswith(os.sep + "trustroot.py"):
+        return True
+    if any(p == s or p.endswith(os.sep + "rules" + os.sep + "trustroot.py") for s in skip_abs):
+        return True
+    return False
+
+
+def _scan_root_coverage(root):
+    """R19-B1：单根候选文件枚举 → (candidates, problems)。problems 非空 = 该根不可信。"""
+    if not os.path.exists(root):
+        return [], ["scan-root-missing: %s" % root]
+    if not os.path.isdir(root):
+        return [], ["scan-root-not-a-directory: %s" % root]
+    if not os.access(root, os.R_OK | os.X_OK):
+        return [], ["scan-root-unreadable: %s" % root]
+    walk_errs = []
+    cands = []
+    try:
+        os.listdir(root)
+        for dp, dn, fn in os.walk(root, onerror=lambda e: walk_errs.append(str(e))):
+            dn[:] = [d for d in dn if d not in _SKIP_DIRS]
+            for f in fn:
+                if f.endswith(".py"):
+                    cands.append(os.path.join(dp, f))
+    except OSError as e:
+        walk_errs.append(str(e))
+    if walk_errs:
+        return sorted(set(cands)), ["scan-root-unreadable: %s (%s)" % (root, "; ".join(walk_errs[:3]))]
+    return sorted(set(cands)), []
+
+
+def scan_tree_full(roots, skip_abs):
+    """R19-B1：→ (recs, coverage)。coverage = {"scanned","readable","roots","errors"}。
+
+    scanned = 过滤后实际尝试读取的 .py 数；readable = 成功打开读到的数。
+    errors 非空 / scanned==0 / readable==0 ⇒ 扫描面不完整，调用方必须 rc2
+    （ENV_SCAN_INCOMPLETE），不得输出权威 OK/pass。
+    """
     recs = []
-    for p in scan_files(roots):
-        ap = os.path.relpath(p) if not os.path.isabs(p) else p
-        if os.path.basename(p) == "trustroot_gate.py":
+    cov = {"scanned": 0, "readable": 0, "roots": [], "errors": []}
+    if not roots:
+        cov["errors"].append("scan-roots-empty: 没有可扫描的根")
+    seen = set()
+    for root in roots:
+        info = {"root": root, "status": "ok", "files": 0, "scanned": 0, "readable": 0}
+        cov["roots"].append(info)
+        cands, probs = _scan_root_coverage(root)
+        if probs:
+            info["status"] = "error"
+            cov["errors"].extend(probs)
             continue
-        if p.endswith(TRUSTROOT_REL) or p.endswith(os.sep + "trustroot.py"):
-            continue
-        if any(p == s or p.endswith(os.sep + "rules" + os.sep + "trustroot.py") for s in skip_abs):
-            continue
-        try:
-            src = open(p, "r", encoding="utf-8").read()
-        except OSError:
-            continue
-        try:
-            tree = ast.parse(src, filename=p)
-        except SyntaxError as e:
-            recs.append({"file": ap, "line": getattr(e, "lineno", 0), "name": "<syntax-error>",
-                         "kind": "syntax", "detail": str(e)})
-            continue
-        for n in ast.walk(tree):
-            if isinstance(n, ast.Call):
-                fn = n.func
-                attr = fn.attr if isinstance(fn, ast.Attribute) else (fn.id if isinstance(fn, ast.Name) else "")
-                if attr == "getpwuid":
-                    recs.append({"file": ap, "line": n.lineno, "name": "getpwuid", "kind": "getpwuid"})
-                if attr == "expanduser":
-                    arg0 = _const_str(n.args[0]) if n.args else None
-                    if arg0 is not None and arg0.startswith("~"):
-                        recs.append({"file": ap, "line": n.lineno, "name": "expanduser:~", "kind": "expanduser"})
-                if attr == "getenv" or (attr in ("get", "setdefault", "pop") and isinstance(fn, ast.Attribute)
-                                        and _has_environ(fn.value)):
-                    nm = _const_str(n.args[0]) if n.args else None
-                    recs.append({"file": ap, "line": n.lineno, "name": nm or "<dynamic>",
-                                 "kind": "env"})
-                elif attr in ("putenv", "unsetenv"):
-                    nm = _const_str(n.args[0]) if n.args else None
-                    recs.append({"file": ap, "line": n.lineno, "name": nm or "<dynamic>",
-                                 "kind": "env-write"})
-            elif isinstance(n, ast.Subscript) and _has_environ(n.value):
-                nm = _const_str(n.slice)
-                recs.append({"file": ap, "line": n.lineno, "name": nm or "<dynamic>", "kind": "env"})
+        for p in cands:
+            if p in seen:
+                continue
+            seen.add(p)
+            info["files"] += 1
+            if _skip_scanned_file(p, skip_abs):
+                continue
+            info["scanned"] += 1
+            cov["scanned"] += 1
+            try:
+                with open(p, "r", encoding="utf-8") as fh:
+                    src = fh.read()
+            except (OSError, UnicodeDecodeError) as e:
+                cov["errors"].append("scan-file-unreadable: %s (%s)" % (p, type(e).__name__))
+                continue
+            info["readable"] += 1
+            cov["readable"] += 1
+            recs.extend(_scan_src(src, p))
+        if info["scanned"] == 0:
+            info["status"] = "empty"
+            cov["errors"].append("scan-root-empty: %s（零可扫描 .py 文件）" % root)
+        elif info["readable"] == 0:
+            info["status"] = "unreadable-only"
+            cov["errors"].append("scan-root-unreadable-files: %s（%d 个可扫描文件全部不可读）"
+                                 % (root, info["scanned"]))
+        elif info["readable"] < info["scanned"]:
+            info["status"] = "partial"
+    return recs, cov
+
+
+def _scan_src(src, p):
+    """解析单个源文件 → recs 列表（原 scan_tree 的 AST 遍历体）。"""
+    recs = []
+    ap = os.path.relpath(p) if not os.path.isabs(p) else p
+    try:
+        tree = ast.parse(src, filename=p)
+    except SyntaxError as e:
+        recs.append({"file": ap, "line": getattr(e, "lineno", 0), "name": "<syntax-error>",
+                     "kind": "syntax", "detail": str(e)})
+        return recs
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call):
+            fn = n.func
+            attr = fn.attr if isinstance(fn, ast.Attribute) else (fn.id if isinstance(fn, ast.Name) else "")
+            if attr == "getpwuid":
+                recs.append({"file": ap, "line": n.lineno, "name": "getpwuid", "kind": "getpwuid"})
+            if attr == "expanduser":
+                arg0 = _const_str(n.args[0]) if n.args else None
+                if arg0 is not None and arg0.startswith("~"):
+                    recs.append({"file": ap, "line": n.lineno, "name": "expanduser:~", "kind": "expanduser"})
+            if attr == "getenv" or (attr in ("get", "setdefault", "pop") and isinstance(fn, ast.Attribute)
+                                    and _has_environ(fn.value)):
+                nm = _const_str(n.args[0]) if n.args else None
+                recs.append({"file": ap, "line": n.lineno, "name": nm or "<dynamic>",
+                             "kind": "env"})
+            elif attr in ("putenv", "unsetenv"):
+                nm = _const_str(n.args[0]) if n.args else None
+                recs.append({"file": ap, "line": n.lineno, "name": nm or "<dynamic>",
+                             "kind": "env-write"})
+        elif isinstance(n, ast.Subscript) and _has_environ(n.value):
+            nm = _const_str(n.slice)
+            recs.append({"file": ap, "line": n.lineno, "name": nm or "<dynamic>", "kind": "env"})
+    return recs
+
+
+def scan_tree(roots, skip_abs):
+    """兼容旧调用（只要 recs）。新调用方应走 scan_tree_full 检查 coverage.errors。"""
+    recs, _cov = scan_tree_full(roots, skip_abs)
     return recs
 
 
@@ -390,26 +476,45 @@ def main(argv=None) -> int:
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     roots = args.root or default_roots(repo, args.policy)
     registered, allow_dynamic, perrs, prc = load_policy(args.policy)
-    recs = scan_tree(roots, skip_abs=set())
+    recs, cov = scan_tree_full(roots, skip_abs=set())
     if prc != RC_OK:
         out = {"rc": RC_UNVERIFIED, "code": "ENV-POLICY-UNVERIFIED", "errors": perrs,
-               "detected": len(recs)}
+               "detected": len(recs), "scanned": cov["scanned"], "readable": cov["readable"]}
         print(json_dumps(out) if args.json else
-              ("ENV-POLICY-UNVERIFIED rc=2\n" + "\n".join("  - " + e for e in perrs)))
+              ("ENV-POLICY-UNVERIFIED rc=2 scanned=%d readable=%d\n" % (cov["scanned"], cov["readable"])
+               + "\n".join("  - " + e for e in perrs)))
         return RC_UNVERIFIED
     violations = evaluate(recs, registered, allow_dynamic)
     names = sorted({r["name"] for r in recs})
+    # R19-B1：扫描面不完整（缺根/非目录/不可读/零可扫描文件）→ rc2，绝不输出权威 OK/pass。
+    # 顺序：先判覆盖再判违规（口径=「一律 rc2」）；违规证据仍附在输出里不隐藏。
+    if cov["errors"] or cov["scanned"] == 0 or cov["readable"] == 0:
+        vio_lines = ["%s:%d: %s [%s]" % (v[0]["file"], v[0]["line"], v[1], v[0]["name"])
+                     for v in violations]
+        out = {"rc": RC_UNVERIFIED, "code": ENV_SCAN_INCOMPLETE,
+               "detected": len(recs), "scanned": cov["scanned"], "readable": cov["readable"],
+               "registered": len(registered), "errors": cov["errors"][:50],
+               "roots": cov["roots"], "violations": len(violations), "lines": vio_lines[:200]}
+        print(json_dumps(out) if args.json else
+              ("ENV-SCAN-INCOMPLETE rc=2 scanned=%d readable=%d violations=%d\n"
+               % (cov["scanned"], cov["readable"], len(violations))
+               + "\n".join("  - " + e for e in cov["errors"][:50])
+               + "".join("\n" + l for l in vio_lines[:120])))
+        return RC_UNVERIFIED
     if violations:
         lines = ["%s:%d: %s [%s]" % (v[0]["file"], v[0]["line"], v[1], v[0]["name"]) for v in violations]
         out = {"rc": RC_FAIL, "code": "ENV-READ-UNREGISTERED", "violations": len(violations),
-               "detected": len(recs), "lines": lines[:200]}
+               "detected": len(recs), "scanned": cov["scanned"], "readable": cov["readable"],
+               "lines": lines[:200]}
         print(json_dumps(out) if args.json else
-              ("ENV-READ-UNREGISTERED rc=1 violations=%d\n" % len(violations) + "\n".join(lines[:120])))
+              ("ENV-READ-UNREGISTERED rc=1 violations=%d scanned=%d readable=%d\n"
+               % (len(violations), cov["scanned"], cov["readable"]) + "\n".join(lines[:120])))
         return RC_FAIL
     out = {"rc": RC_OK, "code": "ENV-READ-OK", "detected": len(recs), "registered": len(registered),
-           "names": names}
+           "scanned": cov["scanned"], "readable": cov["readable"], "names": names}
     print(json_dumps(out) if args.json else
-          ("ENV-READ-OK rc=0 detected=%d registered=%d names=%s" % (len(recs), len(registered), ",".join(names))))
+          ("ENV-READ-OK rc=0 detected=%d registered=%d scanned=%d readable=%d names=%s"
+           % (len(recs), len(registered), cov["scanned"], cov["readable"], ",".join(names))))
     return RC_OK
 
 

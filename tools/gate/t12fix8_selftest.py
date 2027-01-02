@@ -6,6 +6,7 @@
 import copy
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -73,6 +74,11 @@ def _trustroot_negative_case(rec):
         os.makedirs(os.path.join(td, "tools"))
         for rel in ("tools/trustroot_gate.py", "tools/yaml_mini.py", "tools/trustroot_env_policy.yaml"):
             shutil.copy2(os.path.join(REPO_ROOT, rel), os.path.join(td, rel))
+        # 扫描面完整性：默认 scan_roots 含 packages/destructive-gate；缺它 → rc2。
+        # 这里补一个干净根让本用例仍专测「未登记 env → rc1」。
+        os.makedirs(os.path.join(td, "packages", "destructive-gate"))
+        with open(os.path.join(td, "packages", "destructive-gate", "clean_probe.py"), "w", encoding="utf-8") as fh:
+            fh.write('import os\nV = os.environ.get("PATH", "")\n')
         with open(os.path.join(td, "tools", "_t12_8_bad_env.py"), "w", encoding="utf-8") as fh:
             fh.write('import os\nX = os.environ["T12_8_UNREGISTERED_ENV"]\n')
         r = chk_trg.run(td)
@@ -80,6 +86,101 @@ def _trustroot_negative_case(rec):
             and "T12_8_UNREGISTERED_ENV" in r.get("detail", ""), r.get("detail", "")[:120])
     finally:
         shutil.rmtree(td, ignore_errors=True)
+
+
+def _seed_trg_tree(td, scan_roots_literal):
+    """夹具：只放闸本体+policy（tools 根下有 1 个干净 .py），scan_roots 可改写。"""
+    os.makedirs(os.path.join(td, "tools"))
+    for rel in ("tools/trustroot_gate.py", "tools/yaml_mini.py"):
+        shutil.copy2(os.path.join(REPO_ROOT, rel), os.path.join(td, rel))
+    with open(os.path.join(td, "tools", "clean_probe.py"), "w", encoding="utf-8") as fh:
+        fh.write('import os\nV = os.environ.get("PATH", "")\n')
+    base = open(os.path.join(REPO_ROOT, POLICY_REL), encoding="utf-8").read()
+    pol = re.sub(r"(?m)^scan_roots:.*$", "scan_roots: %s" % scan_roots_literal, base)
+    pol_path = os.path.join(td, "tools", "trustroot_env_policy.yaml")
+    with open(pol_path, "w", encoding="utf-8") as fh:
+        fh.write(pol)
+    return pol_path
+
+
+def _run_trg_cli(td, pol_path):
+    cmd = [sys.executable, "-B", os.path.join(td, "tools", "trustroot_gate.py"),
+           "--policy", pol_path, "--json"]
+    p = subprocess.run(cmd, cwd=td, capture_output=True, text=True, timeout=60)
+    try:
+        obj = json.loads(p.stdout or "")
+    except ValueError:
+        obj = {}
+    return p.returncode, obj, (p.stdout or p.stderr or "")[-160:]
+
+
+def _cov_missing_root(rec):
+    """missing-root：根路径不存在 → rc2 ENV-SCAN-INCOMPLETE（CLI+适配器双路径）。"""
+    td = tempfile.mkdtemp(prefix="t12_8_cov_missing_")
+    try:
+        pol = _seed_trg_tree(td, "[tools, no_such_root_dir]")
+        rc, obj, tail = _run_trg_cli(td, pol)
+        errs = obj.get("errors", [])
+        rec("trustroot_missing_root_rc2",
+            rc == 2 and obj.get("code") == "ENV-SCAN-INCOMPLETE"
+            and isinstance(obj.get("scanned"), int) and isinstance(obj.get("readable"), int)
+            and any("scan-root-missing" in e for e in errs), (rc, tail))
+        r = chk_trg.run(td)
+        rec("trustroot_missing_root_checker_unverified",
+            r.get("status") == "unverified" and r.get("rc") == 2
+            and "ENV-SCAN-INCOMPLETE" in r.get("detail", ""),
+            (r.get("status"), r.get("detail", "")[:120]))
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+
+
+def _cov_empty_root(rec):
+    """empty-root：目录在但零可扫描 .py → rc2 ENV-SCAN-INCOMPLETE。"""
+    td = tempfile.mkdtemp(prefix="t12_8_cov_empty_")
+    try:
+        pol = _seed_trg_tree(td, "[tools, empty_root_dir]")
+        os.makedirs(os.path.join(td, "empty_root_dir"))
+        rc, obj, tail = _run_trg_cli(td, pol)
+        rec("trustroot_empty_root_rc2",
+            rc == 2 and obj.get("code") == "ENV-SCAN-INCOMPLETE"
+            and any("scan-root-empty" in e for e in obj.get("errors", [])), (rc, tail))
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+
+
+def _cov_unreadable_root(rec):
+    """unreadable-only：根在、候选 .py 存在但全不可读 → rc2 ENV-SCAN-INCOMPLETE。"""
+    td = tempfile.mkdtemp(prefix="t12_8_cov_unreadable_")
+    try:
+        os.makedirs(os.path.join(td, "locked_root_dir"))
+        locked = os.path.join(td, "locked_root_dir", "secret.py")
+        with open(locked, "w", encoding="utf-8") as fh:
+            fh.write('import os\nV = os.environ.get("PATH", "")\n')
+        os.chmod(locked, 0o000)
+        pol = _seed_trg_tree(td, "[tools, locked_root_dir]")
+        rc, obj, tail = _run_trg_cli(td, pol)
+        ok = (rc == 2 and obj.get("code") == "ENV-SCAN-INCOMPLETE"
+              and any("unreadable" in e for e in obj.get("errors", []))
+              and obj.get("scanned", 0) == obj.get("readable", 0) + 1)
+        if os.geteuid() == 0:
+            rec("trustroot_unreadable_only_rc2", True, "skipped: running as root")
+        else:
+            rec("trustroot_unreadable_only_rc2", ok, (rc, obj.get("scanned"), obj.get("readable"), tail))
+    finally:
+        for root, _dn, fn in os.walk(td):
+            for f in fn:
+                try:
+                    os.chmod(os.path.join(root, f), 0o600)
+                except OSError:
+                    pass
+        shutil.rmtree(td, ignore_errors=True)
+
+
+def _trustroot_coverage_cases(rec):
+    """空扫描面假绿负例（missing-root / empty-root / unreadable-only 一律 rc2）。"""
+    _cov_missing_root(rec)
+    _cov_empty_root(rec)
+    _cov_unreadable_root(rec)
 
 
 def _wiring_cases(rec):
@@ -210,6 +311,7 @@ def main():
 
     _trustroot_policy_cases(rec)
     _trustroot_negative_case(rec)
+    _trustroot_coverage_cases(rec)
     _wiring_cases(rec)
     _shadow_contract_cases(rec)
     _hollow_case(rec)
