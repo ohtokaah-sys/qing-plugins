@@ -10,7 +10,7 @@
  "schema": "release-facts-1",
  "selftest_modules": 53,
  "snapshot_schema": "expected-ci-snapshot-2",
- "snapshot_sha256": "1e1fef018739854035bba8ea7b0e0b8aceb2f1377ac52880e27b167b23be0c70",
- "tracked_files": 516,
+ "snapshot_sha256": "47da305df32d438811081c632b4485b4cbecd2422ee2a29092c818adf3499c57",
+ "tracked_files": 519,
  "version": 1
 }
