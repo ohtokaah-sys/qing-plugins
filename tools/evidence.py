@@ -436,7 +436,7 @@ def evaluate_privacy(rc, out, declared_reason=None):
     if rc == 2 and total == 0 and scanned > 0:
         # 只认 HUMAN_NAMES_OFF：其它 unverified 原因 / 非人名维度 / 命中 一律 fail
         bad_codes = re.findall(
-            r"(COVERAGE_MISMATCH|EMPTY_COVERAGE|ROOT_NOT_FOUND|ROOT_NOT_DIR|ROOT_UNREADABLE|\bERROR\b)", out)
+            r"(COVERAGE_MISMATCH|EMPTY_COVERAGE|ROOT_NOT_FOUND|ROOT_NOT_DIR|ROOT_UNREADABLE|SKIPPED_FILES|\bERROR\b)", out)
         dims_line = next((ln for ln in out.splitlines() if ln.startswith("UNVERIFIED_DIMENSIONS")), "")
         dims_bad = bool(dims_line) and [
             w for w in dims_line.split()[1:] if w not in ("unverified", "status")

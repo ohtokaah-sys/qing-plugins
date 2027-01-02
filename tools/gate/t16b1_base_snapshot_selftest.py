@@ -239,8 +239,11 @@ class _FakeProc:
 
 def _evidence_doc(snap_doc):
     ev_names = list(snap_doc["evidence_names"])
+    # 迭代19-R19-B2：rc=0 的 privacy-worktree 明细必须显式 skipped=0（缺字段 fail-closed）
+    ev_ok = "rc=0 TOTAL=0 SCANNED=42 person_rule=on tracked=42 human_names=on skipped=0"
     return {"rc": 0,
-            "items": [{"name": n, "status": "pass", "evidence": "ok"} for n in ev_names],
+            "items": [{"name": n, "status": "pass",
+                       "evidence": ev_ok if n == "privacy-worktree" else "ok"} for n in ev_names],
             "summary": {"pass": len(ev_names), "fail": 0, "skip": 0, "unverified": 0,
                         "total": len(ev_names), "items": len(ev_names),
                         "min_items": len(ev_names), "ok": True}}
@@ -248,8 +251,11 @@ def _evidence_doc(snap_doc):
 
 def _ci_doc(snap_doc):
     ci_names = list(snap_doc["ci_names"])
+    # 迭代19-R19-B2：rc=0 的 privacy_scan detail 必须显式 skipped=0
+    ci_ok = "TOTAL 0 | SCANNED 42 person_rule=on tracked=42 human_names=on skipped=0"
     return {"rc": 0,
-            "checks": [{"name": n, "status": "pass", "detail": ""} for n in ci_names],
+            "checks": [{"name": n, "status": "pass",
+                        "detail": ci_ok if n == "privacy_scan" else ""} for n in ci_names],
             "summary": {"pass": len(ci_names), "fail": 0, "skip": 0, "unverified": 0,
                         "total": len(ci_names)}}
 

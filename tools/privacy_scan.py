@@ -16,6 +16,11 @@
   - 覆盖（迭代16-B4）：扫描面 = git tracked 全量文件（无 git 时退回工作树），不再按扩展名白名单漏；
     字节码走 bytecode 维度；其余不可解码/二进制/缺失文件显式列 `SKIPPED/<reason>` + JSON coverage.skipped_files；
     SCANNED + skipped + bytecode 必须等于 tracked 数，不等 ⇒ coverage unverified COVERAGE_MISMATCH
+  - skipped>0（迭代19-R19-B2）：有文件没扫（二进制/不可解码/缺失）⇒ coverage unverified
+    reason_code=SKIPPED_FILES ⇒ 顶层 rc=2 verdict=unverified（有命中仍 rc=1 fail）；
+    人名维度开/关都不得因为跳过文件而 rc0 pass；--allow-empty-coverage 不放宽 skipped
+  - 空 tracked 仓（迭代19-R19-B2）：仓根 + git 空 index ⇒ tracked=[]（不再回退扫 untracked）
+    ⇒ SCANNED=0 ⇒ EMPTY_COVERAGE rc=2 unverified
 
 用法：`python3 tools/privacy_scan.py [--root DIR] [--terms FILE] [--require-terms]
 [--allow-empty-coverage] [--json] [--selftest]`；`--json` stdout 只有一行 JSON
@@ -263,6 +268,10 @@ def tracked_files(root):
 
     只认「仓根恰好是本目录」：本目录若是别的仓的子目录，`git ls-files` 会成功但返回
     0 条——那是空集合，不是「没有字节码」。宁可降级成 n.a.，也不要拿 0 条冒充查过了。
+    迭代19-R19-B2（eval2 F18-02）：仓根 + 空 index ⇒ 返回 []（**空集合不是 None**）。
+    以前返回 None 会让 _iter_candidates 退回工作树遍历、把 untracked 文件当成「覆盖了」，
+    假绿。现在空 tracked 由主流程按 EMPTY_COVERAGE rc=2 unverified 出声（除非显式
+    --allow-empty-coverage），untracked 不再被算进覆盖。
     """
     try:
         top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=root,
@@ -278,7 +287,7 @@ def tracked_files(root):
     if r.returncode != 0:
         return None
     files = [p for p in r.stdout.decode("utf-8", "replace").split("\0") if p]
-    return files or None
+    return files
 
 
 def bytecode_hits(paths, root):
@@ -408,9 +417,14 @@ def coverage_meta(root, scanned, tracked, allow_empty, skipped=None, bytecode=No
     bad_empty = empty and not allow_empty
     accounted = scanned + len(skipped) + n_bc
     mismatch = (tracked is not None and accounted != len(tracked))
-    bad = bad_empty or mismatch
+    # 迭代19-R19-B2（eval4 P1-01 / eval7 F18-02）：skipped>0（二进制/NUL/非 UTF-8/缺失）
+    # = 有文件没扫 ⇒ 覆盖不算查过。以前只看 bad_empty/mismatch，terms/env-regex 开启时
+    # 会以 rc=0 verdict=pass 假绿。skipped 不受 --allow-empty-coverage 放宽。
+    skipped_bad = len(skipped) > 0
+    bad = bad_empty or mismatch or skipped_bad
     reason = ("EMPTY_COVERAGE" if bad_empty
-              else ("COVERAGE_MISMATCH" if mismatch else None))
+              else ("COVERAGE_MISMATCH" if mismatch
+                    else ("SKIPPED_FILES" if skipped_bad else None)))
     return {"root": root, "scanned_files": scanned,
             "tracked_files": None if tracked is None else len(tracked),
             "accounted_files": accounted,
@@ -420,7 +434,9 @@ def coverage_meta(root, scanned, tracked, allow_empty, skipped=None, bytecode=No
             "status": "unverified" if bad else "checked",
             "reason_code": reason,
             "reason": ("accounted=%d != tracked=%d" % (accounted, len(tracked))
-                       if mismatch else None)}
+                       if mismatch else
+                       ("skipped=%d 个文件未扫描（二进制/不可解码/缺失）：未扫内容不算查过"
+                        % len(skipped) if skipped_bad else None))}
 
 
 def dimensions_meta(person, n_terms, source):
@@ -508,9 +524,9 @@ def main(argv):
     # 否则扫 0 个文件也会打 TOTAL 0（消费方 ci_checks.repo_clean 校验本行 > 0）。
     # person_rule / human_names 恒打在行上：默认不查人名这件事必须出声，不能装成干净。
     if not args.json:
-        print("SCANNED %d person_rule=%s tracked=%s human_names=%s"
+        print("SCANNED %d person_rule=%s tracked=%s human_names=%s skipped=%d"
               % (scanned, "on" if person is not None else "off",
-                 "n.a." if tracked is None else len(tracked), human))
+                 "n.a." if tracked is None else len(tracked), human, len(skipped)))
         if person is None:
             print("PRIVACY-HUMAN-NAMES: unverified\treason_code=HUMAN_NAMES_OFF"
                   "\t未提供 --terms/PRIVACY_PERSON_RX：公开版不内置任何姓名，此维度未验证")
@@ -749,8 +765,70 @@ def _selftest_coverage_ext(chk):
         rc == 1 and rcj == 1 and "SKIPPED/BINARY" in out and "blob.bin" in out
         and any(s.get("path") == "blob.bin" and s.get("reason") == "BINARY"
                 for s in (j.get("coverage") or {}).get("skipped_files") or [])
-        and (j.get("coverage") or {}).get("status") == "checked",
+        and (j.get("coverage") or {}).get("status") == "unverified"
+        and (j.get("coverage") or {}).get("reason_code") == "SKIPPED_FILES",
         "rc=%d rc_json=%d" % (rc, rcj))
+
+
+def _selftest_skipped_no_pass(chk):
+    """迭代19-R19-B2：skipped>0 不得 rc0 pass（terms/env-regex 开启亦然）；空 tracked 不回退扫 untracked。"""
+    base = tempfile.mkdtemp(prefix="privacy_skip_pass_")
+    terms = os.path.join(base, "terms.txt")
+    _write(terms, "%s\n" % PROBE_NAME)          # 仓外清单：自己不被扫成 PERSON
+    repo = os.path.join(base, "repo")
+    os.makedirs(repo)
+    subprocess.run(["git", "init", "-q"], cwd=repo, capture_output=True)
+    _write(os.path.join(repo, "ok.txt"), "hello\n")
+    with open(os.path.join(repo, "blob.bin"), "wb") as fh:
+        fh.write(b"\x00\xffbin")
+    subprocess.run(["git", "add", "-A"], cwd=repo, capture_output=True)
+    rc_t, out_t = _stdout(["--root", repo, "--terms", terms, "--json"])
+    jt = json.loads(out_t)
+    cov_t = jt.get("coverage") or {}
+    chk("terms-binary-no-pass",
+        rc_t == 2 and jt.get("verdict") == "unverified"
+        and cov_t.get("skipped_count") == 1 and cov_t.get("status") == "unverified"
+        and cov_t.get("reason_code") == "SKIPPED_FILES"
+        and (jt.get("summary") or {}).get("pass") == 0,
+        "rc=%d verdict=%s skipped=%s" % (rc_t, jt.get("verdict"), cov_t.get("skipped_count")))
+    os.environ[PERSON_ENV] = PROBE_NAME
+    try:
+        rc_e, out_e = _stdout(["--root", repo, "--json"])
+    finally:
+        del os.environ[PERSON_ENV]
+    je = json.loads(out_e)
+    chk("envregex-binary-no-pass",
+        rc_e == 2 and je.get("verdict") == "unverified"
+        and (je.get("coverage") or {}).get("reason_code") == "SKIPPED_FILES",
+        "rc=%d verdict=%s" % (rc_e, je.get("verdict")))
+    rc_a, _ = _stdout(["--root", repo, "--terms", terms, "--allow-empty-coverage", "--json"])
+    chk("allow-empty-not-bypass-skip", rc_a == 2, "rc=%d" % rc_a)
+    clean_repo = os.path.join(base, "clean_repo")
+    os.makedirs(clean_repo)
+    subprocess.run(["git", "init", "-q"], cwd=clean_repo, capture_output=True)
+    _write(os.path.join(clean_repo, "ok.txt"), "hello\n")
+    subprocess.run(["git", "add", "-A"], cwd=clean_repo, capture_output=True)
+    rc_c, out_c = _stdout(["--root", clean_repo, "--terms", terms, "--json"])
+    jc = json.loads(out_c)
+    chk("terms-clean-pass-control",
+        rc_c == 0 and jc.get("verdict") == "pass"
+        and (jc.get("coverage") or {}).get("status") == "checked"
+        and (jc.get("coverage") or {}).get("skipped_count") == 0,
+        "rc=%d verdict=%s" % (rc_c, jc.get("verdict")))
+    empty_repo = os.path.join(base, "empty_repo")
+    os.makedirs(empty_repo)
+    subprocess.run(["git", "init", "-q"], cwd=empty_repo, capture_output=True)
+    _write(os.path.join(empty_repo, "untracked_leak.txt"), "see %s\n" % PROBE_PATH)
+    rc_0, out_0 = _stdout(["--root", empty_repo, "--terms", terms, "--json"])
+    j0 = json.loads(out_0)
+    cov0 = j0.get("coverage") or {}
+    chk("empty-tracked-no-untracked-cover",
+        rc_0 == 2 and j0.get("verdict") == "unverified"
+        and cov0.get("tracked_files") == 0 and cov0.get("scanned_files") == 0
+        and cov0.get("reason_code") == "EMPTY_COVERAGE"
+        and not j0.get("hits"),
+        "rc=%d tracked=%s scanned=%s reason=%s"
+        % (rc_0, cov0.get("tracked_files"), cov0.get("scanned_files"), cov0.get("reason_code")))
 
 
 def selftest():
@@ -831,6 +909,7 @@ def selftest():
     _selftest_bytecode(chk)
     _selftest_coverage(chk); _selftest_self_and_cli(chk)   # 迭代15-B1：coverage 契约夹具
     _selftest_coverage_ext(chk)                            # 迭代16-B4：非扩展名 + 二进制显式 SKIPPED
+    _selftest_skipped_no_pass(chk)                          # 迭代19-R19-B2：skipped 不得 pass + 空 tracked 不回退
 
     print("SELFTEST %s" % ("PASS" if ok else "FAIL"))
     return 0 if ok else 1

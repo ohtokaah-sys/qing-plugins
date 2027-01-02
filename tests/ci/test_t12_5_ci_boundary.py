@@ -1406,6 +1406,52 @@ def _trusted_boundary_cases(rec):
                 os.environ[k] = v
 
 
+def _privacy_rc0_guard_cases(rec):
+    """迭代19-R19-B2（P1 eval4 P1-01 / eval7 F18-02）：rc=0 pass 的 privacy 明细也必须 skipped=0。
+
+    快照 ci_plan 摘要此刻是 pre-regen 状态（privacy_scan 改过），这里临时绕过
+    candidate_plan_problem 只测新加的 skipped 防御本身；快照 regen 后本组仍成立。
+    """
+    ce = _load_tool("ci_contract")
+    anc, head = _binding_fixture()
+    statuses = _full_ci_statuses()
+    orig_cpp = ce.candidate_plan_problem
+    sk1 = "TOTAL 0 | SCANNED 42 person_rule=on tracked=43 human_names=on skipped=1"
+    sk0 = "TOTAL 0 | SCANNED 42 person_rule=on tracked=42 human_names=on skipped=0"
+    nosk = "TOTAL 0 | SCANNED 42 person_rule=on tracked=42 human_names=on"
+    try:
+        ce.candidate_plan_problem = lambda *a, **k: ""
+        ok1, d1 = ce.validate_ci(
+            _ci_doc(statuses, 0, details={"privacy_scan": sk1}, anchor=anc, head=head),
+            0, key_set=False)
+        rec("ci_contract_rc0_privacy_skipped1_red",
+            (not ok1) and ("skipped" in d1 or "SKIPPED" in d1), d1[:160])
+        ok2, d2 = ce.validate_ci(
+            _ci_doc(statuses, 0, details={"privacy_scan": nosk}, anchor=anc, head=head),
+            0, key_set=False)
+        rec("ci_contract_rc0_privacy_missing_skipped0_red",
+            (not ok2) and ("skipped=0" in d2), d2[:160])
+        ok3, d3 = ce.validate_ci(
+            _ci_doc(statuses, 0, details={"privacy_scan": sk0}, anchor=anc, head=head),
+            0, key_set=False)
+        rec("ci_contract_rc0_privacy_skipped0_ok", ok3, d3[:160])
+        # evidence rc=0 pass 路径同防（privacy-worktree）
+        est = _full_evidence_statuses()
+        ev_sk1 = "rc=0 TOTAL=0 SCANNED=42 person_rule=on tracked=43 human_names=on skipped=1"
+        ev_sk0 = "rc=0 TOTAL=0 SCANNED=42 person_rule=on tracked=42 human_names=on skipped=0"
+        ok4, d4 = ce.validate_evidence(
+            _ev_doc(est, 0, details={"privacy-worktree": ev_sk1}, anchor=anc, head=head),
+            0, key_set=False)
+        rec("evidence_contract_rc0_privacy_skipped1_red",
+            (not ok4) and ("skipped" in d4 or "SKIPPED" in d4), d4[:160])
+        ok5, d5 = ce.validate_evidence(
+            _ev_doc(est, 0, details={"privacy-worktree": ev_sk0}, anchor=anc, head=head),
+            0, key_set=False)
+        rec("evidence_contract_rc0_privacy_skipped0_ok", ok5, d5[:160])
+    finally:
+        ce.candidate_plan_problem = orig_cpp
+
+
 def main():
     # R15 hermetic：CI push 下会带 GATE_ANCHOR_SHA/GITHUB_EVENT_PATH（平台锚 a05d86e），
     # 与 B2 用例自造的绑定 fixture 不一致；单测在本地口径跑，先清掉平台锚（用例自己会设/还原）。
@@ -1440,6 +1486,7 @@ def main():
     _keyed_policy_overlay_shrink_case(rec)
     _b6_snapshot_cases(rec)
     _trusted_boundary_cases(rec)
+    _privacy_rc0_guard_cases(rec)
     failed = [c for c in cases if not c[1]]
     for name, ok, detail in cases:
         print("CASE %-56s %s  %s" % (name, "PASS" if ok else "FAIL", detail))

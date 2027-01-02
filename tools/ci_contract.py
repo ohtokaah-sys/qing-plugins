@@ -59,7 +59,7 @@ _RE_SELFTESTS_SUMMARY = re.compile(
     r"SUMMARY selftests total=(\d+) pass=(\d+) fail=0 unverified=([1-9]\d*) timeout=0 elapsed=[\d.]+s key=unset"
     r" unverified_name_key=(\d+) unverified_fixture_missing=(\d+)\b")
 _PRIVACY_OTHER_UNV = re.compile(
-    r"(COVERAGE_MISMATCH|EMPTY_COVERAGE|ROOT_NOT_FOUND|ROOT_NOT_DIR|ROOT_UNREADABLE|\bERROR\b)")
+    r"(COVERAGE_MISMATCH|EMPTY_COVERAGE|ROOT_NOT_FOUND|ROOT_NOT_DIR|ROOT_UNREADABLE|SKIPPED_FILES|\bERROR\b)")
 _RE_PRIVACY_TOTAL0 = re.compile(r"\bTOTAL[= ]0\b")
 _RE_PRIVACY_SCANNED = re.compile(r"\bSCANNED[= ]([1-9]\d*)")
 _RE_UNVERIFIED_DIMS_LINE = re.compile(r"UNVERIFIED_DIMENSIONS([^\n]*)")
@@ -619,6 +619,25 @@ def _unverified_names(checks):
     return [c.get("name") for c in checks if isinstance(c, dict) and c.get("status") == "unverified"]
 
 
+def _rc0_privacy_problem(items, field, name="privacy_scan"):
+    """迭代19-R19-B2：rc=0 pass 路径的 privacy 明细也必须证明「一个文件都没跳过」。
+
+    生产者（privacy_scan 迭代19）skipped>0 已改判 rc=2 unverified；这里是对旧输出/被改报告
+    的第二道防御：detail（或 evidence 文本）含 SKIPPED/skipped>0 → 拒；缺显式 skipped=0 → 拒。
+    """
+    for it in items or ():
+        if not isinstance(it, dict) or str(it.get("name")) != name:
+            continue
+        t = it.get(field)
+        t = t if isinstance(t, str) else ""
+        if _RE_PRIVACY_SKIPPED_LINE.search(t) or _RE_PRIVACY_SKIPPED_NONZERO.search(t):
+            return "%s 明细含 SKIPPED/skipped>0：未扫内容不得按 rc=0 pass 接收：%r" % (name, t[:120])
+        if not _RE_PRIVACY_SKIPPED_ZERO.search(t):
+            return "%s 明细缺 skipped=0：无法证明扫全（fail-closed）：%r" % (name, t[:120])
+        return ""
+    return ""
+
+
 def _declared_reason_problem(name, text, table):
     """白名单项的 unverified 必须带该步允许的机读 reason（name × reason），否则返回 problem。"""
     text = text if isinstance(text, str) else ""
@@ -732,6 +751,11 @@ def validate_ci(doc, proc_rc, key_set):
         bad = [c.get("name") for c in doc["checks"] if c.get("status") == "skip"]
         return False, "存在 SKIP：%r（SKIP 不得算 required 通过）" % (bad[:8],)
     names = _unverified_names(doc["checks"])
+    if proc_rc == 0:
+        # 迭代19-R19-B2：rc=0 pass 路径也不得放过「有 skipped 未扫文件」的 privacy 明细。
+        prob = _rc0_privacy_problem(doc["checks"], "detail")
+        if prob:
+            return False, prob
     if key_set:
         if proc_rc != 0 or s["unverified"]:
             return False, "key 已设置但仍有 unverified=%d rc=%d（keyed 路径必须全绿）" % (s["unverified"], proc_rc)
@@ -820,6 +844,11 @@ def validate_evidence(doc, proc_rc, key_set):
         bad = [n for n, st in statuses if st == "skip"]
         return False, "存在 SKIP：%r（SKIP 不得算 required 通过）" % (bad[:8],)
     unv = [n for n, st in statuses if st == "unverified"]
+    if proc_rc == 0:
+        # 迭代19-R19-B2：evidence rc=0 pass 路径同防——privacy-worktree 明细必须证明 skipped=0。
+        prob = _rc0_privacy_problem(items, "evidence", name="privacy-worktree")
+        if prob:
+            return False, prob
     if key_set:
         if proc_rc != 0 or unv:
             return False, "key 已设置但仍有 unverified=%r rc=%d" % (unv, proc_rc)
