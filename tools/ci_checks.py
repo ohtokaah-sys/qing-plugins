@@ -85,7 +85,8 @@ _ANCHOR_CONSUMERS = ("tools/check_declaration_consistency.py",)
 # 原判据为什么错（2026-12-14）：下限写的是 13 而注册表实际 14 项，第 14 项
 # kl01_counterproof 落在下限之外，删掉它 runs=13 >= MIN_CHECKS 仍然全绿。
 # 2026-12-26（迭代6-Q S4）：加 patterns_mirror（patterns.yaml↔json 语义一致 + 变异夹具）→ 15。
-MIN_CHECKS = 15
+# 2027-01-02（迭代19-B6 eval8 N-03）：加 control_policy（单跑也要校验控制面 policy/manifest 摘要）→ 16。
+MIN_CHECKS = 16
 
 
 class SkipCheck(Exception):
@@ -281,6 +282,25 @@ def patterns_mirror():
     return tail
 
 
+def control_plane_policy():
+    """迭代19-B6（eval8 N-03）：单跑 ci_checks 也要校验控制面 policy/摘要。
+
+    走与 make ci 同一条判据：`python3 -m tools.gate.manifest --check`（覆盖 gate-policy.json
+    等控制面摘要 + manifest/lock 一致性），避免「单独跑 ci_checks 全绿」对 policy 篡改失明。
+    缺 .git 的便携副本诚实 SKIP（摘要无从验）；其余任何非 0 一律红（rc=2 UNVERIFIED 按未验证）。"""
+    if not os.path.isdir(os.path.join(ROOT, ".git")):
+        raise SkipCheck("非 git 仓库（缺 .git）：控制面摘要校验不可用")
+    r = subprocess.run([sys.executable, "-m", "tools.gate.manifest", "--check"],
+                       cwd=ROOT, capture_output=True, text=True)
+    out = ((r.stdout or "") + (r.stderr or "")).strip()
+    tail = out.splitlines()[-1] if out else f"rc={r.returncode}"
+    if r.returncode == 2 and tail.startswith("UNVERIFIED"):
+        raise UnverifiedCheck(f"manifest --check: {tail}")
+    assert r.returncode == 0 and "MANIFEST-CHECK OK" in out, \
+        f"manifest --check rc={r.returncode}: {tail}"
+    return tail
+
+
 CHECKS = [
     ("syntax", syntax),
     ("structure", structure),
@@ -296,6 +316,8 @@ CHECKS = [
     ("degraded_channel", lambda: _run("tools/check_degraded_channel.py")),
     ("except_policy", lambda: _run("tools/check_except_policy.py")),
     ("patterns_mirror", patterns_mirror),
+    # 迭代19-B6（eval8 N-03）：单跑 ci_checks 不再对控制面 policy 篡改失明——走 manifest --check 同一判据。
+    ("control_policy", control_plane_policy),
     # KL-01 可执行反证：两套 wide_except 口径的计数差异 + X 类样例文件:行 + 协议锚点。
     # 它不判代码好坏——它判「KL-01 这个取舍还成不成立」，失效即 rc=2，迫使 KL 重新评估。
     ("kl01_counterproof", lambda: _run("tools/kl01_wide_except_diff.py")),

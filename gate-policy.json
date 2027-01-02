@@ -89,8 +89,8 @@
       },
       {
         "name": "GITHUB_ACTIONS",
-        "reason": "tools/gate/anchor.py 判 CI 可信事件（仅 'true' 视为 GitHub Actions 托管 runner）",
-        "validation": "仅等值 'true' 生效；否则视为非 CI（pr/push 锚拒绝 ANCHOR_EVENT_UNTRUSTED）"
+        "reason": "GitHub Actions 托管 runner 环境提示（仅 'true' 路由 GitHub event 锚路径）；不授信——信任只认显式 ci_trusted / --ci-trusted / GATE_CI_TRUSTED 精确字面 1（tools/gate/anchor.py::_ci_is_trusted）",
+        "validation": "仅等值 'true' 记 GitHub runner 语境；单独不构成信任，未显式授信时 pr/push 锚拒绝 ANCHOR_EVENT_UNTRUSTED"
       },
       {
         "name": "GITHUB_EVENT_NAME",
@@ -125,7 +125,7 @@
       {
         "name": "GATE_CHECK_TIMEOUT",
         "reason": "runner 子进程检查器超时秒数（T4b4c N2）",
-        "validation": "int 且 >=1；非法回落 30"
+        "validation": "int 且 >=1；缺省用 tools/gate/timeouts.py 每检查器预算（data_subject 外层 1260s=7×120×1.5，其余 120s）；非法值不回落，fail-closed 报 UNVERIFIED（顶层 rc=2）"
       },
       {
         "name": "GATE_GH_TOKEN",

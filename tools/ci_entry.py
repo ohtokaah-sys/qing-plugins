@@ -313,6 +313,32 @@ def _augment_unverified_detail(detail, data):
     return detail
 
 
+def _structured_unverified(data):
+    """迭代19-B6（eval8 N-04）：把子检查器 --json 的结构化 unverified 凭据原样抬进记录。
+
+    消费侧（ci_contract）对 privacy-human-names-off 只认这份结构化凭据，不再 regex detail 文本；
+    没有 dimensions/coverage 结构化数据的子检查器返回 None（消费侧仍走旧文本判据）。"""
+    if not isinstance(data, dict):
+        return None
+    st = {}
+    dims = data.get("dimensions")
+    if isinstance(dims, dict):
+        st["dimensions"] = {
+            str(k): {"status": v.get("status"), "reason_code": v.get("reason_code")}
+            for k, v in dims.items() if isinstance(v, dict)
+        }
+    cov = data.get("coverage")
+    if isinstance(cov, dict):
+        keys = ("status", "reason_code", "skipped_count", "scanned_files",
+                "tracked_files", "accounted_files", "empty_set")
+        st["coverage"] = {k: cov.get(k) for k in keys}
+    if isinstance(data.get("unverified_dimensions"), list):
+        st["unverified_dimensions"] = [str(x) for x in data["unverified_dimensions"]]
+    if not st.get("dimensions") and not st.get("coverage"):
+        return None
+    return st
+
+
 def _head_sha():
     """本仓 HEAD sha（迭代15-B2：写进 --json 供 ci_contract 做锚/head 绑定）；无 git/失败 → 非 40hex 哨兵。"""
     try:
@@ -358,7 +384,12 @@ def _jsonable(name, argv, timeout_s):
         detail = str(c.get("detail") or "")
         if raw == "unverified":
             detail = _augment_unverified_detail(detail, data)
-        records.append({"name": item, "status": raw, "detail": detail})
+        rec = {"name": item, "status": raw, "detail": detail}
+        if raw == "unverified":
+            st = _structured_unverified(data)
+            if st is not None:
+                rec["unverified_struct"] = st
+        records.append(rec)
     if not records:
         records = [{"name": name, "status": "fail",
                     "detail": "子检查器给了空 checks：0 项检查不算通过"}]

@@ -108,6 +108,40 @@ def _privacy_human_names_off_ok(text):
     return all(c == "HUMAN_NAMES_OFF" for c in codes)
 
 
+def _privacy_struct_ok(st):
+    """迭代19-B6（eval8 N-04）：声明式 unverified 的结构化判据。
+    不依赖 detail 文本格式（TOTAL/SCANNED/skipped=0 之类易碎串）；
+    只认 privacy_scan --json 的 dimensions/coverage 结构化字段。负例口径与
+    _privacy_human_names_off_ok 齐平：唯一 unverified 维度=human_names 且
+    reason_code=HUMAN_NAMES_OFF；覆盖 checked、无跳过、非空、逐文件对账。"""
+    if not isinstance(st, dict):
+        return False
+    dims = st.get("dimensions")
+    cov = st.get("coverage")
+    if not isinstance(dims, dict) or not isinstance(cov, dict):
+        return False
+    unv = [k for k, v in dims.items()
+           if not isinstance(v, dict) or v.get("status") != "checked"]
+    if unv != ["human_names"]:
+        return False
+    if (dims.get("human_names") or {}).get("reason_code") != "HUMAN_NAMES_OFF":
+        return False
+    if cov.get("status") != "checked" or cov.get("reason_code"):
+        return False
+    if cov.get("skipped_count") != 0:
+        return False
+    if cov.get("empty_set") is not False:
+        return False
+    scanned = cov.get("scanned_files")
+    tracked = cov.get("tracked_files")
+    accounted = cov.get("accounted_files")
+    if not isinstance(scanned, int) or scanned <= 0:
+        return False
+    if not isinstance(tracked, int) or tracked <= 0 or accounted != tracked:
+        return False
+    return True
+
+
 DECLARED_CI_REASON = {
     "name_hygiene": (("marker", "name-key"),),
     "declarations": (("marker", "name-key"),),
@@ -484,12 +518,34 @@ def base_snapshot_problem(root=None, cand_digest=None):
     return "", "base=%s" % bsha[:12]
 
 
-def _verified_snapshot():
-    """load_snapshot + base 侧 digest 校验 → (doc, digest, note)；任何问题抛 RuntimeError。"""
+def _candidate_steps_problem_for_snapshot(snap):
+    """候选 ci_entry.STEPS 执行计划 vs 快照 ci_plan 一致性（返回问题串或 ''）。
+
+    迭代19-B6（eval8 N-05）：单看 _verified_snapshot() 不再只看「快照存在且与 base 相符」，
+    还必须证明候选 STEPS 的 name/argv/执行文件摘要与快照 ci_plan 一致；否则返回问题串。"""
+    try:
+        import contextlib
+        import io
+        with contextlib.redirect_stdout(io.StringIO()):
+            entry = _load_repo_tool("ci_entry")
+    except BaseException as exc:  # noqa: BLE001  # reason: 候选 ci_entry 不可加载 → fail-closed
+        return "候选 ci_entry 不可加载（fail-closed）：%r" % (exc,)
+    return candidate_plan_problem(entry, snap)
+
+
+def _verified_snapshot(verify_steps=True):
+    """load_snapshot + base 侧 digest 校验 (+ 候选 STEPS/快照一致性) → (doc, digest, note)；任何问题抛 RuntimeError。
+
+    verify_steps=True（默认，单看/evidence 路径）：还校验候选 ci_entry.STEPS 执行计划与快照 ci_plan 一致。
+    validate_ci 走 verify_steps=False——它先做期望集合闭合再单独做 STEPS 计划校验（保留原报错顺序/文案）。"""
     doc, digest = load_snapshot()
     problem, note = base_snapshot_problem(cand_digest=digest)
     if problem:
         raise RuntimeError(problem)
+    if verify_steps:
+        plan_bad = _candidate_steps_problem_for_snapshot(doc)
+        if plan_bad:
+            raise RuntimeError("执行语义不闭合（STEPS argv/执行文件摘要与快照不符）：%s" % plan_bad)
     return doc, digest, note
 
 
@@ -638,16 +694,25 @@ def _rc0_privacy_problem(items, field, name="privacy_scan"):
     return ""
 
 
-def _declared_reason_problem(name, text, table):
-    """白名单项的 unverified 必须带该步允许的机读 reason（name × reason），否则返回 problem。"""
+def _declared_reason_problem(name, text, table, structured=None):
+    """白名单项的 unverified 必须带该步允许的机读 reason（name × reason），否则返回 problem。
+
+    迭代19-B6（eval8 N-04）：记录带结构化凭据（unverified_struct）时，privacy-human-names-off
+    只按结构化字段判、不再回退 detail 文本（防「结构化不合格但文本看着像」借壳假绿）；
+    无结构化凭据的旧报告/证据文本仍走文本判据（fail-closed 语义不变）。"""
     text = text if isinstance(text, str) else ""
     for kind, rule in table.get(name, ()):
         if kind == "marker" and rule in _RE_UNV_CODE.findall(text):
             return ""
         if kind == "selftests-summary-no-key" and _selftests_summary_ok(text):
             return ""
-        if kind == "privacy-human-names-off" and _privacy_human_names_off_ok(text):
-            return ""
+        if kind == "privacy-human-names-off":
+            if structured is not None:
+                if _privacy_struct_ok(structured):
+                    return ""
+                continue
+            if _privacy_human_names_off_ok(text):
+                return ""
     allowed = [r if k == "marker" else k for k, r in table.get(name, ())]
     return "unverified 明细缺/伪造允许的 reason（%s 允许集=%r）：%r" % (name, allowed, text[:120])
 
@@ -720,7 +785,7 @@ def validate_ci(doc, proc_rc, key_set):
     if not ok:
         return False, why
     try:
-        snap, _sd, _sn = _verified_snapshot()
+        snap, _sd, _sn = _verified_snapshot(verify_steps=False)
         _LAST_SNAPSHOT_NOTE = _sn or ""
         expected = tuple(snap["ci_names"])
     except Exception as exc:
@@ -771,7 +836,9 @@ def validate_ci(doc, proc_rc, key_set):
         return False, "未声明的 unverified 步骤：%r" % (unknown[:8],)
     by_name = {str(c.get("name")): c for c in doc["checks"] if isinstance(c, dict)}
     for n in names:
-        prob = _declared_reason_problem(n, (by_name.get(n) or {}).get("detail"), DECLARED_CI_REASON)
+        prob = _declared_reason_problem(n, (by_name.get(n) or {}).get("detail"),
+                                        DECLARED_CI_REASON,
+                                        (by_name.get(n) or {}).get("unverified_struct"))
         if prob:
             return False, prob
     bind = _binding_problem(doc)

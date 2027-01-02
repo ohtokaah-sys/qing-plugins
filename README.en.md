@@ -170,6 +170,8 @@ The four counts (legacy 34 cases / package contract 9 / package smoke 35 functio
 granularity and denominators, per-item re-run commands, and why they cannot be added — all in [`docs/METRICS.md`](docs/METRICS.md) §4.
 SKIP behavior without PyYAML and its impact: `KNOWN_LIMITS.md` KL-13.
 
+**Authority layering (iter19-B6 eval8 N-03)**: running `tools/ci_checks.py` standalone covers only the portable checks — its `control_policy` item runs `python3 -m tools.gate.manifest --check` to verify the manifest digests of `gate-policy.json` / control-plane sources (honest SKIP when `.git` is absent). It does **not** cover the base snapshot digest, `--anchor-sha`/`GATE_CI_TRUSTED` anchor trust, or the manifest/lock approval (waiver) chain — those apply only in the authoritative entry `tools/ci_entry.py` (`make ci`, incl. `manifest_check`). A green standalone `ci_checks` ≠ CI green; authoritative verification is `make ci` only.
+
 ## Quick start
 
 ```bash

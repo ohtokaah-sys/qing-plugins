@@ -1450,6 +1450,68 @@ def _privacy_rc0_guard_cases(rec):
         rec("evidence_contract_rc0_privacy_skipped0_ok", ok5, d5[:160])
     finally:
         ce.candidate_plan_problem = orig_cpp
+def _b6_p2_cases(rec):
+    """迭代19-B6：eval8 N-04（声明式 unverified 结构化 reason）/ N-05（_verified_snapshot STEPS 校验）。"""
+    import copy
+    ce = _load_tool("ci_contract")
+    good = {
+        "dimensions": {"human_names": {"status": "unverified", "reason_code": "HUMAN_NAMES_OFF"},
+                       "secret": {"status": "checked", "reason_code": None}},
+        "coverage": {"status": "checked", "reason_code": None, "skipped_count": 0,
+                     "scanned_files": 516, "tracked_files": 516, "accounted_files": 516,
+                     "empty_set": False},
+        "unverified_dimensions": ["human_names"],
+    }
+    reformatted = "TOTAL:0 | SCANNED:516 | human_names off person_rule off"  # 旧文本判据会拒
+    old_bad = ce._declared_reason_problem("privacy_scan", reformatted, ce.DECLARED_CI_REASON)
+    rec("b6_n04_reformatted_detail_old_judge_red", bool(old_bad), "")
+    ok = ce._declared_reason_problem("privacy_scan", reformatted, ce.DECLARED_CI_REASON,
+                                     structured=good)
+    rec("b6_n04_structured_accepts_reformatted_detail", ok == "", ok)
+    bad = copy.deepcopy(good); bad["coverage"]["skipped_count"] = 1
+    rec("b6_n04_structured_skipped1_red",
+        bool(ce._declared_reason_problem("privacy_scan", _CI_UNV_DETAILS["privacy_scan"],
+                                         ce.DECLARED_CI_REASON, structured=bad)), "")
+    bad2 = copy.deepcopy(good)
+    bad2["dimensions"]["secret"] = {"status": "unverified",
+                                    "reason_code": "SECRET_PATTERN_HIT"}
+    rec("b6_n04_structured_extra_unverified_dim_red",
+        bool(ce._declared_reason_problem("privacy_scan", _CI_UNV_DETAILS["privacy_scan"],
+                                         ce.DECLARED_CI_REASON, structured=bad2)), "")
+    bad3 = copy.deepcopy(good); bad3["coverage"]["status"] = "unverified"
+    rec("b6_n04_structured_coverage_unverified_red",
+        bool(ce._declared_reason_problem("privacy_scan", _CI_UNV_DETAILS["privacy_scan"],
+                                         ce.DECLARED_CI_REASON, structured=bad3)), "")
+    # 结构化在但不合格 → 不得回退 detail 文本（文本完全合规也不给绿）
+    rec("b6_n04_bad_struct_never_falls_back_to_text",
+        bool(ce._declared_reason_problem("privacy_scan", _CI_UNV_DETAILS["privacy_scan"],
+                                         ce.DECLARED_CI_REASON, structured=bad)), "")
+    # N-05：_verified_snapshot 单看即校验候选 STEPS（注入不符 → 必须抛「执行语义不闭合」）
+    orig = ce.candidate_plan_problem
+    try:
+        ce.candidate_plan_problem = lambda entry, snap: "STEPS 计划不符（selftest 注入）"
+        raised = ""
+        try:
+            ce._verified_snapshot()
+        except RuntimeError as exc:
+            raised = str(exc)
+        rec("b6_n05_verified_snapshot_rejects_steps_mismatch",
+            "执行语义不闭合" in raised and "STEPS" in raised, raised[:120])
+    finally:
+        ce.candidate_plan_problem = orig
+    # N-05 负例 2：候选 ci_entry 掏空 STEPS → 一致性校验返回问题串（非空）
+    real_load = ce._load_repo_tool
+
+    class _Hollow:
+        STEPS = []
+
+    try:
+        ce._load_repo_tool = lambda name: _Hollow
+        doc, _d = ce.load_snapshot()
+        prob = ce._candidate_steps_problem_for_snapshot(doc)
+        rec("b6_n05_steps_hollow_returns_problem", bool(prob), prob[:120])
+    finally:
+        ce._load_repo_tool = real_load
 
 
 def main():
@@ -1487,6 +1549,7 @@ def main():
     _b6_snapshot_cases(rec)
     _trusted_boundary_cases(rec)
     _privacy_rc0_guard_cases(rec)
+    _b6_p2_cases(rec)
     failed = [c for c in cases if not c[1]]
     for name, ok, detail in cases:
         print("CASE %-56s %s  %s" % (name, "PASS" if ok else "FAIL", detail))

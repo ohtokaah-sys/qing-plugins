@@ -172,6 +172,8 @@ flowchart LR
 粒度与分母、逐条复跑命令、为什么不能相加，全部见 [`docs/METRICS.md`](docs/METRICS.md) §4。
 无 PyYAML 时的 SKIP 与影响见 `KNOWN_LIMITS.md` KL-13。
 
+**权威分层（迭代19-B6 eval8 N-03）**：单跑 `tools/ci_checks.py` 只覆盖可移植检查项——其中 `control_policy` 走 `python3 -m tools.gate.manifest --check` 校验 `gate-policy.json`/控制面源码的 manifest 摘要一致性（有 `.git` 才跑，缺 `.git` 的便携副本诚实 SKIP）。它**不含** base 快照 digest、`--anchor-sha`/`GATE_CI_TRUSTED` 锚授信、manifest/lock 审批链（waiver）——那些只在权威入口 `tools/ci_entry.py`（`make ci`，含 `manifest_check`）里生效。单独 `ci_checks` 绿 ≠ CI 绿，权威复核只认 `make ci`。
+
 ## 快速开始
 
 ```bash
