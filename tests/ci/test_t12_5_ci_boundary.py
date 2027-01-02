@@ -1512,6 +1512,91 @@ def _b6_p2_cases(rec):
         rec("b6_n05_steps_hollow_returns_problem", bool(prob), prob[:120])
     finally:
         ce._load_repo_tool = real_load
+def _r19b3_result_contract_cases(rec):
+    """迭代19-R19-B3：selftest 结构化结果契约 + plain 机读结果契约的负例/正控。"""
+    runner = _load_tool("run_gate_selftests")
+    ce = _load_tool("ci_entry")
+    tmp = tempfile.mkdtemp(prefix="t125_r19b3_")
+    old_root = runner.ROOT
+    old_key = os.environ.pop(KEY_REF, None)
+    try:
+        base = pathlib.Path(tmp)
+        (base / "tools" / "gate").mkdir(parents=True)
+        (base / "tools" / "__init__.py").write_text("", encoding="utf-8")
+        (base / "tools" / "gate" / "__init__.py").write_text("", encoding="utf-8")
+        # neg1: 全模块 os._exit(0)（旧 runner rc==0 就 pass → 54/54 假绿）
+        (base / "tools" / "gate" / "fake_exit0_selftest.py").write_text(
+            "import os\nos._exit(0)\n", encoding="utf-8")
+        # neg2: 零输出 rc=0
+        (base / "tools" / "gate" / "fake_noout_selftest.py").write_text(
+            "def main():\n    return 0\n", encoding="utf-8")
+        # neg3: 只打印旧 marker（无结构化结果行）
+        (base / "tools" / "gate" / "fake_marker_selftest.py").write_text(
+            "print('SUMMARY selftests total=54 pass=54 fail=0')\n", encoding="utf-8")
+        # pos: 正常 CASE 行 → 结构化结果 pass
+        (base / "tools" / "gate" / "fake_pass_selftest.py").write_text(
+            "def main():\n    print('CASE a PASS')\n    print('CASE b PASS')\n"
+            "    print('FAKE total=2 pass=2 fail=0')\n    return 0\n", encoding="utf-8")
+        runner.ROOT = tmp
+
+        def _run_only(name):
+            with contextlib.redirect_stdout(io.StringIO()) as buf:
+                r = runner.main(["--only", name])
+            return r, buf.getvalue()
+
+        rc_exit0, out_exit0 = _run_only("fake_exit0_selftest")
+        rec("r19b3_runner_exit0_no_result_is_fail",
+            rc_exit0 == 1 and "fail=1" in out_exit0 and "pass=0" in out_exit0,
+            out_exit0.strip()[-160:])
+        rc_noout, out_noout = _run_only("fake_noout_selftest")
+        rec("r19b3_runner_zero_output_is_fail",
+            rc_noout == 1 and "fail=1" in out_noout, out_noout.strip()[-160:])
+        rc_marker, out_marker = _run_only("fake_marker_selftest")
+        rec("r19b3_runner_marker_only_is_fail",
+            rc_marker == 1 and "pass=0" in out_marker, out_marker.strip()[-160:])
+        rc_pass, out_pass = _run_only("fake_pass_selftest")
+        rec("r19b3_runner_real_cases_pass",
+            rc_pass == 0 and "pass=1" in out_pass and "cases_total=2" in out_pass,
+            out_pass.strip()[-160:])
+
+        # plain 步骤机读结果契约：只打印 marker → fail；零输出 → unverified；合规 payload → pass
+        orig_run = ce._run
+
+        def _mk(out, rc):
+            return {"spawn_error": None, "timed_out": False, "rc": rc, "out": out, "err": ""}
+
+        def _good_payload():
+            body = {"schema": "gate-step-result-1", "step": "baseline_check", "total": 2,
+                    "pass": 2, "fail": 0, "unverified": 0, "rc": 0, "status": "pass",
+                    "complete": True, "extra": {}, "reason": ""}
+            body["digest"] = hashlib.sha256(json.dumps(
+                body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+            return "GATE_STEP_RESULT " + json.dumps(
+                body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+        try:
+            ce._run = lambda a, t: _mk("[baseline] OK 「stub」行一致（2）\n", 0)
+            _r, rc1 = ce._plain("baseline_check", ["tools/gen_baseline.py", "--check"], False, 10)
+            rec("r19b3_plain_marker_only_stub_fail",
+                rc1 == 1 and any(x.get("status") == "fail" for x in _r),
+                str(_r[0].get("detail"))[:160])
+            ce._run = lambda a, t: _mk("", 0)
+            _r2, rc2 = ce._plain("baseline_check", ["tools/gen_baseline.py", "--check"], False, 10)
+            rec("r19b3_plain_zero_output_not_pass",
+                rc2 == 2 and all(x.get("status") != "pass" for x in _r2),
+                str(_r2[0].get("detail"))[:160])
+            ce._run = lambda a, t: _mk("[baseline] OK 「ok」行一致（2）\n" + _good_payload() + "\n", 0)
+            _r3, rc3 = ce._plain("baseline_check", ["tools/gen_baseline.py", "--check"], False, 10)
+            rec("r19b3_plain_valid_result_line_pass",
+                rc3 == 0 and any(x.get("status") == "pass" for x in _r3),
+                str(_r3[0].get("detail"))[:160])
+        finally:
+            ce._run = orig_run
+    finally:
+        runner.ROOT = old_root
+        if old_key is not None:
+            os.environ[KEY_REF] = old_key
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def main():
@@ -1536,6 +1621,7 @@ def main():
     _ci_contract_cases(rec)
     _evidence_contract_cases(rec)
     _runner_classify_cases(rec)
+    _r19b3_result_contract_cases(rec)
     _ci_entry_preserve_cases(rec)
     _agg_selftest_clean_clone_case(rec)
     _runner_procgroup_cases(rec)
