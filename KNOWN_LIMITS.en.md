@@ -285,7 +285,7 @@ Re-run (added 2026-12-14, tier ①): `make quality; echo "RC=$?"` ⇒ measured l
   not increase AND whole-repo `debt_totals` does not increase ⇒ a `file_lines` increase is not WORSE, recorded as
   `WARN(lenient)`; everything else stays red as before (file_lines up with no other improvement is still red; any rise
   in func_max or wide_except is still red; a debt_totals rise is still red and not exempted).
-- **4 two-way fixtures** in `tools/selftest_quality_checks.py`: ① split function (func_max 95→86, file_lines up, debt
+- **4 two-way fixtures** in tools/selftest_quality_checks.py: ① split function (func_max 95→86, file_lines up, debt
   not up) → green + WARN(lenient); ② only file_lines up → red WORSE file_lines; ③ whole-repo debt_totals up → red
   debt-increased; ④ func_max up → red WORSE func_max. Measured:
 ```
