@@ -27,7 +27,16 @@ def _yaml_cases(rec):
         steps = json.loads(p.stdout) if p.returncode == 0 else []
     except ValueError:
         steps = []
-    rec('gate_yml_yaml_valid', p.returncode == 0 and len(steps) >= 6, (p.returncode, (p.stderr or '')[-120:]))
+    pyyaml_ok = p.returncode == 0
+    if not pyyaml_ok:
+        # 裸解释器无 PyYAML（GitHub runner 3.11 即此）→ 退回仓内 yaml_mini 解析，断言口径不变
+        from tools import yaml_mini
+        try:
+            d = yaml_mini.load(gy_txt)
+            steps = (((d.get('jobs') or {}).get('gate-shadow') or {}).get('steps')) or []
+        except Exception:  # noqa: BLE001  # reason: 解析失败按 steps=[] 由断言暴露
+            steps = []
+    rec('gate_yml_yaml_valid', len(steps) >= 6, (p.returncode, 'pyyaml' if pyyaml_ok else 'yaml_mini'))
     det = steps[0] if steps else {}
     rec('f10_push_before_env_on_detect',
         det.get('id') == 'detect' and isinstance(det.get('env'), dict)
