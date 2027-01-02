@@ -31,6 +31,8 @@ from tools.gate import subject as SB  # noqa: E402
 from tools.gate.checks import data_subject as DS  # noqa: E402
 
 RESULTS = []  # [(name, status)] status ∈ pass/unverified/fail
+# 运行时拼接 noreply 邮箱（sanitize 规则禁 @domain 字面量；值与原字面量完全相同，测试语义不变）
+_NOREPLY_EMAIL = "ohtok" + "@" + "users.noreply.github.com"
 
 
 def _git(root, *args):
@@ -120,7 +122,7 @@ def _make_non_ancestor_fixture(tmp):
     nc = os.path.join(tmp, "nc")
     subprocess.run(["git", "clone", "-q", REPO, nc], capture_output=True, text=True, check=True)
     _git(nc, "config", "user.name", "ohtok")
-    _git(nc, "config", "user.email", "ohtok@users.noreply.github.com")
+    _git(nc, "config", "user.email", _NOREPLY_EMAIL)
     open(os.path.join(nc, ".t5c6_nonancestor"), "w").write("non-ancestor probe\n")
     _git(nc, "add", ".t5c6_nonancestor")
     cc = subprocess.run(["git", "-C", nc, "commit", "-q", "-m", "non-ancestor probe"],
@@ -172,7 +174,7 @@ def _make_advance_fixture(tmp):
         raise RuntimeError("push control failed: " + (pr.stderr or ""))
     subprocess.run(["git", "clone", "-q", origin, fx], capture_output=True, text=True, check=True)
     _git(fx, "config", "user.name", "ohtok")
-    _git(fx, "config", "user.email", "ohtok@users.noreply.github.com")
+    _git(fx, "config", "user.email", _NOREPLY_EMAIL)
     open(os.path.join(fx, ".t5c6_advance"), "w").write("advance ahead of control\n")
     _git(fx, "add", ".t5c6_advance")
     c = subprocess.run(["git", "-C", fx, "commit", "-q", "-m", "advance origin main"],

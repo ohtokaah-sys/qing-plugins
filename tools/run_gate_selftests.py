@@ -50,7 +50,7 @@ _RESULT_FIELDS = ("schema", "module", "source_sha256", "total", "pass", "fail",
 _IDENTITY_REL = os.path.join("tools", "gate", "selftest_identity.json")
 # 基控制面绑定：identity 清单文件（54 个 selftest 模块名 → 源码 sha256）的 sha256 写死在这里。
 # 改清单必须同时改本常量（runner 摘要由 expected_ci_snapshot ci_plan 绑定，须过 base ledger）。
-_IDENTITY_FILE_SHA256 = "6fc72b9b3962bb72879798dd558ae3de2a05f42d3e3b629f37193c2e2012f600"
+_IDENTITY_FILE_SHA256 = "6cbe0bbdb3b483116b2051561e76cfca8a987b20846fb4ec92b640d930f51439"
 _ENTRY_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate", "_selftest_entry.py")
 # 结果契约入口与步骤结果发射器的源码摘要同样写死（防候选改入口/发射器伪造结果行）
 _ENTRY_SCRIPT_SHA256 = "0718432ac4a849e48ee8d8efe02dccbc577ed7480fddceeba98fde1660b47910"

@@ -277,7 +277,7 @@
     }
    ],
    "files": {
-    "tools/run_gate_selftests.py": "45ab8f0e2806a665e10e52ea9929732eb84bb096786954c34139a916114e78d0"
+    "tools/run_gate_selftests.py": "fa62f8eea1d705d0ae8e6d290f0f31f9fa4fef2607b5464226e0f0233ce036da"
    },
    "jsonable": false,
    "name": "gate_selftests"
@@ -413,6 +413,6 @@
  ],
  "regenerate": "python3 tools/ci_contract.py --print-snapshot > tools/gate/expected_ci_snapshot.json (base side only; candidate snapshot edits need base ledger snapshot-change approval bound to the candidate target_digest, otherwise fail-closed rc=2)",
  "schema": "expected-ci-snapshot-2",
- "sha256": "74480b14ddd82f2b7ab6f4caba7fd21f622971365b16027082b5084f428d2b5e",
+ "sha256": "de9e8409f4e9f3f146fc3bac03c0a64744b24c1867f868083bb2362c9a1b1fa9",
  "source": "base control-plane snapshot of ci_entry.STEPS(x jsonable CHECKS) + evidence.ITEM_TABLE"
 }
