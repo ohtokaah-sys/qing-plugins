@@ -15,6 +15,24 @@ from tools.gate import run as RUN  # noqa: E402
 from tools.gate.coverage import scan_shell  # noqa: E402
 
 
+def _gate_steps(gy_txt, p):
+    """PyYAML 子进程成功则用其结果；否则（CI 裸 3.11 无 PyYAML）退回仓内 yaml_mini。"""
+    if p.returncode == 0:
+        try:
+            steps = json.loads(p.stdout)
+            if steps:
+                return steps, 'pyyaml'
+        except ValueError:
+            pass
+    from tools import yaml_mini
+    try:
+        d = yaml_mini.load(gy_txt)
+        steps = (((d.get('jobs') or {}).get('gate-shadow') or {}).get('steps')) or []
+    except Exception:  # noqa: BLE001  # reason: 解析失败按 steps=[] 由断言暴露
+        steps = []
+    return steps, 'yaml_mini'
+
+
 def _yaml_cases(rec):
     gy_path = os.path.join(REPO, '.github', 'workflows', 'gate.yml')
     gy_txt = open(gy_path).read()
@@ -23,20 +41,8 @@ def _yaml_cases(rec):
                         'import yaml,json,sys; d=yaml.safe_load(open(sys.argv[1])); '
                         'print(json.dumps(d["jobs"]["gate-shadow"]["steps"]))', gy_path],
                        capture_output=True, text=True)
-    try:
-        steps = json.loads(p.stdout) if p.returncode == 0 else []
-    except ValueError:
-        steps = []
-    pyyaml_ok = p.returncode == 0
-    if not pyyaml_ok:
-        # 裸解释器无 PyYAML（GitHub runner 3.11 即此）→ 退回仓内 yaml_mini 解析，断言口径不变
-        from tools import yaml_mini
-        try:
-            d = yaml_mini.load(gy_txt)
-            steps = (((d.get('jobs') or {}).get('gate-shadow') or {}).get('steps')) or []
-        except Exception:  # noqa: BLE001  # reason: 解析失败按 steps=[] 由断言暴露
-            steps = []
-    rec('gate_yml_yaml_valid', len(steps) >= 6, (p.returncode, 'pyyaml' if pyyaml_ok else 'yaml_mini'))
+    steps, src = _gate_steps(gy_txt, p)
+    rec('gate_yml_yaml_valid', len(steps) >= 6, (p.returncode, src))
     det = steps[0] if steps else {}
     rec('f10_push_before_env_on_detect',
         det.get('id') == 'detect' and isinstance(det.get('env'), dict)
