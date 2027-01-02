@@ -268,4 +268,8 @@ case("declarations 删声明必红", declarations_bite)
 case("except_policy 删权威标记必红", except_policy_bites)
 
 print(f"SUMMARY degenerate pass={len(passed)} fail={len(failed)} of {len(passed) + len(failed)} cases")
-sys.exit(1 if failed else 0)
+_TOOLS = str(ROOT / "tools")
+if _TOOLS not in sys.path:
+    sys.path.append(_TOOLS)
+from gate.step_result import emit_step_from_rc  # noqa: E402
+sys.exit(emit_step_from_rc("degenerate", 1 if failed else 0, total=len(passed) + len(failed)))

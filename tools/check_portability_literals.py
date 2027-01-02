@@ -217,9 +217,17 @@ def selftest():
 
 
 if __name__ == "__main__":
+    import pathlib as _pl
+    _d = _pl.Path(__file__).resolve().parent
+    while not (_d / "tools" / "gate" / "step_result.py").exists() and _d != _d.parent:
+        _d = _d.parent
+    _tp = str(_d / "tools")
+    if _tp not in sys.path:
+        sys.path.append(_tp)
+    from gate.step_result import emit_step_from_rc
     if "--selftest" in sys.argv[1:]:
-        sys.exit(selftest())
+        sys.exit(emit_step_from_rc("portability_literals", selftest(), total=1))
     rc, lines = scan()
     for ln in lines:
         print(ln)
-    sys.exit(rc)
+    sys.exit(emit_step_from_rc("portability_literals", rc, total=max(1, len(lines))))

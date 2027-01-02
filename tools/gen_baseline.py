@@ -32,6 +32,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "TEST_BASELINE.md"
+_TOOLS_DIR = str(Path(__file__).resolve().parent)
+if _TOOLS_DIR not in sys.path:
+    sys.path.append(_TOOLS_DIR)
+from gate.step_result import emit_step_from_rc  # noqa: E402  # reason: 迭代19-R19-B3 plain 机读结果契约
 TIMEOUT = 900
 PY = sys.executable or "python3"   # 与 ci_entry.py 同口径：跑子步骤用当前解释器，不靠 PATH 里的 python3
 
@@ -378,7 +382,7 @@ def main() -> int:
                 # 2026-12-25：rc 非零时把子进程的 FAIL 明细打出来（不然 CI 只看到"漂移"看不到哪条挂）
                 for fl in (r.get("fails") or [])[:10]:
                     print(f"    {fl[:300]}")
-        return rc
+        return emit_step_from_rc("baseline_check", rc, total=2)
 
     # 生成器自查 0：四类数字必须全抓到。抓不到就不写 —— 否则会写出一张永远 --check 红的表
     # （或被 _cell 的「—（缺 SUMMARY 行）」兜成看起来正常的一行）。

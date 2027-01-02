@@ -47,6 +47,7 @@
       缺 bash 时该步记 fail（RC≠0），不静默跳过；Windows 走 Git-Bash / WSL。
 """
 import argparse
+import hashlib
 import json
 import os
 import pathlib
@@ -284,7 +285,9 @@ def _tail(text):
 
 def _structured_detail(text):
     """迭代16-S2：优先保留结构化 SUMMARY 行（分类计数全在里头），没有才退回尾行。"""
-    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+    # 迭代19-R19-B3：机读结果行不进 human detail（人类文本/SUMMARY 优先）
+    lines = [ln.strip() for ln in (text or "").splitlines()
+             if ln.strip() and not ln.strip().startswith("GATE_STEP_RESULT ")]
     if not lines:
         return ""
     sums = []
@@ -443,6 +446,71 @@ _PLAIN_REQUIRED_MARKERS = {
     "test": ("SUMMARY make-test PASS",),
 }
 
+# 迭代19-R19-B3 / F18-01：plain 步骤机读结果契约（不再只看「预定义 marker 字符串出现过」）。
+_STEP_RESULT_PREFIX = "GATE_STEP_RESULT "
+_STEP_RESULT_SCHEMA = "gate-step-result-1"
+_STEP_RESULT_FIELDS = ("schema", "step", "total", "pass", "fail", "unverified",
+                       "rc", "status", "complete", "digest")
+
+
+def _step_contract_problem(step, out, actual_rc):
+    """校验一条 plain 命令是否输出合法的机读结果行；返回问题串或 ""（空串=契约成立）。
+
+    每条 plain 命令必须输出唯一一行 `GATE_STEP_RESULT {json}`（由 tools/gate/step_result.py 发射）：
+      schema/step 匹配、complete is True；total/pass/fail/unverified/rc 非负 int 且
+      pass+fail+unverified==total；rc 字段==实际 rc；digest=sha256(canonical JSON) 可复算；
+      status 与 rc/计数自洽（pass⇒rc==0&fail==0&total>0；unverified⇒rc==2&fail==0；
+      fail⇒rc!=0 或 fail>0）。
+    只打印旧 marker 的 stub（无结果行）、零输出、缺字段、计数不自洽 → 返回问题串 → _plain 判 fail。
+    """
+    lines = [ln.strip() for ln in (out or "").splitlines()
+             if ln.strip().startswith(_STEP_RESULT_PREFIX)]
+    if not lines:
+        return "缺机读结果行 GATE_STEP_RESULT（仅打印 marker 不计通过）"
+    if len(lines) > 1:
+        return "机读结果行重复（%d 行）" % len(lines)
+    try:
+        payload = json.loads(lines[0][len(_STEP_RESULT_PREFIX):])
+    except ValueError as exc:
+        return "机读结果行不可解析：%r" % (exc,)
+    if not isinstance(payload, dict):
+        return "机读结果不是 JSON 对象"
+    missing = [k for k in _STEP_RESULT_FIELDS if k not in payload]
+    if missing:
+        return "机读结果缺字段：%s" % ",".join(missing)
+    if payload.get("schema") != _STEP_RESULT_SCHEMA:
+        return "机读结果 schema 不符"
+    if payload.get("step") != step:
+        return "机读结果 step=%r 与当前步骤 %r 不符" % (payload.get("step"), step)
+    if payload.get("complete") is not True:
+        return "机读结果 complete!=true"
+    for k in ("total", "pass", "fail", "unverified", "rc"):
+        v = payload.get(k)
+        if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+            return "机读结果 %s 非非负整数" % k
+    if payload["pass"] + payload["fail"] + payload["unverified"] != payload["total"]:
+        return "机读结果计数不自洽 pass+fail+unverified!=total"
+    if payload.get("rc") != actual_rc:
+        return "机读结果 rc=%r != 实际 rc=%d" % (payload.get("rc"), actual_rc)
+    body = {k: v for k, v in payload.items() if k != "digest"}
+    want = hashlib.sha256(json.dumps(
+        body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+    if payload.get("digest") != want:
+        return "机读结果 digest 复算不符"
+    st = payload.get("status")
+    if st == "pass":
+        if actual_rc != 0 or payload["fail"] != 0 or payload["total"] <= 0:
+            return "机读结果 status=pass 与 rc/计数不自洽"
+    elif st == "unverified":
+        if actual_rc != 2 or payload["fail"] != 0:
+            return "机读结果 status=unverified 与 rc/计数不自洽"
+    elif st == "fail":
+        if actual_rc == 0 and payload["fail"] == 0:
+            return "机读结果 status=fail 与 rc/计数不自洽"
+    else:
+        return "机读结果 status=%r 非法" % (st,)
+    return ""
+
 
 def _plain(name, argv, echo, timeout_s):
     """不吐 JSON 的步骤：文本原样转出，整步算一条，detail 取最后一行。
@@ -452,6 +520,7 @@ def _plain(name, argv, echo, timeout_s):
     否则读日志的人只看到「rc=1」会以为步骤挂了。外层步级超时（迭代16-B3）⇒ 整步 unverified rc=2。
     """
     chunks, bad = [], None
+    contract_problems = []
     for one, want in _cmds(argv):
         p = _run(one, timeout_s)
         if p["spawn_error"]:
@@ -469,7 +538,11 @@ def _plain(name, argv, echo, timeout_s):
             if bad is None:
                 bad = ("%s rc=%d（期望 %d）" % (" ".join(one), p["rc"], want),
                        p["rc"] or 1)
-        elif want != 0:
+        else:
+            prob = _step_contract_problem(name, out, p["rc"])
+            if prob:
+                contract_problems.append("%s → %s" % (" ".join(one), prob))
+        if p["rc"] == want and want != 0:
             chunks.append("（%s 期望 rc=%d，实际 %d：符合预期）"
                           % (" ".join(one), want, p["rc"]))
     text = "\n".join(chunks)
@@ -486,6 +559,10 @@ def _plain(name, argv, echo, timeout_s):
         return [{"name": name, "status": "unverified",
                  "detail": "rc=0 但输出缺完成标记 %s（疑似空跑/提前退出） | %s"
                            % (", ".join(missing), detail[:400])}], 2
+    if contract_problems:
+        return [{"name": name, "status": "fail",
+                 "detail": "plain 机读结果契约不成立（迭代19-R19-B3）：%s | %s"
+                           % ("; ".join(contract_problems)[:300], detail[:300])}], 1
     return [{"name": name, "status": "pass", "detail": "rc=0 | %s" % detail[:400]}], 0
 
 

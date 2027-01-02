@@ -291,4 +291,8 @@ case("profile_wiring_removal_turns_red", t_profile_wiring_removal_turns_red)
 case("runner_strips_ambient_override", t_runner_strips_ambient_override)
 
 print("SUMMARY pass=%d fail=%d total=%d" % (len(passed), len(failed), len(passed) + len(failed)))
-sys.exit(1 if failed else 0)
+_TOOLS = str(ROOT / "tools")
+if _TOOLS not in sys.path:
+    sys.path.append(_TOOLS)
+from gate.step_result import emit_step_from_rc  # noqa: E402
+sys.exit(emit_step_from_rc("degenerate", 1 if failed else 0, total=len(passed) + len(failed)))

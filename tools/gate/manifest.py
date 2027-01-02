@@ -508,4 +508,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from tools.gate.step_result import emit_step_from_rc
+    sys.exit(emit_step_from_rc("manifest_check", main(), total=1))

@@ -26,6 +26,10 @@ import unicodedata
 import hmac
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_TOOLS_DIR = os.path.join(ROOT, "tools")
+if _TOOLS_DIR not in sys.path:
+    sys.path.append(_TOOLS_DIR)
+from gate.step_result import emit_step_from_rc  # noqa: E402  # reason: 迭代19-R19-B3 plain 机读结果契约
 MIN_COVERAGE = 0.95
 
 # 迭代19-B5 F18-03：policy/profile 别名定义文件的精确仓内路径（按路径豁免，不按 basename）。
@@ -306,7 +310,7 @@ def main(root: str = None) -> int:
     rc, lines = _scan(root or ROOT)
     for ln in lines:
         print(ln)
-    return rc
+    return emit_step_from_rc("name_hygiene", rc, total=max(1, len(lines)))
 
 
 def selftest() -> int:

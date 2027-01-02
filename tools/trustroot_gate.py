@@ -554,4 +554,12 @@ def json_dumps(obj):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    import pathlib as _pl
+    _d = _pl.Path(__file__).resolve().parent
+    while not (_d / "tools" / "gate" / "step_result.py").exists() and _d != _d.parent:
+        _d = _d.parent
+    _tp = str(_d / "tools")
+    if _tp not in sys.path:
+        sys.path.append(_tp)
+    from gate.step_result import emit_step_from_rc
+    sys.exit(emit_step_from_rc("trustroot_gate", main(), total=1))
