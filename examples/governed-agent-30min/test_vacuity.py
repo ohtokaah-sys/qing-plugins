@@ -50,7 +50,8 @@ def _prepare_cli_tmp() -> tuple[Path, Path]:
     ex = tmp / "examples" / "governed-agent-30min"
     shutil.copytree(HERE, ex)
     for rel in ("_gate_loader.py", "packages/destructive-gate/patterns.json",
-                "tools/schemas/metrics_expect.schema.json"):
+                "tools/schemas/metrics_expect.schema.json",
+                "tools/gate/__init__.py", "tools/gate/step_result.py"):
         dst = tmp / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(repo / rel, dst)

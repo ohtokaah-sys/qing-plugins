@@ -7,6 +7,7 @@
   全 pass → 0
 """
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -37,6 +38,20 @@ def _run_steps(steps, extra=None):
     return rc, data
 
 
+def _result_step(step, status, rc):
+    """假步骤的 argv：输出合规的 plain 机读结果行（迭代19-R19-B3 契约）。"""
+    body = {"schema": "gate-step-result-1", "step": step, "total": 1,
+            "pass": 1 if status == "pass" else 0,
+            "fail": 1 if status == "fail" else 0,
+            "unverified": 1 if status == "unverified" else 0,
+            "rc": rc, "status": status, "complete": True, "extra": {}, "reason": ""}
+    body["digest"] = hashlib.sha256(
+        json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+    line = "GATE_STEP_RESULT " + json.dumps(
+        body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return [step, ["-c", "import sys; print(%r); sys.exit(%d)" % (line, rc)], False]
+
+
 def main():
     ok = True
 
@@ -46,20 +61,20 @@ def main():
         ok = ok and cond
 
     rc, d = _run_steps([
-        ("p1", ["-c", "print('ok')"], False),
-        ("u1", ["-c", "import sys; sys.stdout.write('UNVERIFIED(fake)\\n'); sys.exit(2)"], False),
+        _result_step("p1", "pass", 0),
+        _result_step("u1", "unverified", 2),
     ])
     chk("unverified-not-fail", rc == 2 and d["summary"]["unverified"] == 1
         and d["summary"]["fail"] == 0 and d["summary"]["pass"] == 1, (rc, d["summary"]))
 
     rc, d = _run_steps([
-        ("f1", ["-c", "import sys; sys.exit(1)"], False),
-        ("u1", ["-c", "import sys; sys.exit(2)"], False),
+        _result_step("f1", "fail", 1),
+        _result_step("u1", "unverified", 2),
     ])
     chk("fail-beats-unverified", rc == 1 and d["summary"]["fail"] == 1
         and d["summary"]["unverified"] == 1, (rc, d["summary"]))
 
-    rc, d = _run_steps([("p1", ["-c", "print('ok')"], False)])
+    rc, d = _run_steps([_result_step("p1", "pass", 0)])
     chk("all-pass-compat", rc == 0 and d["summary"]["pass"] == 1
         and {"pass", "fail", "skip", "unverified", "total"} <= set(d["summary"]), (rc, d["summary"]))
 

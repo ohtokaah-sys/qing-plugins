@@ -88,8 +88,10 @@ class Battery:
         self.controls = []
 
     def rec(self, family, case, method, rc, status, detail=""):
+        d = "\n".join(ln for ln in str(detail).splitlines()
+                      if not ln.lstrip().startswith("GATE_STEP_RESULT "))
         self.results.append({"family": family, "case": case, "method": method,
-                             "rc": rc, "status": status, "detail": detail[:600]})
+                             "rc": rc, "status": status, "detail": d[:600]})
 
     def control(self, name, rc, want=0):
         ok = rc == want

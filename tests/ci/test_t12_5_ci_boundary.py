@@ -341,6 +341,8 @@ _CI_UNV_DETAILS = {
     "privacy_scan": ("TOTAL 0 | SCANNED 42 person_rule=off tracked=n.a. human_names=off skipped=0"
                      " | reason_code=HUMAN_NAMES_OFF"),
 }
+# 迭代19-R19-B2：rc=0 pass 的 privacy_scan 明细必须显式含 skipped=0（夹具用）
+_PRIVACY_RC0_DETAIL = "TOTAL 0 | SCANNED 42 person_rule=on tracked=42 human_names=on skipped=0"
 _FIXTURE_MISSING_SUMMARY = (
     "tools/run_gate_selftests.py rc=2（期望 0） | "
     "SUMMARY selftests total=51 pass=45 fail=0 unverified=6 timeout=0 "
@@ -491,7 +493,8 @@ def _ci_contract_cases(rec):
     ok_d, det_d = ce.validate_ci(_ci_doc(dup, 0), 0, key_set=False)
     rec("ci_contract_duplicate_extra_red", (not ok_d) and "闭合" in det_d, det_d)
     with_anchor = full + [("anchor", "pass")]
-    ok_a, det_a = ce.validate_ci(_ci_doc(with_anchor, 0), 0, key_set=False)
+    ok_a, det_a = ce.validate_ci(_ci_doc(with_anchor, 0, details={"privacy_scan": _PRIVACY_RC0_DETAIL}),
+                                 0, key_set=False)
     rec("ci_contract_optional_anchor_tolerated", ok_a, det_a)
     # 迭代14-B4（7-N01）：SKIP 不得算 required 通过——全 pass + 1 SKIP 且 rc0 仍必须拒。
     sk = _full_ci_statuses({full[0][0]: "skip"})
@@ -1230,7 +1233,7 @@ def _b6_snapshot_cases(rec):
                 if (ROOT / rel).is_file():
                     shutil.copy2(ROOT / rel, dst)
         stub_ok = ("import json, sys\nSTEPS = %r\nif __name__ == '__main__':\n    print(json.dumps(%r))\n    sys.exit(0)\n"
-                   % (real_entry.STEPS, _ci_doc(full, 0)))
+                   % (real_entry.STEPS, _ci_doc(full, 0, details={"privacy_scan": _PRIVACY_RC0_DETAIL})))
         (base / "tools" / "ci_entry.py").write_text(stub_ok, encoding="utf-8")
         prok = subprocess.run([PY, str(base / "tools" / "ci_contract.py"), "ci"], cwd=str(base),
                               env=_clean_env(None), capture_output=True, text=True, timeout=60)

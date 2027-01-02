@@ -292,7 +292,7 @@
     }
    ],
    "files": {
-    "tests/ci/test_t12_5_ci_boundary.py": "33b3301f3e1013becd8de208347588322258818c7f65d6f4951e91e294dafde1"
+    "tests/ci/test_t12_5_ci_boundary.py": "b24df46ee5a9c21e8290536e8071ec1c725e1f6b2888a3f5ba1f09561be7d794"
    },
    "jsonable": false,
    "name": "ci_boundary"
@@ -321,7 +321,7 @@
    "files": {
     "tests/generalization/test_providers_e2e.py": "c927cdfa3418fd477922f280e59abb653cc14eeecc0752ea64e41e169c7a1404",
     "tests/generalization/test_scope_e2e.py": "f85ac15331d57cd76c41456aaea960abbcc264bef184a1b5a1b2819d7bc463c8",
-    "tests/meta/test_t4_ci_tristate.py": "d68c57369731de778bdd0082771a4c11ff7872f23a3eec72a4ba89f7ab0b213a"
+    "tests/meta/test_t4_ci_tristate.py": "288aa6a3ffb2cd85e2f2daaff5c5fd6856055e38cd7cc41b98881616d6c9bc42"
    },
    "jsonable": false,
    "name": "generalization"
@@ -339,7 +339,7 @@
     }
    ],
    "files": {
-    "tests/generalization/attack_battery.py": "cc30264bcaadf41bb29aeafed8849baaf639d13cac25a2a4a0eaa5c7d4e3b970"
+    "tests/generalization/attack_battery.py": "a448ef8f8b354e5b430fb2d2bcf6488f607e766dc55ff0ade677c188078dedba"
    },
    "jsonable": false,
    "name": "attack_battery"
@@ -384,7 +384,7 @@
    ],
    "files": {
     "examples/governed-agent-30min/run.py": "6d6cdf81abb14db9f0d375e315718063ae5af2d444d945541aba5fa8b41f1479",
-    "examples/governed-agent-30min/test_vacuity.py": "8f8917c9d20db1a44a30c10e37f678b5bc9117cedc8cf3824b4f5c04a8dc6149"
+    "examples/governed-agent-30min/test_vacuity.py": "8e69a79b4ffe85eca2234423a0f110f0ab801aa9d2ddc9922312bf3fa6344075"
    },
    "jsonable": false,
    "name": "governed-demo"
@@ -413,6 +413,6 @@
  ],
  "regenerate": "python3 tools/ci_contract.py --print-snapshot > tools/gate/expected_ci_snapshot.json (base side only; candidate snapshot edits need base ledger snapshot-change approval bound to the candidate target_digest, otherwise fail-closed rc=2)",
  "schema": "expected-ci-snapshot-2",
- "sha256": "445d558e01513d504cc7737d354b2319cd600aa3ed24dc68d42cdae9b3fa5cc5",
+ "sha256": "74480b14ddd82f2b7ab6f4caba7fd21f622971365b16027082b5084f428d2b5e",
  "source": "base control-plane snapshot of ci_entry.STEPS(x jsonable CHECKS) + evidence.ITEM_TABLE"
 }
