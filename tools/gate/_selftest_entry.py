@@ -31,6 +31,7 @@ import traceback
 
 SCHEMA = "gate-selftest-result-1"
 LINE_PREFIX = "GATE_SELFTEST_RESULT "
+_FAIL_RC = 1
 
 _RE_CASE_VERDICT = re.compile(r"^CASE\s+\S+\s+(PASS|FAIL|UNVERIFIED)\b")
 _RE_LEAD_VERDICT = re.compile(r"^(PASS|FAIL|UNVERIFIED)\s+\S")
@@ -113,6 +114,67 @@ def _emit(payload):
     return payload
 
 
+def _load_module(modname, mod_path):
+    """按 spec 加载 tools.gate.<mod>；返回 (mod, rc)。rc 非 None 表示 import 期已结束/失败。"""
+    try:
+        spec = importlib.util.spec_from_file_location("tools.gate." + modname, mod_path)
+        if spec is None or spec.loader is None:
+            raise ImportError("cannot load selftest module %r" % modname)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = mod
+        spec.loader.exec_module(mod)
+    except SystemExit as exc:
+        # 夹具模块可能在 import 期自行执行完并 sys.exit
+        return None, _exit_code(exc.code)
+    except BaseException:  # reason: import 期任何异常一律 fail-closed（rc=1），不静默吞
+        traceback.print_exc(file=sys.stderr)
+        return None, _FAIL_RC
+    return mod, None
+
+
+def _call_main(mod, mod_path):
+    """调用模块 main()（隔离 sys.argv 避免读到入口参数）；无 main 视为 rc=0。"""
+    main_fn = getattr(mod, "main", None)
+    if not callable(main_fn):
+        return 0
+    saved_argv = sys.argv
+    sys.argv = [mod_path]
+    try:
+        return _exit_code(main_fn())
+    except SystemExit as exc:
+        return _exit_code(exc.code)
+    except BaseException:  # reason: 模块 main() 崩溃一律 fail-closed（rc=1），不静默吞
+        traceback.print_exc(file=sys.stderr)
+        return _FAIL_RC
+    finally:
+        sys.argv = saved_argv
+
+
+def _run_module(modname, mod_path):
+    """加载并执行一个 selftest 模块；import 期已给 rc 就直接用，否则调 main()。"""
+    mod, early_rc = _load_module(modname, mod_path)
+    if early_rc is not None:
+        return early_rc
+    return _call_main(mod, mod_path)
+
+
+def _classify(rc, total, failed, fail_marker, fixture_marker, key_marker):
+    """按 rc + 判定行/标记给出 (status, reason)。"""
+    if rc == 2:
+        if fixture_marker and not (fail_marker or failed):
+            return "unverified", "fixture-missing"
+        if key_marker and not (fail_marker or failed):
+            return "unverified", "name-key"
+        return "fail", "rc=2"
+    if rc != 0:
+        return "fail", ("rc=%d" % rc if rc != 1 else "fail")
+    if fail_marker or failed > 0:
+        return "fail", "fail-verdict-with-rc0"
+    if total == 0:
+        return "fail", "zero-cases"
+    return "pass", ""
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", required=True)
@@ -123,69 +185,24 @@ def main(argv=None):
     for p in (root, os.path.join(root, "tools")):
         if p not in sys.path:
             sys.path.append(p)
-
     mod_path = os.path.join(root, "tools", "gate", modname + ".py")
     source_sha = _sha256_file(mod_path)
 
     real_out, real_err = sys.stdout, sys.stderr
     tee_out, tee_err = _Tee(real_out), _Tee(real_err)
     sys.stdout, sys.stderr = tee_out, tee_err
-    rc = 0
     try:
-        try:
-            spec = importlib.util.spec_from_file_location("tools.gate." + modname, mod_path)
-            if spec is None or spec.loader is None:
-                raise ImportError("cannot load selftest module %r" % modname)
-            mod = importlib.util.module_from_spec(spec)
-            sys.modules[spec.name] = mod
-            spec.loader.exec_module(mod)
-        except SystemExit as exc:
-            # 夹具模块可能在 import 期自行执行完并 sys.exit
-            rc = _exit_code(exc.code)
-            mod = None
-        except BaseException:
-            traceback.print_exc(file=sys.stderr)
-            rc = 1
-            mod = None
-        else:
-            main_fn = getattr(mod, "main", None)
-            if callable(main_fn):
-                _saved_argv = sys.argv
-                sys.argv = [mod_path]
-                try:
-                    rc = _exit_code(main_fn())
-                except SystemExit as exc:
-                    rc = _exit_code(exc.code)
-                except BaseException:
-                    traceback.print_exc(file=sys.stderr)
-                    rc = 1
-                finally:
-                    sys.argv = _saved_argv
-            else:
-                rc = 0
+        rc = _run_module(modname, mod_path)
     finally:
         sys.stdout, sys.stderr = real_out, real_err
 
     combined = tee_out.getvalue() + "\n" + tee_err.getvalue()
     total, passed, failed, unverified = _count_verdicts(tee_out.getvalue())
-    fail_marker = _has_line(_RE_FAIL_LINE, combined)
-    fixture_marker = _has_line(_RE_FIXTURE_MARKER, combined)
-    key_marker = _has_line(_RE_KEY_MARKER, combined)
-
-    reason = ""
-    if rc == 2 and fixture_marker and not fail_marker and failed == 0:
-        status, reason = "unverified", "fixture-missing"
-    elif rc == 2 and key_marker and not fail_marker and failed == 0:
-        status, reason = "unverified", "name-key"
-    elif rc == 0 and (fail_marker or failed > 0):
-        status, reason = "fail", "fail-verdict-with-rc0"
-    elif rc == 0 and total == 0:
-        status, reason = "fail", "zero-cases"
-    elif rc == 0:
-        status = "pass"
-    else:
-        status, reason = "fail", ("rc=%d" % rc if rc != 1 else "fail")
-
+    status, reason = _classify(
+        rc, total, failed,
+        _has_line(_RE_FAIL_LINE, combined),
+        _has_line(_RE_FIXTURE_MARKER, combined),
+        _has_line(_RE_KEY_MARKER, combined))
     payload = {
         "schema": SCHEMA,
         "module": modname,

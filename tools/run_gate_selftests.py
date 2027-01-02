@@ -53,7 +53,7 @@ _IDENTITY_REL = os.path.join("tools", "gate", "selftest_identity.json")
 _IDENTITY_FILE_SHA256 = "118c4e823b870e011338ccf936ff9e22b5b88408fdbd8c8107f39081b2a25cef"
 _ENTRY_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate", "_selftest_entry.py")
 # 结果契约入口与步骤结果发射器的源码摘要同样写死（防候选改入口/发射器伪造结果行）
-_ENTRY_SCRIPT_SHA256 = "28b07bb0d60e4e5f9a19f14deaa71f62c4b3a906668a98aa39b051e8cafa6980"
+_ENTRY_SCRIPT_SHA256 = "0718432ac4a849e48ee8d8efe02dccbc577ed7480fddceeba98fde1660b47910"
 _STEP_RESULT_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate", "step_result.py")
 _STEP_RESULT_SHA256 = "ead833d7dc616e48aec7d81615625f3b09f3181923d0d9a1540cd558c93ccf74"
 
