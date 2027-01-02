@@ -434,7 +434,7 @@ print that line as `FAIL` and RC=2. Measured 2026-12-14: normal WARN 18 / RC 0, 
 
 ## KL-16 Cross-engine coverage corpus: this repo's real blind spots against third-party Windows/PowerShell samples (iteration 10)
 
-- **Corpus source**: `samples4.json` + `samples5.json` under the v7 directory of a third-party review package V8 (from a
+- **Corpus source**: samples4.json + samples5.json under the v7 directory of a third-party review package V8 (from a
   colleague, 2026-12-15); normalized into `tests/cross_engine/cases.json` (137 cases = danger 77 + safe 60; the
   original 62 safe cases deduplicated to 60 by 2). Only the sample data was taken, no other files from the package;
   credential-shaped literals and private IPs were replaced with placeholders (original values are in the third-party

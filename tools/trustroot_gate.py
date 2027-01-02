@@ -554,6 +554,8 @@ def json_dumps(obj):
 
 
 if __name__ == "__main__":
+    if "--json" in sys.argv[1:]:
+        sys.exit(main())
     import pathlib as _pl
     _d = _pl.Path(__file__).resolve().parent
     while not (_d / "tools" / "gate" / "step_result.py").exists() and _d != _d.parent:

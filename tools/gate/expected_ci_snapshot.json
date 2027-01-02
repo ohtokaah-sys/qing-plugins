@@ -262,7 +262,7 @@
     }
    ],
    "files": {
-    "tools/trustroot_gate.py": "62562b3070286fa83d140bf0dffc234fd2dcebfbcdce95c3e6e3b4a790f030a4"
+    "tools/trustroot_gate.py": "5a6cfdf1e6812f4973996e91633a9a6ef3695b2b74d124f8da57d73d84a73a81"
    },
    "jsonable": false,
    "name": "trustroot_gate"
@@ -277,7 +277,7 @@
     }
    ],
    "files": {
-    "tools/run_gate_selftests.py": "7da7acdb6bf8e76c4df15d173b592e9202a093fca1e0b6ec9c86c42c1e7be9ed"
+    "tools/run_gate_selftests.py": "45ab8f0e2806a665e10e52ea9929732eb84bb096786954c34139a916114e78d0"
    },
    "jsonable": false,
    "name": "gate_selftests"
@@ -413,6 +413,6 @@
  ],
  "regenerate": "python3 tools/ci_contract.py --print-snapshot > tools/gate/expected_ci_snapshot.json (base side only; candidate snapshot edits need base ledger snapshot-change approval bound to the candidate target_digest, otherwise fail-closed rc=2)",
  "schema": "expected-ci-snapshot-2",
- "sha256": "47da305df32d438811081c632b4485b4cbecd2422ee2a29092c818adf3499c57",
+ "sha256": "445d558e01513d504cc7737d354b2319cd600aa3ed24dc68d42cdae9b3fa5cc5",
  "source": "base control-plane snapshot of ci_entry.STEPS(x jsonable CHECKS) + evidence.ITEM_TABLE"
 }

@@ -3,6 +3,7 @@
 运行：cd <repo> && python3 -m tools.gate.r17b3_selftest
 """
 import json
+import hashlib
 import os
 import shutil
 import subprocess
@@ -72,14 +73,29 @@ def _manifest_cases(rec):
         shutil.rmtree(td, ignore_errors=True)
 
 
+def _result_line(step):
+    body = {"schema": "gate-step-result-1", "step": step, "total": 1, "pass": 1, "fail": 0,
+            "unverified": 0, "rc": 0, "status": "pass", "complete": True, "extra": {}, "reason": ""}
+    body["digest"] = hashlib.sha256(
+        json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+    return "GATE_STEP_RESULT " + json.dumps(
+        body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
 def _plain_cases(rec):
     import tools.ci_entry as ci
     r, rc = ci._plain("manifest_check", ["-c", "pass"], False, 30)
     rec("plain_manifest_zero_output_unverified",
         rc == 2 and r[0]["status"] == "unverified" and "缺完成标记" in r[0]["detail"],
         "rc=%s %s" % (rc, r))
+    # 迭代19-R19-B3：仅打印 marker 不再 pass（须有机读结果行 GATE_STEP_RESULT）；marker+合规结果行才 pass
     r, rc = ci._plain("manifest_check", ["-c", "print('MANIFEST-CHECK OK')"], False, 30)
-    rec("plain_manifest_marker_pass",
+    rec("plain_manifest_marker_only_fail",
+        rc == 1 and r[0]["status"] == "fail" and "缺机读结果行" in r[0]["detail"],
+        "rc=%s %s" % (rc, r))
+    code = "print('MANIFEST-CHECK OK'); print(%r)" % _result_line("manifest_check")
+    r, rc = ci._plain("manifest_check", ["-c", code], False, 30)
+    rec("plain_manifest_marker_plus_result_pass",
         rc == 0 and r[0]["status"] == "pass", "rc=%s %s" % (rc, r))
     # 迭代17-Fix4：其余 plain 权威步骤零输出也必须 unverified（不再 pass）
     plain_steps = [s[0] for s in ci.ALL_STEPS if not s[2]]
@@ -90,11 +106,15 @@ def _plain_cases(rec):
         rec("plain_zero_output_unverified_" + name,
             rc == 2 and r[0]["status"] == "unverified",
             "rc=%s %s" % (rc, r))
-    # marker 正控：打印该步第一个 marker → pass
+    # 正控：打印该步第一个 marker + 合规机读结果行 → pass；仅 marker → 不得 pass
     for name in ("attack_surface", "baseline_check", "trustroot_gate", "test"):
         marker = ci._PLAIN_REQUIRED_MARKERS[name][0]
         r, rc = ci._plain(name, ["-c", "print(%r)" % marker], False, 30)
-        rec("plain_marker_pass_" + name,
+        rec("plain_marker_only_not_pass_" + name,
+            rc != 0 and r[0]["status"] != "pass", "rc=%s %s" % (rc, r))
+        code = "print(%r); print(%r)" % (marker, _result_line(name))
+        r, rc = ci._plain(name, ["-c", code], False, 30)
+        rec("plain_marker_plus_result_pass_" + name,
             rc == 0 and r[0]["status"] == "pass", "rc=%s %s" % (rc, r))
 
 

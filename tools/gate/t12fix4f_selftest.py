@@ -8,6 +8,7 @@
 4. gate-policy 登记：allow_dynamic 覆盖 t12fix4_anchor_selftest.py；env_policy 覆盖 GNUPGHOME 与 GITHUB_*。
 """
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -246,12 +247,24 @@ def _case_only_manifest_check_self_anchor(rec):
     rec("only_manifest_check_self_anchor_rc2", ok, (rc, data.get("summary"), arecs[:1]))
 
 
+def _probe_cmd():
+    """anchor_probe 假步骤的 argv：输出合规的 plain 机读结果行（迭代19-R19-B3 契约）。"""
+    body = {"schema": "gate-step-result-1", "step": "anchor_probe", "total": 1, "pass": 1,
+            "fail": 0, "unverified": 0, "rc": 0, "status": "pass", "complete": True,
+            "extra": {}, "reason": ""}
+    body["digest"] = hashlib.sha256(
+        json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+    line = "GATE_STEP_RESULT " + json.dumps(
+        body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return ["-c", "print(%r)" % line]
+
+
 def _case_anchor_unverified_counted(rec):
     ce = _load_ci()
     old = (ce._resolve_anchor_once, ce.STEPS, ce.EXTRA_STEPS, ce.ALL_STEPS, ce._ANCHOR_STEPS)
     try:
         ce._resolve_anchor_once = lambda *a, **k: ("", "event:no-anchor(fixture)")
-        ce.STEPS = (("anchor_probe", ["-c", "print('ok')"], False),)
+        ce.STEPS = (("anchor_probe", _probe_cmd(), False),)
         ce.EXTRA_STEPS = ()
         ce.ALL_STEPS = ce.STEPS
         ce._ANCHOR_STEPS = ("anchor_probe",)
