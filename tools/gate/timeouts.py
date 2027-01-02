@@ -91,7 +91,9 @@ CI_EVIDENCE_STEP_TIMEOUT_MIN = 40   # evidence 整链 = make-ci(≤1800s) + 其�
 CI_EVIDENCE_JOB_TIMEOUT_MIN = 45
 
 # 对外顶层 rc 契约（T13 B1）：只允许 0/1/2
-TOP_RC = (0, 1, 2)
+# 迭代19-B5 F18-04：unverified 出口码唯一常量（schema verdicts.unverified_exit_code const:2 / 文档同值）
+UNVERIFIED_EXIT_CODE = 2
+TOP_RC = (0, 1, UNVERIFIED_EXIT_CODE)
 
 # checker id → 探针预算声明（Σ = probes × probe_timeout_s）
 CHECK_PROBE_BUDGETS = {

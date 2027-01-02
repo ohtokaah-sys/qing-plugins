@@ -9,6 +9,9 @@
 - 编码：BOM（utf-8/utf-16/utf-32）优先 → utf-8 严格 → NUL 探测 utf-32/utf-16（LE/BE，无 BOM）→ latin-1 兜底。
 - 规范化：NFKC + 去零宽（U+200B..U+200F, U+2060, U+FEFF, U+00AD）后再比对，挡全角/零宽混淆。
 - 覆盖率：分母 = HEAD tracked 全量（非自选）；空集 → rc=2（不算 1.0）；缺失/读不到 → rc=2。
+- 豁免（迭代19-B5 F18-03）：别名定义文件**只按精确仓内相对路径**豁免（根 `release-gate.policy.yaml` /
+  `gate-policy.json`；`profile/<name>/policy_overlay.json` / `profile/<name>/deployment_literals.json`），
+  不再按 basename——任意目录下的同名文件照常扫描。豁免文件也只剔除 plain 别名本身，剩余内容照常扫。
 输出：`HIT <file>:<line>`；`OK name-hygiene tracked_total=N scanned=N missing=0 aliases=M hits=0`。
 rc: 0=零命中且全覆盖；1=有命中；2=UNVERIFIED（git 不可用 / 空集 / 缺失 / 覆盖率不足 / 无 policy）。
 跑法：python3 tools/check_name_hygiene.py [--selftest]
@@ -24,6 +27,26 @@ import hmac
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MIN_COVERAGE = 0.95
+
+# 迭代19-B5 F18-03：policy/profile 别名定义文件的精确仓内路径（按路径豁免，不按 basename）。
+EXEMPT_POLICY_ROOT_FILES = ("release-gate.policy.yaml", "gate-policy.json")
+EXEMPT_POLICY_PROFILE_FILES = ("policy_overlay.json", "deployment_literals.json")
+
+
+def is_exempt_policy_file(rel):
+    """仅当 rel 是精确的 policy/profile 定义文件路径时才豁免（check_name_hygiene 与 reconcile 同口径）。"""
+    if not isinstance(rel, str):
+        return False
+    rel = rel.replace("\\", "/")
+    while rel.startswith("./"):
+        rel = rel[2:]
+    rel = rel.lstrip("/")
+    if rel in EXEMPT_POLICY_ROOT_FILES:
+        return True
+    parts = rel.split("/")
+    return (len(parts) == 3 and parts[0] == "profile"
+            and parts[1] not in ("", ".", "..")
+            and parts[2] in EXEMPT_POLICY_PROFILE_FILES)
 
 # 迭代17-B6：consumer 自声明——经 load_merged_policy 读 GATE_POLICY_OVERRIDE（ci_entry 的 PROFILE_AWARE 由此派生）
 GATE_PROFILE_CONSUMER = "load_merged_policy"
@@ -254,8 +277,7 @@ def _scan(root: str):
             continue
         scanned += 1
         text = _decode(raw)
-        if os.path.basename(f) in ("release-gate.policy.yaml", "gate-policy.json",
-                                   "deployment_literals.json", "policy_overlay.json"):   # T12-6a：按 basename 豁免 profile 定义文件
+        if is_exempt_policy_file(f):   # T12-6a→迭代19-B5 F18-03：按精确路径豁免（不再按 basename）
             for a in plain:
                 text = text.replace(a, "")
         for i, line in enumerate(text.splitlines(), 1):
@@ -390,6 +412,26 @@ def selftest() -> int:
         _chk("selftest 空 name_aliases policy → rc=2", rc13 == 2, rc13)
         rc14, l14 = _scan(_mk("plain_alias", {"n.txt": (AL + "\n").encode("utf-8")}, aliases=FAKE))
         _chk("selftest plain 明文别名仍命中 → rc=1", rc14 == 1 and any(x.startswith("HIT n.txt") for x in l14), rc14)
+        # 迭代19-B5 F18-03：按 basename 豁免 → 任意目录同名文件可藏别名；改为精确路径后负例必须命中。
+        d15 = _mk("decoy_basename", {
+            "docs/release-gate.policy.yaml": (AL + "\n").encode("utf-8"),
+            "deep/policy_overlay.json": (AL + "\n").encode("utf-8"),
+            "deep/deployment_literals.json": (AL + "\n").encode("utf-8"),
+            "policy_overlay.json": (AL + "\n").encode("utf-8"),
+        }, aliases=FAKE)
+        rc15, l15 = _scan(d15)
+        _chk("selftest F18-03 同名非策略文件不再豁免（负例命中）→ rc=1",
+             rc15 == 1 and any(x.startswith("HIT docs/release-gate.policy.yaml") for x in l15)
+             and any(x.startswith("HIT deep/policy_overlay.json") for x in l15)
+             and any(x.startswith("HIT deep/deployment_literals.json") for x in l15)
+             and any(x.startswith("HIT policy_overlay.json") for x in l15), (rc15, l15))
+        d16 = _mk("legit_exempt", {
+            "profile/example/policy_overlay.json": json.dumps({"name_aliases": FAKE}).encode("utf-8"),
+            "profile/example/deployment_literals.json": (AL + "\n").encode("utf-8"),
+            "gate-policy.json": json.dumps({"version": 1, "scope": {"name_aliases": FAKE}}).encode("utf-8"),
+        }, aliases=FAKE)
+        rc16, l16 = _scan(d16)
+        _chk("selftest F18-03 根 policy 与 profile/<name>/ 定义文件仍豁免 → rc=0", rc16 == 0, (rc16, l16))
         got, _e = _aliases_from_policy(d1)
         _chk("selftest policy 别名 10 项全为 hmac-sha256:<len>:<hex> 且含 canary",
              bool(got) and len(got) == 10 and all(_HASH_RE.match(x) for x in got)

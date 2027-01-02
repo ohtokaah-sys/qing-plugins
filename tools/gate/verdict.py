@@ -8,7 +8,7 @@ rc 语义（item 级）：
   SKIP        -> 0   （仅聚合计数用；不得折算为 PASS 记入结果）
 
 聚合优先级（最坏者胜，worst_status/aggregate）：ERROR > FAIL > UNVERIFIED > PASS。
-对外顶层 rc 由 exit_code_for() 给出，仅 0/1/2（TOP_RC 单一来源=timeouts.py）；
+对外顶层 rc 由 exit_code_for() 给出，仅 0/1/2（TOP_RC / UNVERIFIED_EXIT_CODE 单一来源=timeouts.py）；
 ERROR 折叠为 rc=2（UNVERIFIED）；空集/全 SKIP → UNVERIFIED rc=2。
 """
 from dataclasses import dataclass, field
@@ -20,9 +20,9 @@ UNVERIFIED = "unverified"
 ERROR = "error"
 SKIP = "skip"
 
-from .timeouts import TOP_RC   # T13 B1：对外顶层 rc 唯一允许集合（单一来源=timeouts.py）
+from .timeouts import TOP_RC, UNVERIFIED_EXIT_CODE   # T13 B1 / F18-04：对外顶层 rc 单一来源=timeouts.py
 
-RC = {"pass": 0, "fail": 1, "unverified": 2, "error": 3, "skip": 0}
+RC = {"pass": 0, "fail": 1, "unverified": UNVERIFIED_EXIT_CODE, "error": 3, "skip": 0}
 
 
 def rc_for(status: str) -> int:
@@ -73,12 +73,9 @@ def worst_status(statuses: Iterable[str]) -> str:
 
 
 def exit_code_for(worst_status: str, policy_raw=None):
-    """T13 B1：对外顶层 rc 统一 0/1/2。ERROR（checker timeout/崩溃）折 UNVERIFIED rc=2（item rc=3 仅内部调试）。"""
+    """T13 B1：对外顶层 rc 统一 0/1/2。ERROR（checker timeout/崩溃）折 UNVERIFIED rc=2（item rc=3 仅内部调试）。
+    F18-04：unverified 固定 UNVERIFIED_EXIT_CODE（policy 同名键只能为 const:2，不再按 policy 值改写顶层 rc）。"""
     if worst_status == ERROR:
-        return 2
+        return UNVERIFIED_EXIT_CODE
     rc = rc_for(worst_status)
-    if worst_status == UNVERIFIED and isinstance(policy_raw, dict):
-        v = ((policy_raw.get("verdicts") or {}).get("unverified_exit_code"))
-        if isinstance(v, int) and not isinstance(v, bool) and v in (0, 1, 2):
-            return v
-    return rc if rc in (0, 1, 2) else 2
+    return rc if rc in TOP_RC else UNVERIFIED_EXIT_CODE

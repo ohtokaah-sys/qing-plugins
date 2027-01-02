@@ -5,8 +5,9 @@
   include 命中集、exclude 命中集、有效集（effective）、无 adapter 文件（非 .py/.sh）；
   exclude 每条必须含 glob/reason/owner/expiry；空 include/空有效集/非法 exclude → problems（fail）。
 - name：merged policy 的 `scope.name_aliases` vs tracked 文件（UTF-8/UTF-16/UTF-32 尝试解码），
-  别名定义文件豁免（gate-policy.json / release-gate.policy.yaml / deployment_literals.json /
-  policy_overlay.json，按 basename 判定）与 check_name_hygiene 同口径；命中 → problems。
+  别名定义文件按**精确仓内路径**豁免（根 gate-policy.json / release-gate.policy.yaml；
+  profile/<name>/deployment_literals.json / policy_overlay.json）且只剔除 plain 别名本身，其余照扫；
+  与 check_name_hygiene.is_exempt_policy_file 同口径（迭代19-B5 F18-03：不再按 basename）。命中 → problems。
 返回 rc：0 干净 / 1 有问题 / 2 不可判（policy 或 git 不可用，fail-closed）。
 """
 import fnmatch
@@ -16,12 +17,6 @@ import subprocess
 
 from . import profile as profile_mod
 
-EXEMPT_NAME_FILES = {
-    "gate-policy.json",
-    "release-gate.policy.yaml",
-    "deployment_literals.json",
-    "policy_overlay.json",
-}
 ADAPTER_EXTS = (".py", ".sh")
 
 
@@ -102,7 +97,7 @@ def check_names(root):
         problems.append("scope.name_aliases empty/invalid")
         aliases = []
     # 别名支持两种形态：plain 与 hmac-sha256:<len>:<hex>（规范化行滑动窗口哈希；关键 fail-closed）
-    from tools.check_name_hygiene import _line_hit, _norm, _split_aliases
+    from tools.check_name_hygiene import _line_hit, _norm, _split_aliases, is_exempt_policy_file
     plain, hashes = _split_aliases(aliases)
     unverified = []
     _kp = _alias_key_problem(hashes)
@@ -115,8 +110,6 @@ def check_names(root):
     hits = []
     scanned = 0
     for f in _tracked(root):
-        if os.path.basename(f) in EXEMPT_NAME_FILES:
-            continue
         p = os.path.join(root, f)
         if not os.path.isfile(p):
             continue
@@ -125,6 +118,10 @@ def check_names(root):
             text = _read_text(p)
         except OSError:
             continue
+        if is_exempt_policy_file(f):
+            # 与 check_name_hygiene 同口径：只剔除 plain 别名本身，剩余内容照常扫（不再整文件跳过）
+            for a in plain:
+                text = text.replace(a, "")
         for i, line in enumerate(text.splitlines(), 1):
             if _line_hit(_norm(line), plain, hashes, cache):
                 hits.append("%s:%d" % (f, i))

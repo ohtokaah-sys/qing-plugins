@@ -9,7 +9,8 @@ T4b4c 硬化点（delta 审计 N1–N4/N8）：
   - 每个检查器在**子进程**执行（cwd=目标树，结果写独立 JSON 文件；stdout/stderr 噪声不污染 runner JSON）
   - 子进程有超时（env GATE_CHECK_TIMEOUT 秒覆盖；默认取 timeouts.py 外层预算=1260s（7×120×1.5），非 30s）；
     超时/无结果/BaseException(含 sys.exit(0)) → item error（内部 rc=3 仅诊断，顶层 exit_code_for 折叠为 rc=2 UNVERIFIED）
-  - 严格 status↔rc：rc 必须 int 且非 bool；须与 rc_for(status) 一致（unverified 另允许 policy.verdicts.unverified_exit_code）
+  - 严格 status↔rc：rc 必须 int 且非 bool；须与 rc_for(status) 一致
+    （F18-04：unverified 固定=2，policy.verdicts.unverified_exit_code 为 schema const:2，不再放宽）
   - profile/--profile 真正被检查器消费：runner 通过 GATE_POLICY_OVERRIDE 注入被评估的 policy（PR/push = 锚策略快照）
   - --repo 跨树（!= 运行本 runner 的包根）→ fail-closed 拒绝
   - counts 含 skip，statuses 合计 == items 数；not_executed 单独计数
@@ -33,7 +34,7 @@ from . import selfcheck
 from . import timeouts as timeouts_mod
 from . import proc as proc_mod
 from . import run_guards as guards_mod
-from .verdict import FAIL, PASS, UNVERIFIED, ERROR, aggregate, rc_for, worst_status, exit_code_for
+from .verdict import FAIL, PASS, UNVERIFIED, ERROR, aggregate, rc_for, worst_status, exit_code_for, UNVERIFIED_EXIT_CODE
 
 ALLOWED = ("pass", "fail", "unverified", "error", "skip")
 CTX_MODES = ("pr", "push-main", "local-audit", "release", "shadow")
@@ -107,8 +108,9 @@ def _run_check(repo_root, modname, policy_override, timeout_s, subject=None, hea
                 "detail": "checker exited rc=%d without result (e.g. sys.exit/import error)" % ret}
     return data if isinstance(data, dict) else {"status": ERROR, "rc": 3, "detail": "checker result non-dict"}
 
-def _validate(r, unver_rc):
-    """N3：status/rc 严格校验 → (status, rc, detail) 或 error。"""
+def _validate(r, unver_rc=None):
+    """N3：status/rc 严格校验 → (status, rc, detail) 或 error。
+    F18-04：unver_rc 参数保留兼容但不再放宽——unverified rc 只能是 UNVERIFIED_EXIT_CODE(2)。"""
     if not isinstance(r, dict):
         return ERROR, 3, "checker result non-dict"
     st = r.get("status")
@@ -118,8 +120,6 @@ def _validate(r, unver_rc):
     if not isinstance(rc, int) or isinstance(rc, bool):
         return ERROR, 3, "rc must be int (not bool): %r" % (rc,)
     allowed = {rc_for(st)}
-    if st == UNVERIFIED and isinstance(unver_rc, int) and not isinstance(unver_rc, bool):
-        allowed.add(unver_rc)
     if rc not in allowed:
         return ERROR, 3, "status/rc inconsistent: status=%r rc=%r allowed=%r" % (st, rc, sorted(allowed))
     return st, rc, str(r.get("detail", ""))[:300]
@@ -133,8 +133,12 @@ def _write_json_tmp(raw):
 
 
 def _unver_code(pol_raw):
-    v = ((pol_raw or {}).get("verdicts") or {}).get("unverified_exit_code")
-    return v if isinstance(v, int) and not isinstance(v, bool) else None
+    """F18-04：unverified 出口码单源 = timeouts.UNVERIFIED_EXIT_CODE（2）。
+    读 verdicts.unverified_exit_code 做一致性核对（schema const:2 已强制）；无论其值如何都不改写出口码。"""
+    declared = ((pol_raw if isinstance(pol_raw, dict) else {}).get("verdicts") or {}).get("unverified_exit_code")
+    if declared is not None and declared != UNVERIFIED_EXIT_CODE:
+        return UNVERIFIED_EXIT_CODE   # 非法值 fail-safe：仍固定单源常量
+    return UNVERIFIED_EXIT_CODE
 
 
 def _context_detail(result, ev, ctx, mode, event):
@@ -537,7 +541,7 @@ def execute(repo_root=".", profile="gate-policy.json", mode="shadow", base=None,
 
 
 def _fix_meta_rc(result, pol_raw):
-    """T4d-fix4b P2-2：meta 项 UNVERIFIED 的 rc 用 policy.unverified_exit_code（不再硬编码 2）。"""
+    """T4d-fix4b P2-2 → F18-04：meta 项 UNVERIFIED 的 rc 统一用 UNVERIFIED_EXIT_CODE(2)（单源，不再按 policy 值）。"""
     for x in result.get("items", []):
         if x.get("kind") == "meta" and x.get("status") == UNVERIFIED:
             x["rc"] = exit_code_for(UNVERIFIED, pol_raw)

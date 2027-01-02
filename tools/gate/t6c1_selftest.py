@@ -53,6 +53,17 @@ def _neg_cases(tmp, rec):
     r_noalias = RC.run(_mini_repo(tmp, "noalias", {"name_aliases": []}))
     rec("empty_aliases_rc1", r_noalias["rc"] == 1 and any("name_aliases" in p for p in r_noalias["problems"]),
         r_noalias["problems"])
+    # 迭代19-B5 F18-03：同名非策略文件不得豁免；合法定义文件（精确路径）仍豁免
+    r_decoy = RC.run(_mini_repo(tmp, "decoypolicy", extra={
+        "docs/release-gate.policy.yaml": "X = 'ZZ_ALIAS'\n",
+        "deep/policy_overlay.json": "X = 'ZZ_ALIAS'\n",
+        "deep/deployment_literals.json": "ZZ_ALIAS\n",
+    }))
+    rec("decoy_basename_not_exempt_rc1",
+        r_decoy["rc"] == 1 and any("alias hits" in p for p in r_decoy["problems"]), r_decoy["problems"])
+    r_legit = RC.run(_mini_repo(tmp, "legitdefs", extra={
+        "profile/qing/deployment_literals.json": "ZZ_ALIAS\n"}))
+    rec("legit_profile_defs_exempt_rc0", r_legit["rc"] == 0, r_legit["problems"])
 
     nogit = _mini_repo(tmp, "nogit")
     shutil.rmtree(os.path.join(nogit, ".git"))

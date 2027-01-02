@@ -365,8 +365,7 @@
    "properties": {
     "unverified_exit_code": {
      "type": "integer",
-     "minimum": 1,
-     "maximum": 125
+     "const": 2
     }
    }
   },

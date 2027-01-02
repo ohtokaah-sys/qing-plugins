@@ -33,7 +33,7 @@
 | `scope` | 必填 | `include`（glob 列表，非空）、`exclude[{glob,reason,owner,expiry?}]`、`name_aliases`（HMAC 或 plain；HMAC 需 `GATE_NAME_ALIAS_KEY`，无/错 key fail-closed）。**没有** `auto_discover`；运行时 coverage/reconcile 要求 exclude 带 `expiry`，缺 expiry → UNVERIFIED |
 | `env` | 必填 | `allow_passwd_files[{file,reason,validation}]`、`allow_dynamic{reason,validation,files}`、`env_policy[{name,reason,validation}]`、`expanduser_policy[{file,reason,validation}]`；可选 `allow_no_env_reads{reason,owner,expiry}`。`env_policy.name` 必须 `[A-Z][A-Z0-9_]*` |
 | `ratchet` | 必填 | `source` 枚举 `anchor`/`local`（**没有** `base`；当前门禁以 `anchor` 为发布口径） |
-| `verdicts` | 必填 | `unverified_exit_code` 必须为 `2` |
+| `verdicts` | 必填 | `unverified_exit_code` 必须为 `2`（schema `const: 2`；代码单源 `timeouts.UNVERIFIED_EXIT_CODE = 2`，顶层 rc 仅 0/1/2） |
 | `governance` | 可选 | `{owners: [非空字符串, ...]}` |
 | `contract` | 可选 | `required_ci_jobs` / `required_make_targets` / `production_assets`（string 列表，缺省空=不强制仓形状）；`external_contexts`（make 项→外部 CI context 名映射） |
 | `profile` | 可选 | profile 名（overlay 位于 `profile/<name>/policy_overlay.json`；`--profile DIR` 可显式指定） |

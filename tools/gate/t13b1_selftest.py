@@ -59,7 +59,8 @@ def _rc_contract_cases(rec):
     rec("rc_top_level_set", V.TOP_RC == (0, 1, 2), V.TOP_RC)
     rec("rc_error_folded_to_2", V.exit_code_for(ERROR) == 2, V.exit_code_for(ERROR))
     rec("rc_pass_fail_unchanged", V.exit_code_for(PASS) == 0 and V.exit_code_for(FAIL) == 1, "")
-    rec("rc_unverified_policy_override", V.exit_code_for(UNVERIFIED, {"verdicts": {"unverified_exit_code": 1}}) == 1
+    rec("rc_unverified_fixed_2", V.UNVERIFIED_EXIT_CODE == 2
+        and V.exit_code_for(UNVERIFIED, {"verdicts": {"unverified_exit_code": 1}}) == 2
         and V.exit_code_for(UNVERIFIED, {"verdicts": {"unverified_exit_code": 7}}) == 2, "")
 
 

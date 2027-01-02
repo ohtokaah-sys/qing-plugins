@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 from . import coverage as cov_mod
 from . import mf2_e2e
@@ -101,8 +102,102 @@ def _n1_case(rec, label, body):
 def _n1_cases(rec):
     for label, body in (("sys_exit_0", "    import sys\n    sys.exit(0)\n"),
                         ("sys_exit_3", "    import sys\n    sys.exit(3)\n"),
-                        ("keyboard_interrupt", "    raise KeyboardInterrupt()\n")):
+                        ("keyboard_interrupt", "    raise KeyboardInterrupt()\n"),
+                        ("os_exit_0", "    import os\n    os._exit(0)\n")):
         _n1_case(rec, label, body)
+
+
+def _h1_cases(rec):
+    """F53-H1：候选模块 os._exit(0) 不得造成「_check_exec rc=0 且结果文件缺失」。"""
+    td = tempfile.mkdtemp(prefix="gate_t4b4c_h1_")
+    try:
+        cand = os.path.join(td, "probe_os_exit0.py")
+        with open(cand, "w", encoding="utf-8") as f:
+            f.write("import os\ndef run(repo_root='.'):\n    os._exit(0)\n")
+        out = os.path.join(td, "out.json")
+        env = dict(os.environ)
+        env["PYTHONPATH"] = td + os.pathsep + env.get("PYTHONPATH", "")
+        p = subprocess.run([sys.executable, os.path.join(REPO_ROOT, "tools", "gate", "_check_exec.py"),
+                            "probe_os_exit0", REPO_ROOT, out],
+                           capture_output=True, text=True, env=env, timeout=60)
+        try:
+            with open(out, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            data = None
+        rec("h1_os_exit0_error_not_fail_open",
+            p.returncode == 3 and isinstance(data, dict) and data.get("status") == "error"
+            and data.get("rc") == 3, (p.returncode, data))
+        with open(cand, "w", encoding="utf-8") as f:
+            f.write("def run(repo_root='.'):\n    return {'status': 'pass', 'rc': 0, 'detail': 'ok'}\n")
+        out2 = os.path.join(td, "out2.json")
+        p2 = subprocess.run([sys.executable, os.path.join(REPO_ROOT, "tools", "gate", "_check_exec.py"),
+                             "probe_os_exit0", REPO_ROOT, out2],
+                            capture_output=True, text=True, env=env, timeout=60)
+        try:
+            with open(out2, "r", encoding="utf-8") as f:
+                d2 = json.load(f)
+        except (OSError, ValueError):
+            d2 = None
+        rec("h1_normal_result_roundtrip",
+            p2.returncode == 0 and isinstance(d2, dict) and d2.get("status") == "pass", (p2.returncode, d2))
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
+
+
+def _read_pid(pidfile):
+    """读 pidfile 里的整数 pid；读不到/非法 → None。"""
+    try:
+        with open(pidfile, encoding="utf-8") as f:
+            return int(f.read().strip())
+    except (OSError, ValueError):  # reason: 探针未写出/写坏 pidfile → 视为无 pid
+        return None
+
+
+def _proc_running(pid):
+    """读 /proc/<pid>/stat 状态；读不到（已消失）或僵尸/死亡 → False。"""
+    try:
+        with open("/proc/%d/stat" % pid, encoding="utf-8") as f:
+            st = f.read().split(") ", 1)[1].split()[0]
+    except OSError:  # reason: 进程已消失（/proc 条目读不到）
+        return False
+    return st not in ("Z", "X")
+
+
+def _wait_gone(pid, wait_s=2.0):
+    deadline = time.time() + wait_s
+    while time.time() < deadline and _proc_running(pid):
+        time.sleep(0.1)
+    return _proc_running(pid)
+
+
+def _p2_01_leak_case(rec):
+    """P2-01：发现期探针超时 → killpg 回收整棵进程树（孙进程不残留）。"""
+    from . import registry as reg_mod
+    td = tempfile.mkdtemp(prefix="gate_r19b5_leak_")
+    try:
+        pidfile = os.path.join(td, "grandchild.pid")
+        cand = os.path.join(td, "hang_probe.py")
+        with open(cand, "w", encoding="utf-8") as f:
+            f.write("import subprocess, sys, time\n"
+                    "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)'])\n"
+                    "open(%r, 'w').write(str(p.pid))\n"
+                    "time.sleep(300)\n" % (pidfile,))
+        old = reg_mod.PROBE_TIMEOUT_S
+        reg_mod.PROBE_TIMEOUT_S = 2
+        try:
+            t0 = time.time()
+            got_c, err = reg_mod._probe_one(cand, "hang_probe")
+            el = time.time() - t0
+        finally:
+            reg_mod.PROBE_TIMEOUT_S = old
+        gpid = _read_pid(pidfile)
+        alive = _wait_gone(gpid) if gpid else True
+        rec("p2_01_probe_timeout_kills_grandchild",
+            got_c is None and "timeout" in (err or "") and gpid is not None and not alive,
+            (got_c, err, gpid, alive, round(el, 2)))
+    finally:
+        shutil.rmtree(td, ignore_errors=True)
 
 
 def _mutated_run_case(rec, name, body, pred, timeout=1):
@@ -132,7 +227,9 @@ def _n3_cases(rec):
     s2, _r2, _ = run_mod._validate({"status": "pass", "rc": True}, None)
     s3, _r3, _ = run_mod._validate({"status": "pass", "rc": 0}, None)
     s4, _r4, _ = run_mod._validate({"status": "unverified", "rc": 7}, 7)
-    rec("n3_status_rc_strict", s1 == "error" and s2 == "error" and s3 == "pass" and s4 == "unverified", (s1, s2, s3, s4))
+    s5, _r5, _ = run_mod._validate({"status": "unverified", "rc": 2}, None)
+    rec("n3_status_rc_strict", s1 == "error" and s2 == "error" and s3 == "pass"
+        and s4 == "error" and s5 == "unverified", (s1, s2, s3, s4, s5))
     _rc, res = _run(REPO_ROOT, cwd=REPO_ROOT)
     cnt = res.get("counts") or {}
     _na = sum(1 for x in res.get("items", []) if x.get("status") == "na")  # T5c2：na 不进 counts（不计入 ALLOWED）
@@ -267,6 +364,8 @@ def main():
     _n6_unit_cases(rec)
     _n8_cases(rec)
     _n12n15_cases(rec)
+    _h1_cases(rec)
+    _p2_01_leak_case(rec)
 
     failed = [c for c in cases if not c[1]]
     for name, ok, detail in cases:

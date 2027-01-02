@@ -239,9 +239,7 @@ def _shadow_rc_contract(items, rc):
     statuses = [it["status"] for it in items if it["status"] in ("pass", "fail", "unverified", "error", "skip")]
     worst = worst_status(statuses)
     ok_rc = {exit_code_for(worst)}
-    # 允许 policy 覆盖 unverified_exit_code=1 的情形（worst==UNVERIFIED 且 rc==1）。
-    if worst == "unverified":
-        ok_rc.add(1)
+    # F18-04：unverified 出口码固定 2（policy 键 const:2），不再允许 rc==1 的覆盖情形。
     if rc not in ok_rc:
         return "rc-items-mismatch:rc=%d,expected=%s" % (rc, sorted(ok_rc))
     return None

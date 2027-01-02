@@ -476,14 +476,9 @@ def identity_allowed(ctx, email=None, *, bot_ident=None, sha=None, today=None):
 
 def evaluate(ctx):
     """T2 级判定：错误→UNVERIFIED/ERROR；local-audit→unverified（永不算发布 PASS）；control-plane 改动→UNVERIFIED；否则 PASS。
-    UNVERIFIED 的 rc 由 policy.verdicts.unverified_exit_code 决定（默认 2；AUD-04 消费该字段）。"""
-    unv = 2
-    try:
-        v = ((ctx.base_policy.raw.get("verdicts") or {}).get("unverified_exit_code")) if ctx.base_policy else None
-        if isinstance(v, int) and not isinstance(v, bool):
-            unv = v
-    except Exception:  # noqa: BLE001 - 读不到就用默认 2  # reason: 防御性捕获（读/解析/子进程/外部调用失败转 error/UNVERIFIED，不崩）
-        unv = 2
+    F18-04：UNVERIFIED 的 rc 固定为 UNVERIFIED_EXIT_CODE(2)（timeouts.py 单源；policy 键 const:2，不再按 policy 值改写）。"""
+    from .timeouts import UNVERIFIED_EXIT_CODE
+    unv = UNVERIFIED_EXIT_CODE
     if ctx.error_rc != 0:
         status = ERROR if ctx.error_rc == 3 else UNVERIFIED
         return {"status": status, "rc": 3 if ctx.error_rc == 3 else unv, "reasons": list(ctx.errors)}

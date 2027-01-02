@@ -176,19 +176,22 @@ def _aud06_make_ci_cases(rec):
 
 
 def _aud04_unverified_code(rec):
+    import json as _json
     raw = PS.load_merged(REPO_ROOT)
     raw7 = copy.deepcopy(raw)
     raw7["verdicts"]["unverified_exit_code"] = 7
     errs7, _w = policy_mod.validate_obj(raw7)
-    rec("schema_allows_unverified_code_7", not errs7, errs7[:1])
-    # T13 B1：对外顶层 rc 统一 0/1/2 —— policy 配置出界值(7)不得外泄，顶层一律折 2；
-    # 内部 context.evaluate 仍按 policy 返回（AUD-04 内部语义保留，见下条断言）。
+    rec("schema_rejects_unverified_code_7", bool(errs7), errs7[:1])   # F18-04：schema const:2
+    with open(os.path.join(REPO_ROOT, "tools", "gate", "schema", "policy-1.0.json"), encoding="utf-8") as _f:
+        prop = _json.load(_f)["properties"]["verdicts"]["properties"]["unverified_exit_code"]
+    rec("unverified_code_single_source_const_2",
+        prop.get("const") == 2 == verdict_mod.UNVERIFIED_EXIT_CODE == verdict_mod.rc_for(UNVERIFIED), prop)
     rec("verdict_top_rc_clamped_to_012", verdict_mod.exit_code_for(UNVERIFIED, raw7) == 2
         and verdict_mod.exit_code_for(UNVERIFIED, raw) == 2, "")
     pol7 = policy_mod.Policy(raw7, "<fixture>", "0" * 64, "0" * 64, "fixture")
     fake_ctx = types.SimpleNamespace(base_policy=pol7, error_rc=0, local_only=True, control_diff=False)
     ev = context_mod.evaluate(fake_ctx)
-    rec("context_evaluate_uses_unverified_code", ev["rc"] == 7 and ev["status"] == "local-only", ev)
+    rec("context_evaluate_unverified_code_fixed_2", ev["rc"] == 2 and ev["status"] == "local-only", ev)
 
 
 def _aud05_ntp_negative(rec):

@@ -8,9 +8,10 @@ import importlib.util
 import inspect
 import json
 import os
-import subprocess
 import sys
 import tempfile
+
+from . import proc as proc_mod
 
 REQUIRED_KEYS = ("id", "consumes", "requires", "selftest", "alive_probe", "blocking", "profile_required")
 # R17-B3：发现期隔离探针超时（候选检查器可 os._exit(0) 杀进程 → 无结果 JSON → fail-closed）
@@ -156,18 +157,21 @@ def _probe_main(argv=None):
 
 
 def _probe_one(path, modname):
-    """子进程隔离发现单个检查器 → (contract|None, err|None)。无有效 JSON/非0/os._exit → error。"""
+    """子进程隔离发现单个检查器 → (contract|None, err|None)。无有效 JSON/非0/os._exit → error。
+
+    P2-01：start_new_session 独立会话 + 超时 killpg 回收整棵进程树（proc.run_with_group_kill）
+    ——候选检查器可 spawn 孙进程，subprocess.run 超时只杀直接子进程会留 PPID=1 孤儿。
+    """
     fd, out_path = tempfile.mkstemp(prefix="gate_disc_", suffix=".json")
     os.close(fd)
     try:
-        try:
-            p = subprocess.run([sys.executable, "-c", _PROBE_CODE, path, modname, out_path],
-                               cwd=_pkg_root(), capture_output=True, text=True,
-                               timeout=PROBE_TIMEOUT_S)
-        except subprocess.TimeoutExpired:
+        r = proc_mod.run_with_group_kill(
+            [sys.executable, "-c", _PROBE_CODE, path, modname, out_path],
+            _pkg_root(), dict(os.environ), PROBE_TIMEOUT_S)
+        if r["spawn_error"] is not None:
+            return None, "import error: discovery probe spawn failed: %s" % (r["spawn_error"],)
+        if r["timed_out"]:
             return None, "import error: discovery probe timeout >%ds" % PROBE_TIMEOUT_S
-        except OSError as e:
-            return None, "import error: discovery probe spawn failed: %r" % (e,)
         try:
             with open(out_path, "r", encoding="utf-8") as f:
                 raw = f.read()
@@ -179,14 +183,14 @@ def _probe_one(path, modname):
         except ValueError:
             data = None
         if not isinstance(data, dict):
-            tail = ((p.stdout or "") + (p.stderr or ""))[-120:]
+            tail = ((r["out"] or "") + (r["err"] or ""))[-120:]
             return None, ("import error: discovery probe no valid JSON (rc=%s, out=%r)"
-                          % (p.returncode, tail))
-        if p.returncode == 0 and data.get("ok") is True and isinstance(data.get("contract"), dict):
+                          % (r["rc"], tail))
+        if r["rc"] == 0 and data.get("ok") is True and isinstance(data.get("contract"), dict):
             return data["contract"], None
         msg = str(data.get("error") or "discovery probe reported failure")
-        if p.returncode != 0:
-            msg += " (probe rc=%s)" % (p.returncode,)
+        if r["rc"] != 0:
+            msg += " (probe rc=%s)" % (r["rc"],)
         return None, msg
     finally:
         try:
