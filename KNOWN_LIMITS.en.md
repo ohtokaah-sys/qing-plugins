@@ -1,4 +1,4 @@
-> Translation of the first 60 lines. Chinese source: KNOWN_LIMITS.md (authoritative).
+> Translation of the numbered limitation entries KL-01…KL-16 plus the iteration-summary sections. Chinese source: KNOWN_LIMITS.md (authoritative).
 
 # KNOWN_LIMITS
 
@@ -61,6 +61,408 @@ Re-run: `python3 tools/check_except_reason.py; echo "RC=$?"` ⇒ the last line s
 - **Not dismantled yet (historical)**: switching to fail-closed would let pricing jitter block production tasks outright — the blast radius outweighs the gain; and the existing log lines can be found by inspection.
 - **How it will be dismantled later (historical)**: wire in "degraded status" reporting (the same set as KL-03), and escalate to a hard block after N consecutive degradations.
 
+## KL-03 Three degradation sites now wired to a trace (was "wrote reason only, no alert" — fixed)
+
+- **Current state (fixed 2026-12-13)**: `intent-drift-guard`'s `chmod 600` failure,
+  `l0-safety-guard/media/gate.py`'s `flock` unlock failure, and `cost_verify`'s cost-cap alert send failure —
+  all three now call `degraded()` and write `$HERMES_HOME/state/degraded.jsonl` (ts/where/detail); no longer silent.
+- **Mechanical guard**: the `degraded_channel` check in `make ci` verifies three things (the three helper copies are
+  byte-identical, a real call writes a trace, and the three sites are actually wired); mutation acceptance: break any
+  copy of the helper → rc=2; rename `degraded("cost.alert_failed"` → rc=2.
+Re-run (added 2026-12-14, tier ①): `make ci 2>&1 | grep -E "degraded_channel"; echo "RC=$?"` —
+  this check always runs among the 14 items of `make ci`; measured output looks like `PASS degraded_channel …`, `RC=0`.
+  Mutation caliber (this item's own criterion) does not hand-edit production helpers; it is reproduced via the
+  `degraded_channel` unit fixture.
+- **Residual**: the trace file itself has no consumer (nobody reads it periodically) — the next step is either wire a
+  patrol cron or fold it into the ledger in E6; until then "trace ≠ somebody looks": do not treat it as a closed alert channel.
+
+## KL-04 `legacy_xcopy_backup.main` line count drifts with the code (body does not hard-code a number; trust the re-run) / CCN untested
+
+**Caliber statement (added 2026-12-13)**: `legacy/` is a **frozen snapshot of historical behavior**, used only for the
+regression baseline; it does not take part in this repo's structure/criteria/complexity caliber —
+`except_reason` in `make ci` scans only `packages/` (the last line prints how many .py files were scanned, excluding
+legacy; take the denominator from the live output `88`), and `make evidence`'s count caliber also **excludes `legacy/`**
+(excluded on the evidence tool side; this repo's code was not changed for it). When reviewing line counts/CCN inside
+`legacy/`, score it as a "frozen snapshot", not "production code to refactor"; counting `legacy/` refactoring toward
+capacity or quality trends is inconsistent with this repo's caliber.
+
+- **Current state (historical)**: the regression script `main` under `legacy/` is a 223-line monolith, CCN 23.
+- **Risk (historical)**: fixtures hard to change, hard to locate; but it is not on the production criteria path.
+- **Not splitting for now (historical)**: the value of legacy fixtures is "frozen historical behavior"; big changes
+  would make the regression baseline incomparable; and it does not affect runtime.
+- **How to split later (historical)**: only split the three parts "build fixture / assert / report", never touch the
+  assertion payload (run one round on a new branch to confirm 9/9 unchanged first).
+Re-run (added 2026-12-13): `python3 -c "import ast;t=ast.parse(open('legacy/destructive-gate/legacy_xcopy_backup_20261122.py').read());m=[n for n in t.body if getattr(n,'name','')=='main'][0];print('main_lines=%d'%(m.end_lineno-m.lineno+1))"; grep -n 'base = os.path.join(root, "packages")' tools/quality_checks.py`
+  — measured 2026-12-13 `main_lines=243` (ast caliber, including blank/comment lines inside the function; the 223 in
+  the body was an old hand copy that did not reproduce the same caliber — **trust the command**), and
+  `quality_checks.py`'s scan root is `base = os.path.join(root, "packages")` ⇒ **legacy/ is outside the complexity/
+  structure caliber** — that is the mechanical basis for "frozen snapshot, not counted as capacity". CCN not
+  re-measured (neither mccabe nor radon on this host; measured `ModuleNotFoundError`).
+- **2026-12-14 re-run check**: same command ⇒ `main_lines=245` (`grep` still hits `tools/quality_checks.py:176`, `:189`).
+  The body previously said `243` while the title said `245` — two numbers side by side on the same day = wrong:
+  `9cb56a0` (2026-12-14 03:36, N5/N5b changed to SKIP; that commit is unreachable after the 2026-12-16 history rewrite,
+  so verify by running the command here, do NOT `git checkout` that SHA) added 2 lines to `main` — `243` was the
+  reading before that commit, `245` after; both numbers are true but for different revisions. Now fixed: the title
+  hard-codes no number, the body keeps only "live re-run value + caliber"; any further drift — trust the command.
+
+## KL-05 `tools/refactor_admission.py` large function (old "`check` 96 lines / CCN 38" no longer holds — split)
+
+- **Current state**: the admission check has been split into small functions (`_check_slices` / `_check_golden` /
+  `_check_approval`, etc.); this item is kept for the record, only as a sample of "old hand-copied numbers are not
+  trustworthy".
+- **Risk**: adding one rule still has to touch one of these small functions and can easily break existing rules.
+- **Not splitting for now**: it is only called by `make ci`; the change is worth less than the risk (this round
+  already split the more dangerous cost gate).
+- **How to split later**: make it list-driven by A1–A8 check items, with the rule table externalized to yaml.
+Re-run (added 2026-12-13): `python3 -c "import ast;t=ast.parse(open('tools/refactor_admission.py').read());r=sorted(((n.end_lineno-n.lineno+1,n.name) for n in ast.walk(t) if isinstance(n,ast.FunctionDef)),reverse=True);print(r[:3])"`
+- **2026-12-14 re-run check**: same command ⇒ `[(57,'selftest'),(23,'_check_slices'),(19,'_check_golden')]`
+  ⇒ the largest function is `selftest`, 57 lines. **Note: that command prints only the top 3, so it cannot be used to
+  assert `check` does not exist** (the body used to say "`check` no longer exists"; measured false on 2026-12-15).
+- **2026-12-15 re-run check (Q2 correction)**: `grep -n '^def check' tools/refactor_admission.py` ⇒ `175:def check(blueprint, root):`
+  (exists; `check` is still the sole external entry); ast-measured its own length ⇒ `check 175 187 13`, i.e. 13 lines,
+  logic split into five sub-functions `_check_sections`, `_check_coverage`, `_check_slices`, `_check_approval`,
+  `_check_golden`; `check` only orchestrates. Re-run:
+  `python3 -c "import ast;t=ast.parse(open('tools/refactor_admission.py').read());print([(n.name,n.lineno,n.end_lineno,n.end_lineno-n.lineno+1) for n in t.body if isinstance(n,ast.FunctionDef)])"`
+  The "96 lines / CCN 38" in the title was an old hand copy (did not reproduce the same caliber); removed from the
+  title so it no longer contradicts this item's conclusion (split). CCN not re-measured: no `mccabe`/`radon` on this
+  host (measured `ModuleNotFoundError`); CCN requires installing deps first. Kept for the record.
+
+## KL-06 `claim-verify-gate` golden 3/3 all-null (package retired)
+
+- **Current state**: the scan script `scripts/claim_verify_gate.py` is a refusal stub since 2026-10-08 (`sys.exit(78)`);
+  `__init__.py:27-30` only treats `returncode == 1` as a hit ⇒ `_scan()` is always `None` ⇒ conversion always `None`;
+  the 3 golden cases pin exactly this "always None" path (`tools/golden/claim-verify-gate/baseline.json` all `null`).
+- **Risk**: this package's golden only proves "does not crash, does not alter the reply", not the criterion;
+  the 2 `tests/test_smoke.py` cases are the same (always PASS under the stub).
+- **Disposition**: do not split. The criterion itself is text self-attestation ("does the body contain a grep/ls-shaped
+  command"); reviving it is meaningless (see the package README "why retired").
+- **If it really must be revived**: first change the criterion to read a fact source (file stat / command echo), then
+  remove the stub and accept real exit codes other than 78 in `_scan`.
+Re-run (added 2026-12-13): `grep -nF 'exit(78)' packages/claim-verify-gate/scripts/claim_verify_gate.py; echo "grep_RC=$?"; python3 -c "import json;d=json.load(open('tools/golden/claim-verify-gate/baseline.json'));print('cases=%d null_out=%d'%(len(d),sum(1 for r in d if r.get('out') is None)))"; echo "py_RC=$?"`
+  — expected: `grep` hits `21:sys.exit(78)  # EX_CONFIG —— 用途已退役` (stub still there) + `cases=3 null_out=3`
+  (the three golden cases really are all null). Measured 2026-12-13: `grep_RC=0`, `cases=3 null_out=3`, `py_RC=0`.
+  Note: use `-F` fixed string — writing `"exit\(78\)"` in BRE makes `\(` a group and matches nothing (this was the
+  first-version pitfall, fixed). If the stub is removed or the baseline gains a non-null ⇒ this item's current-state
+  description is stale and must be rewritten.
+- **2026-12-14 re-run check**: `grep_RC=0` (stub still at `:21`), `cases=3 null_out=3`, `py_RC=0` ⇒ still 3/3 null; holds.
+
+## KL-07 legacy fixture module lookup (fixed 2026-12-13, iteration 2; verified identical baseline on both HOMEs)
+
+- **Current state**: the 9 legacy fixtures uniformly look up the package under test in the order `HERMES_ROOT/` →
+  in-repo `packages/` → local `~/.hermes/plugins/`; `legacy_media_and_nas_fixes` additionally has a
+  `_send_media_safe_path()` seam that points the locally-installed send-media-safe.sh (not in this repo) at a
+  temporary stub script (never writes the real HOME).
+- **Measured** (2026-12-13 12:00, verification tree `253393c`; that commit is unreachable after the 2026-12-16 history
+  rewrite — the numbers are archived as of that snapshot; verify with the same command on the current HEAD, do NOT
+  check out that SHA. Clean tree exported with `git archive` to a temp dir, not a dirty worktree):
+  `make test` on the local HOME and on `HOME=$(mktemp -d)` both gave `SUMMARY pass=9 fail=0 skip=0` /
+  `pkg_contracts pass=9 fail=0 of 9` / `pkg_tests pass=18 fail=0 of 9 packages` / `rc=0`.
+- **Preconditions**: `legacy_wrapper_norm_20261112.py` calls `mkdtemp` under `$HOME/.hermes/cache/scratch`; with an
+  empty HOME it `makedirs` the directory itself (removing that line immediately gives `FileNotFoundError`, mutation-
+  verified); the other fixtures' temp trees go to the system `TMPDIR` (default `/tmp`) ⇒ `$HOME` and `TMPDIR` must be writable.
+- **Residual boundary**: fixtures still create temp dirs under `$HOME` (measured: `legacy_nas_gate`'s temp gate lands in
+  `$HOME/.hermes/cache/scratch/nasgate-test-*`) ⇒ HOME must be writable; read-only HOME is untested.
+- **Coverage**: CASE6/CASE7 of `legacy_gw002_doc_mentions` originally read production files and the historical outputs
+  directory, silently skipping 2 cases under an isolated HOME; changed to synthesize fixtures from the recorded shape —
+  all 10 PASS on both HOMEs, assertion caliber unchanged.
+Re-run: run `make test` (local HOME) and `HOME=$(mktemp -d) make test` (empty HOME) once each; both last lines should
+read `SUMMARY make-test PASS（三段全部 rc=0）`, with the `pkg_tests pass=N fail=0 of 9 packages` section echoed in
+full; read N from the live echo, do not copy from this paragraph. Measured 2026-12-14: both rc=0,
+`pkg_tests pass=25 fail=0 of 9 packages` (different from the 18 recorded on 12-13 — the count drifts as cases are
+added; trust only the echo).
+
+## KL-08 `fixture_transcribe_retry` counterexample 2 still red
+
+- **Current state**: the `merge` write overwrites the `decision='no_text'` row (`raw='SHOULD-NOT-LAND'`), RC=1; the
+  UPDATE at L889-917 of the private transcribe tool carries `AND decision='error'`, showing that write takes another path.
+- **Risk**: a retry may overwrite an already-successfully-transcribed record and lose the body text.
+- **Not splitting for now**: it is private tooling under `~/hermes-local/<local-user>/journey/tools`, not in this repo;
+  and the full merge chain must be read first.
+- **How to split later**: locate the real write site (suspect `INSERT OR REPLACE`), restrict it to "overwrite only rows
+  with decision='error'", and the fixture turns green.
+Re-run (added 2026-12-13, needs the private workspace): `cd ~/hermes-local/<local-user>/journey/tools && python3 fixture_transcribe_retry.py; echo "RC=$?"`
+  — the fixture creates its own temp DB (`tempfile`), **never touches the production DB**. Measured 2026-12-13: after
+  12 PASS it hit `IndexError: list index out of range` at **positive case 3**, `RC=1`, **counterexample 2 (script line
+  272) was never reached** ⇒ "fixture is not green" holds, but "where exactly counterexample 2 fails" cannot be
+  reproduced now: the positive-case-3 environment must be fixed before taking evidence on this item.
+  This is a tier-② sample from the preface — the command runs, but needs the private workspace, and the current echo
+  only proves "not yet green", not "where the overwrite happens".
+  Related fact check (independently repeatable): `grep -n "AND decision='error'" ~/hermes-local/<local-user>/journey/tools/transcribe.py`
+  measured hit at `917` (merged into `UPDATE geo_infer`, starts at 913); `grep -n "INSERT OR REPLACE" …/transcribe.py`
+  measured hit at `864` (the retry ledger `transcribe_retry`, unconditional overwrite — but that is the ledger, not the
+  body field) ⇒ the hypothesis "suspect INSERT OR REPLACE overwrites the body" is **not confirmed**; this item stays
+  "write site not located" and must not be treated as located.
+- **2026-12-14 re-run check**: same command ⇒ `PASS` count 12, `IndexError: list index out of range` (dump line `:27`),
+  `KL08_RC=1` ⇒ matches the 12-13 echo item by item (crashes after 12 PASS; counterexample 2 still unreached).
+
+## KL-09 mode-gate R2 cluster, 9 cases unlocated
+
+- **Current state**: `~/.hermes/scripts/fixtures/mode_gate/` only has the external fixture verify_auth_words (in the
+  local scripts dir, not in this repo) (20/20 pass, rc=0); the R2 cluster is not in that directory.
+- **Risk**: the red/green status of the 9 cases is unknown.
+- **Not splitting for now**: the fixture path is missing; cannot tell environment from regression.
+- **How to split later**: after the audit partner supplies fixture names / re-run commands, judge one by one.
+Re-run (added 2026-12-13, tier ③: can only re-confirm "evidence still missing"): `ls ~/.hermes/scripts/fixtures/mode_gate/; python3 ~/.hermes/scripts/fixtures/mode_gate/verify_auth_words.py | tail -1`
+  — measured 2026-12-13: the directory only has `~/.hermes/scripts/fixtures/mode_gate/verify_auth_words.py` (+ a
+  historical .bak), running it echoes `fixture: 20/20 pass`, `RC=0`; **no** R2 cluster fixtures ⇒ "R2 cluster 9 cases
+  red/green unknown" **still holds**.
+- **Honest downgrade (stated explicitly — no current claim may be full while this item is empty)**: this item is
+  **undecidable** — without fixtures there is no red/green to judge. The command above only proves "fixtures still
+  missing", **not** whether those 9 cases are red or green. A real judgement requires fixtures: once fixture names are
+  available, run `python3 <fixture>; echo RC=$?` one by one. Any statement of the form "known risk, recorded" is a
+  misreport.
+- **2026-12-14 re-run check**: `ls` still only shows verify_auth_words and its historical .bak (both in the local
+  scripts dir, not this repo); the fixture echoes `fixture: 20/20 pass`, `KL09_RC=0` ⇒ R2 cluster still missing, this
+  item still "undecidable" (the command only proves absence, not red/green).
+
+## KL-10 private tool `transcribe` vs this repo's boundary
+
+- **Current state**: this repo publishes only "the part that can be public"; `~/hermes-local/<local-user>/journey/tools` is a private deployment.
+- **Risk**: reviewers may count private-tool defects against the public repo, or wrongly assume the public repo includes it.
+- **Disposition**: README's four-part "public boundary" section (Q7-2) is still to be written; it states explicitly
+  "this repo does not contain privately deployed tools".
+Re-run (added 2026-12-13): `test $(git ls-files | grep -c -E 'journey/tools|transcribe\.py') -eq 0 && echo "OK 本仓 0 命中私有工具（边界未破）"`
+  — measured 2026-12-13: `grep -c` output `0`, overall `RC=0`; if a private tool is ever committed by mistake,
+  `grep -c` becomes ≥1 ⇒ the command turns red (`RC=1`) on the spot (this is the only mechanically verifiable part of
+  "this repo contains no private deployment tools"; the private tools' own quality is outside this repo's caliber).
+- **2026-12-14 re-run check**: `git ls-files` hit count `0`, overall `RC=0` ⇒ boundary intact (still 0 even after two
+  files were added this round).
+
+## KL-11 xcopy N5/N5b vs the gate disagree under an empty HOME (located and closed 2026-12-13)
+
+- **Symptom**: the two cases `N5 same-dir .bak.s2d-<ts> → allow` and `N5b same-dir .bak(mtime) → allow` in
+  `legacy_xcopy_backup_20261122.py` got `act=block` in an external reviewer's empty-HOME environment, with gate
+  reason "🚫 破坏性操作门禁 · rm -rf 递归删除 … 无最近备份", while the fixture expected `pass` ⇒ script rc=1,
+  whole repo `pass=8 fail=1`, RC=2.
+- **Root cause (located 2026-12-13)**: "allow" in these two cases goes through `_backup_attributable` →
+  the host's `[internal] $HERMES_HOME/scripts/s2d_gate.py` `is-valid-backup` attribution criterion. That script is
+  the §2D runtime enforcer and is **not in this repo**; when it is missing the gate is fail-closed — no
+  implementation can yield "allow". The external environment's HOME lacked that script, so the two could only block.
+- **Why 8 local re-runs all passed 21/21**: the re-runs only swapped `HOME` and did not clear `HERMES_HOME` (exported
+  locally) — the gate resolves the criterion script via `HERMES_HOME` and still found the local copy.
+  `HOME=$(mktemp -d)` is not a clean environment; the truly clean reproduction is
+  `env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=$(mktemp -d) make ci` (measured rc=1, the failing items being this one).
+- **Disposition**: when the criterion script is missing these two cases are **explicitly SKIP** (`SKIP-DETAIL` line +
+  `CASES ... skip=N` + `SUMMARY cases`), not counted as PASS nor fail; `tools/gen_baseline.py`'s blank caliber also
+  strips `HERMES_*`/`DG_*` deployment pointers, and `--check` is tightened to "both the local-HOME line and the
+  blank-HOME line must match the measured result". After the fix, `env -i … make ci` measured RC=0 (case level
+  pass=18 / skip=3; skip = C15 external disk missing + N5/N5b criterion missing).
+- **The criterion stance is unchanged**: block was not changed to pass, and no assertion was bent to get green —
+  what this environment cannot judge is explicitly marked unjudgeable.
+Re-run (added 2026-12-13: the two paste-able commands replacing the `env -i …` with ellipsis above):
+  ① whole-repo caliber (the original doc line, completed without ellipsis):
+  `env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=$(mktemp -d) make ci; echo "RC=$?"`
+  ② only this item's fixture (fast, ~3 s, does not run the whole ci):
+  `env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=$(mktemp -d) python3 legacy/destructive-gate/legacy_xcopy_backup_20261122.py; echo "RC=$?"`
+  Measured 2026-12-13 ②: `C17/C18 PASS` → `TOTAL 18/21 pass skip=3` → `CASES pass=18 fail=0 skip=3 of 21` → `RC=0`
+  (skip 3 = C15 external disk missing + N5/N5b criterion script missing — exactly this item's disposition).
+  Regression criterion: if N5/N5b turn back into `fail` (not `skip`), or `RC≠0`, this item's "closed" status is void.
+- **2026-12-14 re-run check (② fast caliber)**: `env -i … python3 legacy/destructive-gate/legacy_xcopy_backup_20261122.py`
+  ⇒ `C17/C18 PASS` → `TOTAL 18/21 pass skip=3` → `CASES pass=18 fail=0 skip=3 of 21` → `CLEANUP tgt/ext/auto=False` →
+  `RC=0`; N5/N5b still `skip`, not `fail`.
+- **Re-run command**: `grep -n "N5\|N5b" legacy/destructive-gate/legacy_xcopy_backup_20261122.py && HOME=$(mktemp -d) python3 legacy/destructive-gate/legacy_xcopy_backup_20261122.py; echo "RC=$?"`
+  (should be all green under an isolated HOME; if N5/N5b are seen blocked, the limitation reproduces).
+
+## KL-12 quality ratchet compares per-metric, so a positive refactor can go falsely red (closed 2026-12-24, narrow fix, owner authorized at 22:52)
+
+- **Symptom**: `tools/quality_checks.py`'s red line is per-metric — in `:220-227`, if either `file_lines` or `func_max`
+  exceeds the baseline the file is marked `WORSE`. Splitting a long function lowers `func_max` but raises `file_lines`,
+  so an overall improvement is still judged red; merging small functions triggers the reverse false red.
+- **Risk**: blocks correct refactors ("split / merge functions"), creating the perverse incentive "don't change to pass the gate".
+- **Existing buffer**: `:248` / `:272` record `debt_totals` (whole-repo violation total), and `--assert-debt` (`:312`)
+  judges by whether the total rises; but `make quality` still runs the per-metric red line first, so the buffer does not clear the red.
+- **Disposition (as of 2026-12-14)**: criterion unchanged this round (red/green semantics = must ask first). For such a
+  false red, paste the full `make quality` output and both metrics' before/after values in the PR and book it in
+  KNOWN_LIMITS (the baseline `tools/quality_baseline.json` is regenerated only after manual confirmation with
+  `python3 tools/quality_checks.py --write-baseline tools/quality_baseline.json`, never hand-edited); changing the
+  criterion to a composite debt score is a separate proposal and requires fixture acceptance.
+Re-run (added 2026-12-14, tier ①): `make quality; echo "RC=$?"` ⇒ measured last two lines `SUMMARY files=88 grandfathered=10 hard_fail=0`
+  and `THRESHOLD-OK v1.0.0 …`, `RC=0`. Criterion unchanged to date; whoever changes the metric definitions in
+  `tools/quality_checks.py` must also paste two complete outputs (before and after), never just a conclusion.
+
+### KL-12 closure record (2026-12-24, narrow-fix caliber)
+- **New criterion**: in `tools/quality_checks.py` `_compare_file` — when `func_max` decreases AND `wide_except` does
+  not increase AND whole-repo `debt_totals` does not increase ⇒ a `file_lines` increase is not WORSE, recorded as
+  `WARN(lenient)`; everything else stays red as before (file_lines up with no other improvement is still red; any rise
+  in func_max or wide_except is still red; a debt_totals rise is still red and not exempted).
+- **4 two-way fixtures** in `tools/selftest_quality_checks.py`: ① split function (func_max 95→86, file_lines up, debt
+  not up) → green + WARN(lenient); ② only file_lines up → red WORSE file_lines; ③ whole-repo debt_totals up → red
+  debt-increased; ④ func_max up → red WORSE func_max. Measured:
+```
+PASS [kl12-split-func-down-file-up-ok] rc=0 expect=0 | WARN(lenient) packages/demo-pkg/c.py: file_lines=105>100 但 func_max=86<95 且 wide_except 未升、debt_totals 未升 → 允许（KL-12 窄修） ; SUMMARY files=5 grandfathered=1 hard_fail=0
+PASS [kl12-only-file-lines-up-red] rc=1 expect=1 | FAIL packages/demo-pkg/c.py: WORSE file_lines=105>100 ; SUMMARY files=5 grandfathered=1 hard_fail=1
+PASS [kl12-debt-totals-up-red] rc=1 expect=1 | FAIL packages/demo-pkg/c.py: WORSE file_lines=105>100 ; FAIL debt-increased: 1 > 0（全仓债总量只降不升） ; SUMMARY files=5 grandfathered=1 hard_fail=2
+PASS [kl12-func-max-up-red] rc=1 expect=1 | FAIL packages/demo-pkg/c.py: WORSE func_max=86>80 ; SUMMARY files=5 grandfathered=1 hard_fail=1
+SELFTEST pass=12 fail=0
+```
+- **Full pre-change / post-change `make quality` outputs** are logged verbatim in the Chinese original
+  (`KNOWN_LIMITS.md` §KL-12): both runs `SUMMARY files=99 grandfathered=6 hard_fail=0`, `DEBT now=7 baseline=7`,
+  `THRESHOLD-OK v1.0.0 …`.
+- **Recheck**: `make ci` 22/22 rc=0; `git status` clean.
+
+## KL-13 With PyYAML missing, the NAS gate silently falls back to the built-in rule (located 2026-12-13)
+
+- **Symptom**: the NAS gate rules in `packages/l0-safety-guard/checks/gate.py` are read from a YAML file; when `import
+  yaml` fails it does not error — it only records one `degraded("l0.yaml_absent")` and then **falls back to the built-in
+  rule** (`mode=block` + default `hit_log`). Expectations built from the rule file then all fail to match, showing up as
+  the gate not firing.
+- **How it surfaced**: in PR #9's `full` job (GitHub `ubuntu-latest` + py3.11) `make test` was `pass=8 fail=1 rc=2`,
+  while the local clean HOME was `pass=9 fail=0`. Checking case by case localized it to
+  `legacy/l0-safety-guard/legacy_nas_gate.py`: without PyYAML, ①②③ (the rule-file path) must judge "no hit", while the
+  other 10 pass a rule dict explicitly and still pass — that distribution is itself the criterion: an environment
+  dependency missing, not an implementation regression.
+- **Disposition**: ① `.github/workflows/ci.yml`'s `full` job explicitly `pip install pyyaml` (run everything when
+  present — the real fix); ② the fixture turns the dependency into a **visible SKIP** — when `yaml` is absent (or the
+  rule file is not adopted), those 3 cases print `SKIP-DETAIL … 环境缺 PyYAML` and count into `CASES … skip=3 of 13`
+  and `SUMMARY cases`, never disguised as assertion failures; ③ the fallback rule itself stays `mode=block` (safe
+  side), criterion unchanged.
+- **Measured**: in the container (`python:3.11-slim` + non-root `runner` user, HOME pointing at runner's home,
+  `at`/`git`/`make` all absent) without PyYAML → `CASES pass=10 fail=0 skip=3 of 13`, rc=0; with PyYAML →
+  `pass=13 fail=0 of 13`, rc=0; running the whole repo's `tools/run_tests.py` in the same container →
+  `SUMMARY pass=9 fail=0 skip=0`, `SUMMARY cases pass=31 fail=0 skip=3 of 34` (skip = xcopy's N5/N5b/C15).
+- **Not verified**: a real Actions runner echo (locally simulated with an equivalent container; after push, the `full`
+  job log is authoritative).
+Re-run (added 2026-12-13, including the degradation caliber):
+  ① with PyYAML: `python3 legacy/l0-safety-guard/legacy_nas_gate.py; echo "RC=$?"` ⇒ measured `CASES pass=13 fail=0 skip=0 of 13`, `RC=0`;
+  ② simulating missing PyYAML (`-S` blocks site-packages): `python3 -S legacy/l0-safety-guard/legacy_nas_gate.py; echo "RC=$?"`
+  ⇒ measured `CASES pass=10 fail=0 skip=3 of 13`, `RC=0` (the 3 rule-file cases are **explicitly SKIP and counted**, not
+  disguised as fail).
+  The contrast between the two echoes is this item's criterion: the `skip` count changes with dependency presence,
+  which is what proves "missing dependency is visible"; if ② becomes `fail=3`, the old "silent failure" path is back.
+  The real CI side is the `full` job's `pip install pyyaml` + `make test` in `.github/workflows/ci.yml`; locally it
+  cannot be evidenced (see "Not verified" above).
+
+## KL-14 declaration consistency check: WARN reports but does not block (caliber and where the counts come from)
+
+- **Caliber**: `python3 tools/check_declaration_consistency.py` runs three classes of checks — A "packages referenced
+  in the package index must exist", B "backticked paths in docs must be hit by `git ls-files`", A/B violations → exit
+  code 2; C "is every implementation file under `packages/` mentioned by any md" only prints WARN, **does not affect
+  the exit code**. The `declaration_consistency` item in `make ci` therefore cannot be turned red by WARN.
+- **Where the counts come from**: the doc hard-codes no count; each time take the command's last line
+  `OK 声明与实际一致（FAIL 0，WARN n）`. Measured snapshot 2026-12-13: FAIL 0 / WARN 18 / RC 0 (those 18 are coverage
+  hints for modules added by the split and not yet written back into docs — they fall as docs are backfilled; the
+  snapshot is a record only, not a criterion).
+- **Why only FAIL turns red**: FAIL is a caliber error — the doc names a path that does not exist, readers following
+  it hit a dead end; WARN is a coverage issue — a doc simply omits an internal implementation file. The former misleads,
+  the latter only under-documents.
+- **Degraded-input measurement (2026-12-13)**: normal input RC 0; injecting a ghost reference (a non-existent file
+  under `tools/`) → RC 2, proving path B really can go red and is not always green.
+- **Known residual limits (retested 2026-12-26)**: ① emptying `README.md` (other md untouched) → the script alone
+  returns RC 0 (WARN 20); ② deleting `README.md` → RC 2 `FAIL README.md 不存在 —— 包索引检查没有对象，不能静默跳过`
+  (no longer silently passes); ③ in `make ci`, an unreadable `README.md` crashes at the `declarations` check
+  (Traceback, RC 1, measured 2026-12-13) — that is another check's incidental backstop, not a coverage guarantee of
+  this script. So this check can only prove "if written, the referent exists", never "every package/implementation is
+  covered by docs"; the latter relies on the WARN count and manual backfill and must not be treated as covered.
+Re-run: `python3 tools/check_declaration_consistency.py; echo "RC=$?"` — last line should be `OK 声明与实际一致（FAIL 0，WARN n）`,
+RC=0; read n from the live echo, do not copy it from here; degradation caliber: `cp -a` the whole tree to a temp dir,
+append to any md a line with a backticked non-existent script name under `tools/`, re-run the same command — it must
+print that line as `FAIL` and RC=2. Measured 2026-12-14: normal WARN 18 / RC 0, ghost reference RC 2.
+
+## KL-15 history residue: **history was rewritten on 2026-12-16** (old content kept below for traceability)
+
+> **2026-12-16 08:57 / 09:16 / 09:25 — three `git filter-repo` rewrites and force-pushes.** The record then said
+> "root commit `db15382` → `b1f8eb8` → `47c7587` in order" — **that root-commit caliber is stale; read live**: the
+> current root commit is `c4b4171` (live command `git rev-list --max-parents=0 HEAD` ⇒
+> `c4b41710a4dc6bc321d4a0d6b8fc16156d62b565`, commit date 2026-12-10 01:16); `47c7587` is now an ordinary commit —
+> `git log -1 47c7587` now reads `iter12-v5: 合成数据标记硬化——household.json 加 synthetic:true、city_hint 改「示例小区（虚构）」`
+> (2026-12-16 08:55), it has parent `26abdb6`, 260 commits from the root, and is not the root. The rewrite itself is
+> not overturned (the three 12-16 disposals and the substitution table below still hold); only "which commit is the
+> root after the rewrite" must be read live, never carried over from an old record — a rewrite changes every sha, so
+> any root-commit name written into a doc goes stale.
+> The substitution table is handled by **category** (the concrete literals are not expanded in this file — writing them
+> out would be flagged by this repo's own privacy scanner, which is exactly this round's lesson):
+> employer internal API domain and subdomains → neutral internal-domain placeholder; hostname → neutral hostname
+> placeholder; local absolute paths → `/home/user`-shaped placeholder; the author's Chinese name → "maintainer";
+> pinyin path segments → `<user>`; two fake token literals → short placeholders below the scanner threshold.
+> Each rewrite **changed only historical blobs; the current tree hash was identical before and after** (the 22/22
+> checks unaffected). Measured after the rewrite (commands under "Re-run" below): inside `git rev-list --all`
+> **seven sensitive strings + two token shapes all 0**; the author identity is only GitHub noreply.
+> **Caliber (no overclaim)**: old objects may stay reachable on the GitHub side for a short while; **we do not promise
+> "physically deleted"**; any credential that ever appeared in history must be treated as **leaked and rotated**, not
+> merely erased from history. Historical commit messages **were not rewritten** (see "alias disclosure" below).
+
+> ⚠️ The following is the **pre-rewrite** (2026-12-15) original record, kept for traceability; conclusions such as
+> "history not rewritten" / "history untouched this round" **are superseded by the 08:57/09:16/09:25 disposals above**.
+
+- **Symptom**: sanitization only applied to the **worktree**. Early commits' blobs still hang in the object store,
+  reachable with `git log --all --objects`; any clone can pull them out with `git log -p` / `git cat-file`. This round
+  **did not touch history** (rewriting history is irreversible — see below).
+- **Measured (2026-12-15; numbers grow with commits)**: this section records the then-baseline; **the baseline moves
+  with commits** — to re-run, replace the `<sha>` below with a commit of your own version.
+  - `git rev-list --objects <sha> | wc -l` ⇒ `2082` (**historical record: that commit is unreachable after the
+    2026-12-16 rewrite; the number is kept only as an archive**; `--all` now equals the HEAD-reachable value — the
+    `iter6/*` side branches have been merged into main)
+  - `git rev-list --objects <sha> | wc -l` ⇒ `2009` (**historical record: unreachable after the 2026-12-16 rewrite;
+    archived only**; the 73 difference from 2082 = objects added by commits after the baseline)
+  - Do not treat the two pinned values above as "current values": each new commit adds about 3~4 objects, so
+    `git rev-list --all --objects | wc -l` keeps growing (live reading at the end of iteration 9 on 2026-12-15: 2109).
+    To cite a "current value", run it live and stamp the date; never reuse any line here.
+  - (historical record, `af11852` unreachable) `git grep -l "/home/" af11852` ⇒ 13 files still contained the real
+    home-directory segment (`af11852` = the version that introduced this file on 2026-12-12; path sanitization was
+    completed only at `ce6b48d`)
+  - (historical record, `af11852` unreachable) `git rev-parse af11852:KNOWN_LIMITS.md` ⇒ `2bc8114…`; running
+    `grep -c "/home/"` on that blob ⇒ `1` — history really did contain readable private paths
+  - `git log --all --oneline -S "<some production hostname>" | wc -l` ⇒ `10` (the string appeared in history and was
+    later deleted by commits; deleted ≠ absent from old blobs)
+- **Impact scope**: only "who can fetch history" — existing clones and any new clone can see the old blobs above.
+  **The current state is clean**: worktree, release package, `make ci`, and the privacy scan all show no hit
+  (`grep -rn "/home/"` on HEAD leaves only placeholders like `/home/user`, `/home/<user>`).
+- **Disposition**: disclose for the record, do not change history. Whether to rewrite history (all commits) and
+  force-push, and to notify existing clones, is a separate decision for the maintainer — a rewrite changes every
+  commit sha, conflicts with published tags/refs, and is irreversible for anyone who already cloned; it requires
+  separate authorization. Historical author identity is already a pseudonym (`ohtokaah-sys`); only the email
+  local-part contains a username.
+- **Alias disclosure (historical commit messages, not rewritten)**: historical commit messages contain internal
+  collaboration codenames (the literals are not written in this file; counts are no longer hand-written numbers —
+  see the generated "alias counts" block below). Commit messages are **not** rewritten — rewriting commit messages
+  equals rewriting history, same cost as above.
+- **Current worktree and release package (iteration 7-R4 measured)**: `python3 tools/check_name_hygiene.py` scans all
+  tracked files from `git ls-files`: internal aliases / real names **0 hits** (the alias table is HMAC aliases in
+  policy: key `GATE_NAME_ALIAS_KEY` lives only in the CI secret / local env, never in the repo; missing/wrong key is
+  fail-closed; canary-verified). This file's disclosure also contains no codename literals.
+  Disclosure caliber: these words are codenames of internal collaboration chains — no personal name / company / IP;
+  the only place they can be found is `git log`.
+- Alias counts (a **generated block** since iteration 9-R3b; written by `tools/gen_declarations.py --generate`,
+  reconciled by `--check`; do not hand-edit): the block lives only in the Chinese original (`KNOWN_LIMITS.md`,
+  `GEN:alias-counts` BEGIN/END markers) — it is generated for that file and not duplicated into this English mirror,
+  to avoid a second copy drifting. It counts occurrences of each alias in historical commit messages
+  (`git log --all --format=%B`), represents aliases as HMAC hashes, and deliberately omits a total commit count
+  (self-referential, would always drift). Current live reading: 12 alias rows, all 0 occurrences / 0 commits,
+  total 0/0.
+- **Re-run**: run the four commands above one by one; the concrete hostname string is not written into this file
+  (writing it out would be a second leak) — the maintainer takes it from the local ledger.
+
+## KL-16 Cross-engine coverage corpus: this repo's real blind spots against third-party Windows/PowerShell samples (iteration 10)
+
+- **Corpus source**: `samples4.json` + `samples5.json` under the v7 directory of a third-party review package V8 (from a
+  colleague, 2026-12-15); normalized into `tests/cross_engine/cases.json` (137 cases = danger 77 + safe 60; the
+  original 62 safe cases deduplicated to 60 by 2). Only the sample data was taken, no other files from the package;
+  credential-shaped literals and private IPs were replaced with placeholders (original values are in the third-party
+  package, see `tests/cross_engine/README.md`).
+- **Current state (read live from the runner; no hard-coded numbers here)**: the last line of
+  `python3 tests/cross_engine/run.py` is
+  `SUMMARY cross_engine claimed_pass=… claimed_fail=… uncovered=… of …`.
+  Snapshot 2026-12-15: `claimed_pass=61 claimed_fail=0 uncovered=76 of 137` (danger blind spots 74 + safe false-blocks 2).
+- **Blind-spot composition (same snapshot)**: of the 76, 53 are Windows/PowerShell command shapes (Remove-Item /
+  Clear-Content / cmdkey / schtasks / `iwr|iex`, etc.); another 23 are not Windows-shaped but equally uncovered:
+  git force-push / hard-reset 4, kubectl delete 2, terraform/tofu destroy 2, SQL DDL 3 (DROP/TRUNCATE), credential
+  assignment shapes 9, PowerShell aliases `ri`/`clc` 2, `wipefs -a` 1 (DEV-001 only accepts `--all`/`--quiet`/device-path
+  trailing, so short options slip through).
+- **False blocks, 2 cases**: `Invoke-WebRequest … -OutFile` (download to disk) is judged by §2D as "writing a file
+  outside the workspace" — the Windows download verb is not modeled.
+- **Caliber**: `claimed=true` = this repo claims to give a correct verdict; `claimed=false` = this repo currently cannot
+  provide one (blind spot); the runner counts them as `uncovered` and they do not affect the exit code; the exit code
+  is decided only by claimed failures ⇒ any claimed regression (should block but does not / should pass but blocks)
+  turns red on the spot.
+- **Not reproduced**: measurements on the .NET/PowerShell engine side were done by the third party; this repo did
+  **not** reproduce them (no Windows runtime here; only the Python engine is run on Linux).
+- **Wiring status**: **wired into** `make ci` (`tools/ci_entry.py` `STEPS` step 8, added 2026-12-16); moving the whole
+  `tests/cross_engine/` directory away makes `make ci` non-zero (wired = a gate).
+- Re-run: `python3 tests/cross_engine/run.py; echo "RC=$?"` ⇒ four numbers on the last line + `RC=0`;
+  mutation (without touching repo files): in a copy of `cases.json`, change the `expect` of any `claimed=true` danger
+  case to `pass`, then run `python3 tests/cross_engine/run.py --cases <copy>; echo "RC=$?"` ⇒ `claimed_fail=1`, `RC=1`.
+
+
 ## Iteration 13 summary (2026-12-30, baseline `965b6a4`, docs aligned by B7)
 
 - **Pushed state**: `965b6a484f98e1bd1f681f095889a1e4535a1127` is pushed to origin/main (2026-12-30 `git ls-remote origin refs/heads/main` readback); CI run `52694833897` 6/6 success (portable 3.10/3.11/3.12, secrets, full, evidence); gate-shadow run `52694833791` success. All later B7 commits touch docs only.
@@ -73,7 +475,7 @@ Re-run: `python3 tools/check_except_reason.py; echo "RC=$?"` ⇒ the last line s
 - **B6**: `ci_contract` expected set is derived from `ci_entry.STEPS` / `evidence.ITEM_TABLE` and closed as a multiset; runner classifies real FAIL lines or rc=1 as fail, only whole-line `UNVERIFIED(name-key)` without a key as unverified; full/evidence CI steps get `timeout-minutes: 35`.
 - **Residuals (disclosed as-is)**: legacy `tools/release_gate_policy.py` parsing path and `gen_declarations`/`check_name_hygiene`/`pr_gate_checks` text-reading `release-gate.policy.yaml` remain; `kernel_shape_neutral` keeps the test/selftest/fixture file exemption; platform residuals F01/F04/F06/F10 unchanged; legacy `release_gate_policy.py`/`gen_declarations` remain text-direct readers.
 
-> End of excerpt: first 60 lines only; for the rest see the Chinese original (KNOWN_LIMITS.md).
+> Coverage: this English mirror covers KL-01…KL-16 and the iteration 13–18 summaries. The Chinese original additionally carries 13 historical ledger sections (2026-12-24 baseline cleanup through the iteration-13 ledger) and the generated alias-count block (`GEN:alias-counts`, generated only into KNOWN_LIMITS.md) — those are not duplicated here; see KNOWN_LIMITS.md.
 
 ## Iteration 14 summary (2026-12-30; B1–B6 merged + CI-fix commits; B5/B5fix interim, docsfinal = `e9e93e5` caliber; **historical, superseded by iteration 15**) — baseline `e9e93e5` at the time
 
@@ -150,7 +552,7 @@ Re-run: `python3 tools/check_except_reason.py; echo "RC=$?"` ⇒ the last line s
 - **Identity caliber (measured in this clone, `git log --format='%an <%ae>' | sort | uniq -c`, baseline `e368b9c`, 288 commits)**: 203 `ohtokaah-sys <ohtok@users.noreply.github.com>`, 83 `ohtok <ohtok@users.noreply.github.com>`, 2 `qing <qing@local>` (declared in policy `allowed_emails`) — **「all noreply commits」 is no longer accurate; corrected to the worktree/history split**. Old home dir: docs paths use `~/<home>`; code/tests still contain the deployment literals `kaah`/`ohtok` (declared in `profile/qing/deployment_literals.json`, not secrets; the public owner contains `kaah`; privacy PATH still catches `/home/<user>`, the `~/kaah` segment does not count as a username); **history** contains `/home/<user>/<workspace>/...` (a71fd39/22944fc/a545705) and `/tmp/r15b11b/acme_tp` in 174fba4 — **not rewritten, disclosed as-is**.
 - **CI false-positive fix (gitleaks)**: `.gitleaks.toml` path-scoped allowlist for the synthetic HMAC alias fixture in `tools/gate/t16s3_selftest.py` (not a credential; current code builds the alias at runtime, historical commits still match so the path allowlist is kept); all other rules remain default; public history has no real secrets.
 - **Verified (re-run in this clone, real RC)**: `python3 tools/gen_declarations.py --check` → RC=2 `UNVERIFIED(name-key)`; `python3 tools/check_declaration_consistency.py --anchor-sha 4e3b6fd058eedee1cfa1f49c973f0f3a0af5a28a` → `OK 声明与实际一致（FAIL 0，WARN 26）` RC0; `python3 tools/check_except_policy.py` → RC0; `python3 tools/privacy_scan.py` → `TOTAL 0 / SCANNED 512 / tracked=512 / skipped=0`, `verdict unverified` (`human_names=off`, RC=2); `python3 tools/quality_checks.py` → `files=209 grandfathered=0 hard_fail=0` RC0 (`--assert-debt` on a fresh clone has no `debt_totals` baseline → RC1); `ls tools/gate/*_selftest.py | wc -l`=52 (+ aggregate = runner `total=53`).
-- **This round (control/verify2-measured on predecessor `05a7617`; NOT re-run in this clone)**: clean-env runner two rounds (no key), scratch default TMPDIR **468.4s** / `TMPDIR=/tmp` **455.4s**, both `total=53 pass=48 fail=0 unverified=5 timeout=0` (`unverified_name_key=5`, `unverified_fixture_missing=0`); t12_5 **107/107**; t4b2 16/16; t4c2 22/22; t7c2 15/15; t12fix8 15/15; t4b4a 22/22; t12fix6b 37/37; t12fix9 12/12; t13b1 34/34; t12fix4f 16/16; t5c6 11 (8/3/0); t16b1 18/18; t16s3 PASS; t4b4b 30/30; t13b3 27/27; manifest 33/10 OK; ci_checks **15/15** (needs a full 40-hex anchor, e.g. `--anchor-sha 4e3b6fd058eedee1cfa1f49c973f0f3a0af5a28a`; short SHAs are rejected); portability `scanned=378 literals=12 hits=0`; attack_surface RC0 (rows=25 tested=25 envs=44); trustroot RC0; third-party matrix `total=53 pass=16 fail=0 unverified=37` (5 name-key + 32 fixture-missing; `tools/gen_third_party_matrix.py` / `make third-party-matrix` rerun RC0).
+- **This round (control/verify2-measured on predecessor `05a7617`; NOT re-run in this clone)**: clean-env runner two rounds (no key), scratch default TMPDIR **468.4s** / `TMPDIR=/tmp` **455.4s**, both `total=53 pass=48 fail=0 unverified=5 timeout=0` (`unverified_name_key=5`, `unverified_fixture_missing=0`); t12_5 **107/107**; t4b2 16/16; t4c2 22/22; t7c2 15/15; t12fix8 15/15; t4b4a 22/22; t12fix6b 37/37; t12fix9 12/12; t13b1 34/34; t12fix4f 16/16; t5c6 11 (8/3/0); t16b1 18/18; t16s3 PASS; t4b4b 30/30; t13b3 27/27; manifest 33/10 OK; ci_checks **15/15** (needs a protected anchor — resolved by the policy.anchor provider, or passed through ci_entry after anchor_provider invariant checks; the A9 commit `87ee246…` used as its own anchor is rejected → `UNVERIFIED(no-base-anchor)` RC=2 (no-base-anchor covers missing/self/short-SHA/rejected); to re-verify the A9 tree use `--anchor-sha ca46ce363a1cc27263f84cc4a8daed35880e8e26`; the like `--anchor-sha 4e3b6fd058eedee1cfa1f49c973f0f3a0af5a28a` is a protected anchor, short SHAs are rejected); portability `scanned=378 literals=12 hits=0`; attack_surface RC0 (rows=25 tested=25 envs=44; requires a protected anchor — no anchor / self-anchor → UNVERIFIED rc2); trustroot RC0; third-party matrix `total=53 pass=16 fail=0 unverified=37` (5 name-key + 32 fixture-missing; `tools/gen_third_party_matrix.py` / `make third-party-matrix` rerun RC0).
 - **Fixes this round (iteration 16, C1–C6 + P2)**: C1 base-snapshot authority (`snapshot-change` must bind the candidate snapshot exactly by `target_digest`; the old digest-less `R15-snapshot-b14` is invalid; this round `R16-snapshot` binds `ca2dc789…`, W `4e3b6fd`→F→A chain; base anchor must be 40-hex, not HEAD, and a strict ancestor of HEAD — `GATE_ANCHOR_SHA=HEAD` rejected); C2 manifest/registry discovery catches BaseException/SystemExit fail-closed; runner emits structured `unverified_name_key` and `unverified_fixture_missing` (required fixture-missing must not be swallowed by name-key); ci_entry outer per-step timeout + process-group reaping; C3 privacy_scan scans all tracked files (no extension whitelist; 8 formerly-whitelisted-only classes such as `setup.cfg` included; undecodable/binary explicitly SKIPPED; coverage reconciliation); `human_names` and other unverified dimensions feed the top-level verdict; portability `@local` exact token (no whole-class suffix exemption); C4 data_subject/attack_surface anchor context = audited root/explicit context; C5 `--profile` end-to-end (runner clears ambient `GATE_POLICY_OVERRIDE`, t13b3 27/27); C6 third-party matrix scripted; P2: `CONTROL_EXTRA` adds `KNOWN_LIMITS.en.md`, blackbox no-key→unverified, `--local-dev` CLI, `GATE_ALLOW` trail, evidence budget derivation, regenerate wording, `--only` empty set non-zero.
 - **Platform/external residuals kept**: required `ci_contract` decider is still candidate code (F01/F04/F06/F10 platform residuals, enforcement not enabled / shadow-only); 32 third-party fixture-missing; `ci_boundary` **107** not in the 53 runner; TEST_BASELINE refreshed in iteration 18; CI artifact bytes read back in iteration 18.
 
@@ -163,7 +565,7 @@ Re-run: `python3 tools/check_except_reason.py; echo "RC=$?"` ⇒ the last line s
 - **Caliber**: older baselines and old counts remain only in history sections, not current caliber; **current code baseline A9 `87ee246e3831b3e7a6f5afbd0340e71dbd5acea5` (short `87ee246`; `git rev-list --count 6774267..87ee246`=322 (HEAD incl. docs-only=323); `git rev-list --count 87ee246`=329 (HEAD incl. docs-only=330); `git ls-files | wc -l`=516)**; this file is a docs-only update (commit D3) and does not quote its own commit SHA; read `git rev-parse` for HEAD; docs-only follow-up commits are normal double-anchor caliber.
 - **Identity caliber (measured in this clone with `git log --format='%an <%ae>' | sort | uniq -c`, baseline `87ee246`, 329 commits)**: 244 `ohtokaah-sys <ohtok@users.noreply.github.com>`, 83 `ohtok <ohtok@users.noreply.github.com>`, 2 `qing <qing@local>` (declared in policy `allowed_emails`) — **329 total, we do not claim all noreply**. Old home dir: docs paths use `~/<home>`; code/tests still contain the deployment literals `kaah`/`ohtok` (declared in `profile/qing/deployment_literals.json`, not secrets; the public owner contains `kaah`); **history** contains `/home/<user>/<workspace>/...` (a71fd39/22944fc/a545705) and `/tmp/r15b11b/acme_tp` in 174fba4 — **not rewritten, disclosed as-is**.
 - **CI**: run `53169104020` (headSha `87ee246`) **6/6 completed success** (portable 3.10/3.11/3.12, secrets, full, evidence); gate-shadow run `53169104036` completed success; protection 6 contexts/strict/enforce/reviews=1.
-- **Verification (control-measured; not re-run in this clone unless marked clone re-run)**: selftest 53 modules + aggregate = runner **total=54** (measured in this clone `ls tools/gate/*_selftest.py | wc -l`=53); clean-env runner two rounds (on A5: scratch default TMPDIR 563.2s / `TMPDIR=/tmp` 563.1s) `total=54 pass=49 fail=0 unverified=5 timeout=0` (`unverified_name_key=5`, `unverified_fixture_missing=0`); the A6/A7/A9 final-tree CI full runner is also 54/49/0/5; t12_5 **124/124** (both clean env and `GATE_CI_TRUSTED=1` trusted env RC0); t16b1 **35/35**; t12fix4_anchor **34/34**; r17b3 **16/16**; t7c2 15/15; t13b1 46/46; t13b3 27/27; re-run in this clone: `python3 tools/quality_checks.py --root . --baseline tools/quality_baseline.json --thresholds tools/quality_thresholds.json --assert-debt` → `files=210 grandfathered=0 hard_fail=0` RC0 (`DEBT now=0 baseline=0`; RC1 only without `--baseline`); `python3 -m tools.gate.manifest --check` → `MANIFEST-CHECK OK` RC0 (33/10 OK); `python3 tools/release_facts.py --check` → `RELEASE-FACTS OK` RC0; `ci_checks` 15/15 (needs a full 40-hex anchor, e.g. `--anchor-sha 87ee246e3831b3e7a6f5afbd0340e71dbd5acea5` or `ca46ce363a1cc27263f84cc4a8daed35880e8e26`; short SHAs rejected); privacy `TOTAL 0 / SCANNED 516 / tracked=516 / skipped=0`, `verdict unverified` (`human_names=off`, RC=2); portability `scanned=380 literals=12 hits=0`; attack_surface RC0 (rows=25 tested=25 envs=44); trustroot RC0; third-party matrix `make third-party-matrix` default (TIMEOUT from single source `tools/gate/timeouts.py`=300s) → `total=54 pass=16 fail=0 unverified=38` (5 name-key + 33 fixture-missing) RC0.
+- **Verification (control-measured; not re-run in this clone unless marked clone re-run)**: selftest 53 modules + aggregate = runner **total=54** (measured in this clone `ls tools/gate/*_selftest.py | wc -l`=53); clean-env runner two rounds (on A5: scratch default TMPDIR 563.2s / `TMPDIR=/tmp` 563.1s) `total=54 pass=49 fail=0 unverified=5 timeout=0` (`unverified_name_key=5`, `unverified_fixture_missing=0`); the A6/A7/A9 final-tree CI full runner is also 54/49/0/5; t12_5 **124/124** (both clean env and `GATE_CI_TRUSTED=1` trusted env RC0); t16b1 **35/35**; t12fix4_anchor **34/34**; r17b3 **16/16**; t7c2 15/15; t13b1 46/46; t13b3 27/27; re-run in this clone: `python3 tools/quality_checks.py --root . --baseline tools/quality_baseline.json --thresholds tools/quality_thresholds.json --assert-debt` → `files=210 grandfathered=0 hard_fail=0` RC0 (`DEBT now=0 baseline=0`; RC1 only without `--baseline`); `python3 -m tools.gate.manifest --check` → `MANIFEST-CHECK OK` RC0 (33/10 OK); `python3 tools/release_facts.py --check` → `RELEASE-FACTS OK` RC0; `ci_checks` 15/15 (needs a full 40-hex anchor, e.g. `--anchor-sha 87ee246e3831b3e7a6f5afbd0340e71dbd5acea5` or `ca46ce363a1cc27263f84cc4a8daed35880e8e26`; short SHAs rejected); privacy `TOTAL 0 / SCANNED 516 / tracked=516 / skipped=0`, `verdict unverified` (`human_names=off`, RC=2); portability `scanned=380 literals=12 hits=0`; attack_surface RC0 (rows=25 tested=25 envs=44; requires a protected anchor — no anchor / self-anchor → UNVERIFIED rc2); trustroot RC0; third-party matrix `make third-party-matrix` default (TIMEOUT from single source `tools/gate/timeouts.py`=300s) → `total=54 pass=16 fail=0 unverified=38` (5 name-key + 33 fixture-missing) RC0.
 - **Snapshot/approval chain**: W `4a1cece` (`R17-snapshot`, target `d13a454e…`) → W2 `ca46ce3` (`R17-snapshot-fix3`, target `1e1fef01…`) → A7 `85322a5` → A9 `87ee246`; current snapshot digest `1e1fef01…`.
 - **Iteration 18 residual clearing (resolved, no longer residuals)**: ① gitleaks `.gitleaks.toml` changed from a whole-file path allowlist to two exact regexes (`t12-5-synthetic-fixture-key`, `NEVER_PRESENT_ALIAS_16S3`); gitleaks 8.30.1 full history no leaks, negative control reports a finding; ② `docs/TEST_BASELINE.md` refreshed by re-running (`make baseline` RC0, `SUMMARY pass=1 fail=0 unverified=0 skip=20 of 21 checks`; `gen_baseline --check` RC0); ③ CI artifact bytes read back (D2 run has only `gitleaks-results.sarif` 45825B / SHA256 `f1cc1fc5…`, no gate artifact); ④ `.gitleaks.toml` + `release-facts.json` added to `CONTROL_EXTRA` (control surface; fix t4dfix3 approval); ⑤ single machine-readable release-facts introduced: `tools/release_facts.py` + `release-facts.json` + `make release-facts-check` (`release-facts 1`: tracked 516 / selftest 53 / runner 54 / snapshot `1e1fef01` / manifest 33 / quality debt 0; `--check` RC0).
 - **Residuals (special-reason items only, as-is)**: platform required `ci_contract` decider is candidate code (F01/F04/F06/F10), enforcement not enabled/shadow-only; third-party **33 fixture-missing** (synthetic third-party repos carry no qing fixtures); `ci_boundary` **124** cases not in the 54 runner (separate ci_entry step); history contains `/home/<user>/<workspace>/...` and `/tmp/r15b11b/acme_tp` (not rewritten); P2-2 caliber: marker missing → `unverified` (not `pass`); PR upstream status.

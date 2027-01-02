@@ -37,11 +37,11 @@ syntax:
 scan:
 	python3 tools/privacy_scan.py
 
-# ci = 四步：ci_checks.py（检查项自检）→ gen_baseline.py --check（两口径逐列比对）
-#      → 退化态夹具（必须红）→ adopt（别人拿到仓的最短路径，正常绿 + 退化红）。
-# pass= 数字只在各步回显与 docs/TEST_BASELINE.md 里，本文件不手抄；README 的 14/14 只对应第一步。
+# ci = 单入口 tools/ci_entry.py（步骤/顺序见 ci_entry.STEPS，--list 可列；2027-01-02 实测 21 步）。
+#     每个检查项只产生 pass/fail/skip/unverified；rc：有 fail→1，否则有 unverified→2，否则 0。
+# pass= 数字只在各步回显里，本文件不手抄；README 的 15/15 只对应第一步 ci_checks（且需受保护锚）。
 ci:
-	python3 tools/ci_entry.py               # 单入口：五步链（结构 / 隐私 / 基线 / 退化夹具 / adopt），Windows 无 make 时直接跑这条
+	python3 tools/ci_entry.py               # 单入口（Windows 无 make 时直接跑这条）
 
 adopt:  ## 别人拿到仓的最短路径：最小子集在空目录跑通 + 退化必须红（也挂在 ci 里）
 	python3 scripts/adopt_smoke.py

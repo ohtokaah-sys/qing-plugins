@@ -80,7 +80,7 @@ bash scripts/portability_check.sh --verify-doc
 
 ## 5. 两个坑（我们踩过，别人会再踩）
 
-1. **`SKIP` 不是 `PASS`**：早期版本把跳过的检查也计入通过数（`pass=3` 与 `pass=4` 之争就是这么来的）。现在每个检查项只产生 `PASS / FAIL / SKIP` 之一，`SKIP` 不进 `pass=`。
+1. **`SKIP` 不是 `PASS`**：早期版本把跳过的检查也计入通过数（`pass=3` 与 `pass=4` 之争就是这么来的）。现在每个检查项只产生 `PASS / FAIL / SKIP / UNVERIFIED` 之一（`UNVERIFIED` = 环境不满足/缺受保护锚，无法核，fail-closed），`SKIP` 不进 `pass=`。
 2. **生成器写进被提交文件的东西，按生成器分开说**：本仓 `tools/gen_baseline.py` 重跑后，只允许 `生成时间` 与 `生成时 HEAD` 两行变化（`docs/TEST_BASELINE.md` 表头已去掉耗时列——本机速度不是仓库事实，`--check` 会点名拒绝加回）；别仓的质量基线生成器（不在本仓，名字即各仓自己的 gen_quality_baseline，故此处不写成路径）只允许 recorded_at 一行变化。看到别的数字变了，说明基线与实测脱钩了，不是「重跑的正常噪声」。
 
 ## 6. 口径边界（不越界判定）
@@ -104,28 +104,28 @@ grep -rl --binary-files=without-match "/tmp" . --exclude-dir=.git --exclude-dir=
 
 ## 7. 没有 make、或者在 Windows 上跑什么
 
-`make ci` 现在只是糖：真身是纯标准库单入口 `tools/ci_entry.py`（步骤、顺序、退出码语义与旧 `make ci` 一致：0=全绿，非 0=有失败）。
+`make ci` 现在只是糖：真身是纯标准库单入口 `tools/ci_entry.py`。退出码三值：**0** = 无 fail 且无 unverified（全绿，可含 skip）｜**1** = 有 fail｜**2** = 无 fail 但有 unverified（fail-closed：缺受保护锚/key 等环境不满足，不许当成功）。
 
 | 场景 | 命令 | 验证状态 |
 |---|---|---|
-| 有 make | `make ci` | 本机实测 `RC=0` |
-| 有 python、没 make（Linux/macOS） | `python3 tools/ci_entry.py` | 本机实测 `RC=0`，末行 `SUMMARY pass=… skip=… of N checks`（**N 以命令现读为准**；2026-12-16 实测为 22） |
+| 有 make | `make ci` | 本机实测 `RC=0`（前提：受保护锚可解析且 key/环境齐备；无锚/无 key 的 fresh clone 实测 `RC=2`，unverified>0） |
+| 有 python、没 make（Linux/macOS） | `python3 tools/ci_entry.py` | 本机实测 `RC=0`（同上前提），末行 `SUMMARY pass=… skip=… of N checks`（**N 以命令现读为准**，N 是 records 数含锚记录，不抄旧数） |
 | Windows PowerShell | `python tools\ci_entry.py` | **未实测**（本机无 pwsh）。入口只用标准库；`python tools/ci_entry.py --list` 这半截在本机实测 `RC=0`，与 Windows 的差别只在路径分隔符 |
 
 机器读用 `--json`：stdout **整份**是 `{"checks":[…],"summary":{…},"rc":N,"partial":bool}`，可直接 `json.load`。
 成功的 `--json` 路径 stderr **必须是 0 字节**（只有错误才走 stderr）：`python3 tools/ci_entry.py --json 2>/tmp/e.out >/dev/null` 之后 `wc -c </tmp/e.out` 应为 0。
 
-**`status` 只有小写三态 `pass` / `fail` / `skip`**（三条共用契约之一：JSON 单对象 / 小写三态 / 非法值→非零）。子检查器若吐出集合外的值（含大写 `"PASS"`），
+**`status` 只有小写四态 `pass` / `fail` / `skip` / `unverified`**（三条共用契约之一：JSON 单对象 / 小写四态 / 非法值→非零）。子检查器若吐出集合外的值（含大写 `"PASS"`），
 入口会往 stderr 报「非法 status」、点名是哪一步并让进程 `rc=2`、**不输出 JSON** —— 不认识的状态不许原样进 JSON，
 否则下游按 status 计数会把它静默吞掉。（契约用例：`tests/ci/test_ci_entry_contract.py`，含大写 `PASS` 的变异体。）
 
 **`--list` 只打步名**：一行一个、无装饰、无缩进，可直接喂 `--only`（`--only $(python3 tools/ci_entry.py --list | tr '\n' ',')`）；
 步名到命令的对应说明在 `--help` 的 epilog 里。`--only <步骤名>`（逗号分隔可多选）的语义：未选的步骤各记一条 `skip`，
-`rc` **只由 `fail` 决定**（全是 skip 的部分执行也是 `rc=0`），JSON 带 `"partial": true`。这三点在 `--help` 里同样写着。
+`rc` 按三值出口：有 `fail` → 1；否则有 `unverified` → 2（例：`--only privacy_scan` 在 person 规则未注入的环境 → `unverified=1`、`rc=2`，实测 2027-01-02）；否则 0（未选步的 skip 本身不让 rc 非 0）。JSON 带 `"partial": true`。
 
 ```bash
 python3 tools/ci_entry.py --list
-python3 tools/ci_entry.py --only privacy_scan --json     # → partial:true, 其余步骤 skip, rc=0
+python3 tools/ci_entry.py --only privacy_scan --json     # → partial:true, 未选步骤 skip；rc 随该步：无 person 规则时 unverified=1 → rc=2（2027-01-02 本机实测）
 ```
 
 > JSON 模式**不**打末行 `SUMMARY`：`cmd > f 2>&1` 会把那行尾巴混进同一份文件，`json.load` 当场 `Extra data`。
